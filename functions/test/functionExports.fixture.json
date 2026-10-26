@@ -53,6 +53,7 @@
   "startYoutubeMembershipVerification",
   "suggestCardNames",
   "syncMembershipClaimsAfterProfile",
+  "syncYoutubeMembershipCsvFromDrive",
   "triggerAutoCrawl",
   "updateNickname",
   "updateUserSettings",

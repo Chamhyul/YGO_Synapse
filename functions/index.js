@@ -106,6 +106,7 @@ const crawlerSchedules = require("./schedules/autoCrawler");
 exports.autoCrawlFull = crawlerSchedules.autoCrawlFull;
 exports.autoCrawlQuick = crawlerSchedules.autoCrawlQuick;
 exports.compactUserWriterHistory = require('./schedules/userWriterHistory').compactUserWriterHistory;
+exports.syncYoutubeMembershipCsvFromDrive = require('./schedules/membershipDriveSync').syncYoutubeMembershipCsvFromDrive;
 exports.syncMembershipClaimsAfterProfile = require('./tasks/membershipClaims').syncMembershipClaimsAfterProfile;
 exports.processCardIndexTask = require("./tasks/cardIndexes").processCardIndexTask;
 exports.autoCrawlTask = require("./tasks/autoCrawler").autoCrawlTask;
