@@ -794,7 +794,7 @@ const client=(()=>{
    }),nextOffset:offset+value.cards.length,isDone:offset+value.cards.length>=value.total};
   }
   if(action==='searchDeck'||action==='getDeckCards'){
-   const appCheck=typeof firebase==='undefined'?undefined:await getApiAppCheckToken();
+   const appCheck=state.auth==='demo'?undefined:await getRegistrationAppCheck();
    return api(action+'?'+new URLSearchParams(params),undefined,{appCheck});
   }
   if(action==='searchCardByImage'){

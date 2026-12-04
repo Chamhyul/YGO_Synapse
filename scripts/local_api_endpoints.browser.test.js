@@ -9,6 +9,20 @@ const { createLocalPreview, previewOrigin } = require('../transition/api/local-p
 
 const root = path.resolve(__dirname, '..');
 const readCompose = file => yaml.load(fs.readFileSync(path.join(root, file), 'utf8'));
+const readPublic = file => fs.readFileSync(path.join(root, 'public', file), 'utf8');
+const appCheckSdk = `(() => {
+    const events = window.syntheticAppCheckEvents = [];
+    let activated = false;
+    const check = {
+        activate() { activated = true; events.push('activate'); },
+        async getToken() {
+            if (!activated) throw Error('App Check를 먼저 활성화해야 합니다.');
+            events.push('getToken');
+            return { token: 'synthetic-app-token' };
+        },
+    };
+    firebase.appCheck = Object.assign(() => check, { ReCaptchaEnterpriseProvider: class {} });
+})();`;
 
 test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요청을 각각 시험 서버로 전달한다', async t => {
     const { api } = readCompose('transition/compose.yaml').services;
@@ -87,8 +101,9 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
             }
             assert.deepEqual(errors, [], '제품 스크립트 로드 오류');
             const start = upstreamRequests.length;
+            await page.evaluate(() => { window.firebase = { apps: [{ name: '[DEFAULT]' }] }; });
+            await page.addScriptTag({ content: appCheckSdk });
             const results = await page.evaluate(async () => {
-                window.firebase = { appCheck: () => ({ getToken: async () => ({ token: 'synthetic-app-token' }) }) };
                 const pack = await requestApi('searchPack', { packName: '시험 팩' });
                 const deck = await requestApi('searchDeck', { deckCode: 'sample' });
                 const preferences = await requestApi('updateUserSettings', {}, { settings: { theme: 'dark' } });
@@ -120,4 +135,88 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
             assert.deepEqual(errors, []);
         });
     }
+});
+
+test('비로그인 첫 덱코드 조회가 App Check를 준비하고 덱 카드를 등록 초안에 추가한다', async t => {
+    const chromiumBrowser = await chromium.launch({ headless: true });
+    t.after(() => chromiumBrowser.close());
+    const page = await chromiumBrowser.newPage({ serviceWorkers: 'block' });
+    const origin = 'https://ygo-synapse.web.app';
+    const detailUrl = 'https://www.db.yugioh-card.com/yugiohdb/member_deck.action?dno=1';
+    const card = {
+        cid: '4007', name: '합성 덱 카드', localizations: [{ locale: 'ko', name: '합성 덱 카드' }],
+        printings: [{ id: '10', pid: '20', locale: 'ko', number: 'TEST-KR001', packName: '합성 팩' }],
+        artworks: [], variants: [],
+    };
+    const sdk = {
+        '/__/firebase/13.0.0/firebase-app-compat.js': 'window.firebase = { apps: [] };',
+        '/__/firebase/13.0.0/firebase-app-check-compat.js': appCheckSdk,
+        '/__/firebase/init.js': "firebase.apps.push({ name: '[DEFAULT]' });",
+    };
+    const protectedReads = [];
+    const unexpectedRequests = [];
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/*', route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.origin !== origin) return route.abort();
+        if (request.isNavigationRequest() && url.pathname === '/') {
+            return route.fulfill({ contentType: 'text/html', body: readPublic('index.html') });
+        }
+        if (Object.hasOwn(sdk, url.pathname)) {
+            return route.fulfill({ contentType: 'text/javascript', body: sdk[url.pathname] });
+        }
+        if (url.pathname === '/api/v2/searchDeck' || url.pathname === '/api/v2/getDeckCards') {
+            const { authorization = null, 'x-firebase-appcheck': proof = null } = request.headers();
+            protectedReads.push([request.method(), url.pathname + url.search, proof, authorization]);
+            if (proof !== 'synthetic-app-token') return route.fulfill({ status: 401, json: { code: 'APP_CHECK_REQUIRED' } });
+            return route.fulfill({ json: url.pathname.endsWith('/searchDeck')
+                ? { success: true, deckName: '합성 덱', detailUrl }
+                : { success: true, cards: [{ name: card.name }] } });
+        }
+        if (url.pathname === '/api/v2/catalog/registration' && request.method() === 'POST') {
+            return route.fulfill({ json: { matches: [[card.name, card.cid]], cards: [card] } });
+        }
+        if (['fetch', 'xhr'].includes(request.resourceType())) unexpectedRequests.push(request.method() + ' ' + url.pathname);
+        return route.abort();
+    });
+    await page.goto(origin + '/#add');
+    // 운영 HTML과 실제 등록·요청 코드를 연결하고 시작 시 자동 로그인은 실행하지 않는다.
+    for (const file of ['auth-session.js', 'overlays.js', 'script.js', 'backend/inventory-state.js', 'backend/supabase.js', 'registration-lookup.js']) {
+        await page.addScriptTag({ content: readPublic(file) });
+    }
+    await page.evaluate(() => {
+        UIStore.mode = 'add';
+        document.getElementById('app-page-manage').inert = false;
+        document.getElementById('general-mode-wrapper').inert = false;
+        window.deckLoginPrompts = 0;
+        window.toggleAuthModal = () => { window.deckLoginPrompts++; };
+    });
+    assert.equal(await page.evaluate(() => typeof firebase), 'undefined');
+    const addSection = page.locator('#general-mode-wrapper .desktop-cards-wrapper');
+    await addSection.getByRole('button', { name: '덱코드' }).click();
+    const deckPane = addSection.locator('[data-registration-pane="deck"]');
+    await deckPane.getByRole('searchbox', { name: '뉴런 덱 코드' }).fill('TEST01');
+    const [searchResponse] = await Promise.all([
+        page.waitForResponse(origin + '/api/v2/searchDeck?deckCode=TEST01&locale=ko', { timeout: 5000 }),
+        deckPane.getByRole('button', { name: '덱코드 조회 실행' }).click(),
+    ]);
+    assert.equal(searchResponse.status(), 200, '첫 덱코드 요청에 App Check가 필요합니다.');
+    await deckPane.getByRole('status').getByText('합성 덱', { exact: true }).waitFor({ timeout: 5000 });
+    await deckPane.getByRole('button', { name: '추가', exact: true }).click();
+    await deckPane.waitFor({ state: 'detached', timeout: 5000 });
+    const draftName = addSection.locator('#desktop-cards-list-general [data-field="name"]');
+    assert.equal(await draftName.count(), 1);
+    assert.equal(await draftName.inputValue(), card.name);
+    assert.equal(await page.locator('#auth-modal').isHidden(), true);
+    assert.deepEqual(await page.evaluate(() => ({
+        user: UserStore.user, prompts: window.deckLoginPrompts, sdk: window.syntheticAppCheckEvents,
+    })), { user: null, prompts: 0, sdk: ['activate', 'getToken', 'getToken'] });
+    assert.deepEqual(protectedReads, [
+        ['GET', '/api/v2/searchDeck?deckCode=TEST01&locale=ko', 'synthetic-app-token', null],
+        ['GET', '/api/v2/getDeckCards?' + new URLSearchParams({ url: detailUrl }), 'synthetic-app-token', null],
+    ]);
+    assert.deepEqual(unexpectedRequests, []);
+    assert.deepEqual(errors, []);
 });
