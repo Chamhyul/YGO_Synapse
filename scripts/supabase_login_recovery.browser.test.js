@@ -20,6 +20,24 @@ test('Discord 복귀는 환경 응답 전에 Firebase 세션을 복원하고 확
  }finally{await f.close();}
 });
 
+test('보유 목록 진입 상태에서 Firebase 세션 복원으로 받은 인벤토리를 즉시 표시한다',async()=>{
+ const f=await fixture({restore:true,openModal:false,holdUi:true,inventoryCount:1});
+ try{
+  await f.page.evaluate(()=>{
+   Object.assign(UIStore,{mode:'inventory',inventoryMode:'list'});
+   fixture.listRenders=[];
+   window.renderInventoryGrid=()=>fixture.listRenders.push({
+    uid:UserStore.user?.uid,status:UserStore.inventorySyncStatus,amount:fixture.lastSnapshot?.amount,
+   });
+   fixture.releaseUi();
+  });
+  await ready(f);
+  assert.deepEqual(await f.page.evaluate(()=>fixture.listRenders),[{uid:'synthetic',status:'ready',amount:3}]);
+  assert.equal(requests(f,'registration').length,1);
+  assert.equal(requests(f,'bootstrap').length,0);
+ }finally{await f.close();}
+});
+
 test('통합 가입 확인 한 번으로 초기 인벤토리를 적용하고 별도 bootstrap을 요청하지 않는다',async()=>{
  const f=await fixture({inventoryCount:64});try{
   await signIn(f);await ready(f);

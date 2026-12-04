@@ -509,7 +509,9 @@ const client=(()=>{
   document.getElementById('home-unauth-content').hidden=true;document.getElementById('home-auth-content').hidden=false;
   const data=measureLoginStage('snapshot',snapshot,'getUserData');
   cardCacheInstance.bindInventorySource?.({snapshot});
-  applyUserData(data);updateUserInfoCard(user,{Nickname:state.profile.nickname,createdAt:state.profile.createdAt});renderLinkedAccounts(user);showLoading(false);getAppModal(document.getElementById('auth-modal'))?.close();
+  applyUserData(data);
+  if(UIStore.mode==='inventory' && UIStore.inventoryMode==='list')renderInventoryGrid();
+  updateUserInfoCard(user,{Nickname:state.profile.nickname,createdAt:state.profile.createdAt});renderLinkedAccounts(user);showLoading(false);getAppModal(document.getElementById('auth-modal'))?.close();
   store.root.session.phase='ready';
   endRender?.(true);root.YgoLoginTiming?.current()?.checkpoint('inventory_ready');
   if(!firebaseUser)showToast('샘플 계정으로 연결했습니다.','');
