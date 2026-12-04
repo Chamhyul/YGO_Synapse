@@ -5,4 +5,8 @@ async function currentAdminUser(auth, decoded, revokedCode, req, options) {
   const { requestAccount, validateCurrentAccount } = require('./requestAccount');
   return validateCurrentAccount(await requestAccount(req, auth, decoded.uid, options), decoded, revokedCode);
 }
-module.exports = { currentAdminUser };
+function roleOf(user) {
+  const claims = user.customClaims || {};
+  return claims.role === 'owner' ? 'owner' : claims.admin === true || claims.role === 'admin' ? 'admin' : null;
+}
+module.exports = { currentAdminUser, roleOf };

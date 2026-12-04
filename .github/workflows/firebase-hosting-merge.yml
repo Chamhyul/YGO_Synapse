@@ -6,6 +6,13 @@ on:
 jobs:
   build_and_deploy:
     runs-on: ubuntu-latest
+    env:
+      CARD_CATALOG_BACKEND: supabase
+      CARD_API_ACCESS_BACKEND: supabase
+      ADMIN_SESSION_BACKEND: supabase
+      MEMBERSHIP_DRIVE_ROSTER_BACKEND: supabase
+      USER_CUTOVER_WRITE_GATE: required
+      SUPABASE_PROJECT_REF: xeipznzgzvmybnsxavin
     permissions:
       contents: read
       id-token: write
@@ -44,5 +51,11 @@ jobs:
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
 
       - name: Deploy to Firebase (Hosting, Functions, Rules)
-        # 소스에서 의도적으로 제거된 구형 Functions도 CI에서 정리할 수 있게 합니다.
-        run: npx firebase-tools deploy --project ygo-synapse --non-interactive --force
+        # 폐기한 DB·작업은 재생성하지 않으며 SQL 시크릿을 함수 탐색에도 전달합니다.
+        run: |
+          mkdir -p functions/config
+          gcloud secrets versions access latest --secret=ygo-supabase-production-ca > functions/config/supabase-ca.crt
+          gcloud functions describe syncYoutubeMembershipCsvFromDrive --gen2 --region asia-northeast3 --project ygo-synapse --format=json | node scripts/prepare_functions_supabase_environment.cjs functions/.env.ygo-synapse
+          npx firebase-tools@15.12.0 deploy --only functions --project ygo-synapse --non-interactive
+          node scripts/reconcile_supabase_function_secrets.cjs --apply
+          npx firebase-tools@15.12.0 deploy --only hosting,storage --project ygo-synapse --non-interactive

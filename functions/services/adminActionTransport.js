@@ -3,6 +3,8 @@ const BACKEND_URL = 'https://asia-northeast3-ygo-synapse.cloudfunctions.net/admi
 const VERSION_HEADER = 'X-YGO-Admin-Action';
 const { ADMIN_OPERATIONS } = require('./adminOperationRegistry');
 const OPERATIONS = new Set(ADMIN_OPERATIONS);
+const usesSupabase = (operation,env) => ['manageAdminRole','uploadMembershipCsv','checkAdminAccess','manageNotice'].includes(operation)
+  && require('../config/membershipDriveSync').rosterSwitch(env);
 
 function localEnvironment(env) {
   return !!(env.FUNCTIONS_EMULATOR || env.FIREBASE_EMULATOR_HUB || env.FIRESTORE_EMULATOR_HOST
@@ -13,6 +15,7 @@ function unavailable(res) {
 }
 
 async function forwardAdminRequest(req, res, operation, { env = process.env, fetchImpl = fetch } = {}) {
+  if (usesSupabase(operation,env)) return false;
   if (env.USER_PROFILE_WRITER_MODE === 'production' || env.USER_STORAGE_MODE === 'production') {
     res.set('Cache-Control', 'no-store');
     try {
@@ -80,7 +83,7 @@ function createAdminOperationRequestHandler(resolveHandler, { env = process.env,
         || !query || typeof query !== 'object' || Array.isArray(query)) {
       return res.status(400).json({ success: false });
     }
-    const serviceWriter = writer && ['checkAdminAccess', 'manageNotice', 'manageAdminRole', 'uploadMembershipCsv'].includes(operation);
+    const serviceWriter = writer && !usesSupabase(operation,env) && ['checkAdminAccess', 'manageNotice', 'manageAdminRole', 'uploadMembershipCsv'].includes(operation);
     if (writer && !serviceWriter && env.USER_PROFILE_WRITER_MODE !== 'production') return unavailable(res);
     const authorization = req.headers?.authorization;
     if (typeof authorization !== 'string' || !/^Bearer \S+$/.test(authorization)) return res.status(401).json({ success: false });

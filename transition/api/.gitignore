@@ -1,0 +1,4 @@
+node_modules/
+crawler/metadata.generated.cjs
+crawler/text.cjs
+crawler/schema.cjs

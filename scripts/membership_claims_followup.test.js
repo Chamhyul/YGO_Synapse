@@ -14,6 +14,34 @@ function fixture({ responses = [], refresh = true, durations = [], resultAt } = 
         async tick() { const [key, timer] = timers.entries().next().value; timers.delete(key); now += timer.ms; await timer.fn(); } };
 }
 const synced = { success: true, membershipClaims: { status: 'synced', version: 'synthetic' } };
+const notRequired = { success: true, membershipClaims: { status: 'not_required' } };
+test('확인이 불필요해진 서버 응답은 한 번만 읽고 토큰 갱신·재예약 없이 종료한다', async () => {
+    const f = fixture({ responses: [notRequired] }); f.start(); await f.tick();
+    assert.deepEqual(f.states, ['checking', 'not_required']);
+    assert.equal(f.bodies.length, 1); assert.equal(f.refreshed(), 0); assert.equal(f.timers.size, 0);
+});
+test('pending 다음 not_required도 추가 조회나 pending 안내 없이 종료한다', async () => {
+    const f = fixture({ responses: [{ success: true, membershipClaims: { status: 'pending' } }, notRequired] });
+    f.start(); await f.tick(); await f.tick();
+    assert.deepEqual(f.states, ['checking', 'not_required']);
+    assert.equal(f.bodies.length, 2); assert.equal(f.refreshed(), 0); assert.equal(f.timers.size, 0);
+});
+for (const success of [false, undefined]) test(`실패·구형 응답의 not_required는 완료로 신뢰하지 않는다 (${success})`, async () => {
+    const response = { ...notRequired, success }, f = fixture({ responses: Array(4).fill(response) });
+    f.start(); while (f.timers.size) await f.tick();
+    assert.deepEqual(f.states, ['checking', 'pending']); assert.equal(f.bodies.length, 4); assert.equal(f.refreshed(), 0);
+});
+test('계정 변경 뒤 늦게 도착한 not_required는 새 화면의 대기 상태를 해제하지 않는다', async () => {
+    let resolve; const f = fixture({ responses: [new Promise(r => { resolve = r; })] });
+    f.start(); const running = f.tick(); f.change(); resolve(notRequired); await running;
+    assert.deepEqual(f.states, ['checking']); assert.equal(f.refreshed(), 0); assert.equal(f.timers.size, 0);
+});
+test('새 확인을 시작한 뒤 이전 not_required 응답이 새 요청을 종료하지 않는다', async () => {
+    let resolve; const f = fixture({ responses: [new Promise(r => { resolve = r; }), synced] });
+    f.start(); const running = f.tick(); f.start(); resolve(notRequired); await running;
+    assert.deepEqual(f.states, ['checking', 'checking']); assert.equal(f.timers.size, 1);
+    await f.tick(); assert.deepEqual(f.states, ['checking', 'checking', 'ready']); assert.equal(f.refreshed(), 1);
+});
 test('후속 완료 확인은 pending 뒤 서버·토큰 확정 시에만 안내를 해제한다', async () => {
     const f = fixture({ responses: [{ success: true, membershipClaims: { status: 'pending' } }, synced] });
     f.start(); assert.deepEqual(f.states, ['checking']); await f.tick(); await f.tick();

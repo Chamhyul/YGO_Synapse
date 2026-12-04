@@ -58,11 +58,31 @@ const demoEnvironment = () => ({ USER_STORAGE_BACKEND: 'rtdb', NODE_ENV: 'test',
 function repository(env, runtime, firebase) {
   return load('services/adminSessionRepository.js', {
     './adminPageSession': sessionModule,
+    '../config/membershipDriveSync': require('../config/membershipDriveSync'),
     '../config/userStorage': { ...storageConfig, resolveUserStorageConfig: input => storageConfig.resolveUserStorageConfig(input || env) },
     ...(runtime ? { './userStorageRuntime': runtime } : {}),
     ...(firebase ? { '../config/firebase': firebase } : {}),
   }, env);
 }
+
+test('Supabase 관리자 세션 전환 후 공지는 동결된 writer를 거치지 않는다', () => {
+  const env = { USER_PROFILE_WRITER_MODE: 'production', ADMIN_SESSION_BACKEND: 'supabase' };
+  const notices = { source: 'existing-storage' };
+  const writerBinding = { notices: { source: 'frozen-writer' } };
+  const api = load('services/adminSessionRepository.js', {
+    './adminPageSession': { createAdminPageHandler: options => options },
+    './userWriterSelection': { selectProductionWriter: () => writerBinding },
+    '../config/adminSessionStorage': {
+      resolveSupabaseAdminSessionConfig: settings => settings.ADMIN_SESSION_BACKEND === 'supabase' ? {} : null,
+    },
+    '../config/membershipDriveSync': { resolveSupabaseRosterConfig: () => ({}) },
+    './adminMembershipCsv': { createAdminSupabaseMembershipCsv: () => ({}) },
+  }, env);
+  const options = { env, sessionStore: () => ({}) };
+  assert.equal(api.createConfiguredAdminPageHandler({ notices }, options).notices, notices);
+  env.ADMIN_SESSION_BACKEND = 'legacy';
+  assert.equal(api.createConfiguredAdminPageHandler({ notices }, options).notices, writerBinding.notices);
+});
 
 test('기본·명시적 storage 관리자 세션은 기존 Firestore 문서와 트랜잭션 계약을 유지한다', async () => {
   for (const backend of [undefined, '', 'storage']) {
@@ -200,7 +220,8 @@ test('RTDB 설정 handler는 CSV를 포함한 명시적 관리 서비스를 연�
   const membership = await fixture.call('/admin/api/membership-csv', { headers });
   assert.equal(membership.code, 200);
   assert.deepEqual(membership.body, { success: true });
-  assert.deepEqual(fixture.calls, ['errors', 'traffic', 'notices', 'membership']);
+  // 홈 최초 통계 두 건과 이후 명시적인 각 API 요청을 구분한다.
+  assert.deepEqual(fixture.calls, ['traffic', 'errors', 'errors', 'traffic', 'notices', 'membership']);
   assert.equal((await fixture.call('/admin/session/logout', { method: 'POST', headers })).code, 204);
 });
 
@@ -248,6 +269,8 @@ function loadRoutes(env, runtimeFactory = createAdminRouteHandlers) {
     }) },
     '../../services/adminErrorSummary': { createErrorSummaryService: () => async () => ({}) },
     '../../services/adminTrafficSummary': { createTrafficSummaryService: () => async () => ({}) },
+    '../../services/adminActionHistory': { createAdminActionHistory: () => async () => ({entries:[]}) },
+    '../../services/serverTaskHistory': { createServerTaskHistory: () => async () => ({entries:[]}) },
     '../../services/noticeService': { createNoticeService: () => ({}), createStorageNoticeStore: () => ({}) },
     get '../../services/membershipCsvService'() {
       calls.push('membership-module');

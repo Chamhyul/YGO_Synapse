@@ -1,7 +1,9 @@
 const cardService = require("../services/cardService");
 const { onRequest: firebaseOnRequest } = require("firebase-functions/v2/https");
 const { withPublicReadRequest } = require("../services/publicReadTransport");
-const onRequest = (options, handler) => firebaseOnRequest(options, withPublicReadRequest(handler));
+const onRequest = (options, handler) => firebaseOnRequest({ ...options,
+  ...(process.env.CARD_CATALOG_BACKEND === 'supabase' ? {secrets:[require('firebase-functions/params').defineSecret('CARD_CATALOG_SUPABASE_URL')]} : {})
+}, withPublicReadRequest(handler));
 const { mapToRowArray } = require("../utils/common");
 const { setCors, verifyAppCheck } = require("../utils/auth");
 const { crawlByCardNo, crawlByCardName } = require("../scrapers/cardScraper");

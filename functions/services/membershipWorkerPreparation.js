@@ -25,7 +25,7 @@ function createMembershipWorkerPreparation({ env = process.env, fetchImpl = fetc
     return authorization;
   });
   return function prepare() {
-    if (!allowedCaller(env)) return Promise.resolve({ status: 'unavailable' });
+    if (!allowedCaller(env) || require('../config/membershipDriveSync').rosterSwitch(env)) return Promise.resolve({ status: 'unavailable' });
     if (pending) return pending;
     if (now() < deadline) return Promise.resolve({ status: 'throttled' });
     deadline = now() + cooldownMs;

@@ -11,7 +11,7 @@ function parseArgs(argv) {
   const names = { '--label': 'label', '--id': 'id', '--out': 'out', '--origin': 'origin', '--minute-limit': 'minuteLimit', '--day-limit': 'dayLimit', '--expires-at': 'expiresAt', '--emulator': 'emulator' };
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
-    if (['--apply', '--production', '--rtdb-emulator', '--writer-emulator', '--writer-production'].includes(flag)) {
+    if (['--apply', '--production', '--rtdb-emulator', '--writer-emulator', '--writer-production', '--supabase'].includes(flag)) {
       const name = flag === '--writer-production' ? 'writerProduction' : flag === '--writer-emulator' ? 'writerEmulator' : flag === '--rtdb-emulator' ? 'rtdbEmulator' : flag.slice(2);
       if (result[name]) throw new Error('중복 옵션'); result[name] = true; continue;
     }
@@ -20,7 +20,7 @@ function parseArgs(argv) {
     if (name === 'origin') result.origins.push(value);
     else { if (result[name] !== undefined) throw new Error('중복 옵션'); result[name] = value; }
   }
-  if ([result.production, result.emulator, result.rtdbEmulator, result.writerEmulator, result.writerProduction].filter(Boolean).length !== 1) throw new Error('실행 대상을 하나만 지정하세요.');
+  if ([result.production, result.emulator, result.rtdbEmulator, result.writerEmulator, result.writerProduction, result.supabase].filter(Boolean).length !== 1) throw new Error('실행 대상을 하나만 지정하세요.');
   if (result.emulator && !/^(localhost|127\.0\.0\.1):\d{1,5}$/.test(result.emulator)) throw new Error('에뮬레이터는 루프백 주소만 허용합니다.');
   if (command === 'issue') {
     if (result.id !== undefined) throw new Error('issue는 ID를 직접 받지 않습니다.');
@@ -37,6 +37,9 @@ function parseArgs(argv) {
   return result;
 }
 function validateTarget(args, env = process.env) {
+  if (args.supabase) return require('../functions/config/cardApiStorage').resolveCardApiStorage(env, { management: true });
+  if (env.CARD_API_ACCESS_BACKEND && env.CARD_API_ACCESS_BACKEND !== 'legacy' || env.CARD_API_SUPABASE_URL
+      || env.CARD_API_MANAGEMENT_SUPABASE_URL) throw new Error('Supabase 키 관리 대상을 명시해 주세요.');
   if (args.writerProduction) {
     if (require('../functions/config/userProfileWriter').resolveProfileWriterConfig(env).mode !== 'production') throw new Error('등록된 운영 공통 writer가 필요합니다.');
     return;
@@ -71,12 +74,14 @@ function saveKey(filename, key, target) {
 }
 async function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
-  validateTarget(args);
+  const config = validateTarget(args);
   if (!args.apply) { process.stdout.write('미적용: 입력 검증만 완료했습니다. --apply가 있어야 키 파일과 DB를 변경합니다.\n'); return; }
+  await require('../functions/services/cutoverWriteGate').requireCutoverWrite({allowed:args.supabase});
+  let access;
   try {
     let db, writerBinding;
     if (args.writerEmulator || args.writerProduction) writerBinding = require('../functions/services/userProfileWriterRuntime').getProfileWriterBinding();
-    if (!args.rtdbEmulator && !args.writerEmulator && !args.writerProduction) {
+    if (!args.supabase && !args.rtdbEmulator && !args.writerEmulator && !args.writerProduction) {
       const admin = require('../functions/node_modules/firebase-admin');
       if (args.emulator) {
         process.env.FIRESTORE_EMULATOR_HOST = args.emulator;
@@ -84,12 +89,13 @@ async function main(argv = process.argv.slice(2)) {
       } else initializeDataToolFirebaseApp(admin, { projectId: 'ygo-synapse' });
       db = admin.firestore();
     }
-    const access = require('../functions/services/cardApiAccessRepository').getCardApiAccess({ db, writerBinding });
+    access = args.supabase ? require('../functions/services/supabaseCardApiAccess').createSupabaseCardApiAccess(config)
+      : require('../functions/services/cardApiAccessRepository').getCardApiAccess({ db, writerBinding });
     if (args.command === 'disable') await access.disable(args.id);
     else {
       const key = newKey(args.command === 'rotate' ? args.id : undefined);
       // DB 처리 전에 원문을 안전하게 보관한다. 응답 불명확 시 파일을 삭제하지 않는다.
-      saveKey(args.out, key, args.writerProduction ? 'writer-production' : args.writerEmulator ? 'writer-emulator' : args.rtdbEmulator ? 'rtdb-emulator' : args.production ? 'production' : 'emulator');
+      saveKey(args.out, key, args.supabase ? 'supabase' : args.writerProduction ? 'writer-production' : args.writerEmulator ? 'writer-emulator' : args.rtdbEmulator ? 'rtdb-emulator' : args.production ? 'production' : 'emulator');
       try {
         if (args.command === 'issue') await access.register(key, args.options);
         else await access.rotate(key);
@@ -97,6 +103,7 @@ async function main(argv = process.argv.slice(2)) {
     }
     process.stdout.write('키 관리 적용 완료. 키 원문은 출력 파일에서만 확인하세요.\n');
   } finally {
+    if (args.supabase && access) await access.close();
     if (args.writerEmulator || args.writerProduction) await require('../functions/services/userProfileWriterRuntime').closeProfileWriterRuntime();
     if (args.rtdbEmulator) await require('../functions/services/userStorageRuntime').closeRtdbUserStorage();
   }

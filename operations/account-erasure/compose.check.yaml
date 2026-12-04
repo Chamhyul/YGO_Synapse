@@ -1,0 +1,21 @@
+name: ygo-erasure-isolation-check
+services:
+  database-test:
+    extends: { file: ../../transition/compose.yaml, service: database-test }
+    profiles: !reset []
+    volumes:
+      - ../../transition/supabase/migrations/20261107003927_account_erasure.sql:/docker-entrypoint-initdb.d/99zzzzzz-account-erasure.sql:ro
+  tests:
+    image: ${MAIN_IMAGE:-ygo-synapse:operating-cutover-preflight-20261107}
+    entrypoint: [node, --test, operations/account-erasure/isolation.integration.cjs]
+    working_dir: /app
+    volumes:
+      - .:/app/operations/account-erasure:ro
+    environment:
+      NODE_PATH: /app/functions/node_modules
+      TEST_ADMIN_DATABASE_URL: postgres://postgres:local_test_only@database-test:5432/demo_synapse_transition_test
+    depends_on:
+      database-test: { condition: service_healthy }
+    networks: [isolated]
+networks:
+  isolated: { internal: true }

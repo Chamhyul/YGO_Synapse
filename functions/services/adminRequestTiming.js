@@ -6,7 +6,7 @@ const { uptime } = require('node:process');
 const scope = new AsyncLocalStorage();
 const MAX_SPANS = 128;
 const routes = new Set(['/admin', '/admin/cards', '/admin/notices', '/admin/settings', '/admin/server-logs',
-  '/admin/admin-logs', '/admin/api/errors', '/admin/api/traffic', '/admin/api/notices', '/admin/api/notices/preview',
+  '/admin/admin-logs', '/admin/api/admin-logs', '/admin/api/server-logs', '/admin/api/errors', '/admin/api/traffic', '/admin/api/notices', '/admin/api/notices/preview',
   '/admin/api/membership-csv', '/admin/api/membership-csv/preview', '/admin/api/membership-csv/status',
   '/admin/session', '/admin/session/activity', '/admin/session/logout']);
 const stages = new Set(['admin.runtime.select', 'admin.runtime.dependencies', 'admin.auth.initial', 'admin.auth.final',
@@ -28,7 +28,8 @@ function routeOf(operation, req) {
   try {
     const url = new URL(req.originalUrl || req.url || '', 'https://admin.invalid');
     const selected = operation === 'adminBackend' ? url.searchParams.get('route') : url.pathname;
-    const route = typeof selected === 'string' ? selected.replace(/\/$/, '') || '/' : '';
+    const route = typeof selected === 'string' && selected.startsWith('/') && !selected.startsWith('//')
+      ? new URL(selected,'https://admin.invalid').pathname.replace(/\/$/, '') || '/' : '';
     return routes.has(route) ? route : null;
   } catch (_) { return null; }
 }

@@ -1,0 +1,22 @@
+name: ygo-legacy-db-retirement-check
+services:
+  database-test:
+    extends: {file: ../account-erasure/compose.check.yaml, service: database-test}
+  tests:
+    image: ${MAIN_IMAGE:-ygo-synapse:operating-cutover-preflight-20261107}
+    working_dir: /app
+    entrypoint: [node, --test, functions/test/legacyDbRetirement.integration.js, functions/test/adminSessionRepository.test.js, functions/test/adminPageRuntime.test.js]
+    volumes:
+      - ../../functions/services:/app/functions/services:ro
+      - ../../functions/test:/app/functions/test:ro
+      - ../../transition/supabase/migrations:/app/transition/supabase/migrations:ro
+      - ../../transition/api/crawler/maintenance.cjs:/app/transition/api/crawler/maintenance.cjs:ro
+      - ../../transition/api/crawler/number-corrections.cjs:/app/transition/api/crawler/number-corrections.cjs:ro
+    environment:
+      NODE_PATH: /app/functions/node_modules
+      TEST_ADMIN_DATABASE_URL: postgres://postgres:local_test_only@database-test:5432/demo_synapse_transition_test
+    depends_on:
+      database-test: {condition: service_healthy}
+    networks: [isolated]
+networks:
+  isolated: {internal: true}

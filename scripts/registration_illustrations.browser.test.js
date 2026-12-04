@@ -1,0 +1,362 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+const source = fs.readFileSync(path.join(__dirname, '../public/script.js'), 'utf8');
+function functionSource(name) {
+    const start = source.search(new RegExp(`^(?:async )?function ${name}\\(`, 'm'));
+    assert.ok(start >= 0, name);
+    const rest = source.slice(start);
+    return rest.slice(0, rest.indexOf('\n}') + 2);
+}
+const card = {
+    cid: '4007', name: '합성 카드', localizations: [{ locale: 'ko', name: '합성 카드' }],
+    printings: [
+        { id: '10', pid: '20', locale: 'ko', number: 'TEST-KR001', packName: '첫 팩' },
+        { id: '11', pid: '21', locale: 'ko', number: 'TEST-KR002', packName: '둘째 팩' },
+        { id: '12', pid: '22', locale: 'ko', number: 'TEST-KR003', packName: '셋째 팩' },
+        { id: '13', pid: '23', locale: 'ko', number: 'TEST-KR001', packName: '중복 번호 팩' },
+        { id: '14', pid: '24', locale: 'ko', number: null, packName: '번호 없는 팩' },
+    ],
+    artworks: [1, 3, 9].map(ciid => ({ id: String(ciid), locales: ['ko'],
+        sources: [{ id: String(ciid), locale: 'ko', ciid, imageCiid: ciid, imageVariant: 'base', released: true }] })),
+    variants: [
+        { id: '30', printingId: '10', rarityId: '1', artworkId: '1' },
+        { id: '31', printingId: '11', rarityId: '2', artworkId: '3' },
+        { id: '32', printingId: '11', rarityId: '3', artworkId: '9' },
+        { id: '33', printingId: '12', rarityId: '3', artworkId: '9' },
+        { id: '34', printingId: '13', rarityId: '3', artworkId: '9' },
+        { id: '35', printingId: '14', rarityId: '2', artworkId: '3' },
+    ], rarities: [],
+};
+const lookupSource = fs.readFileSync(path.join(__dirname, '../public/registration-lookup.js'), 'utf8');
+const lookupStart = lookupSource.indexOf('    async function loadPackCards(');
+const lookupEnd = lookupSource.indexOf('    async function addCards(', lookupStart);
+assert.ok(lookupStart >= 0 && lookupEnd > lookupStart);
+const photoSource = fs.readFileSync(path.join(__dirname, '../public/photo-card-search.js'), 'utf8');
+const photoStart = photoSource.indexOf('    async function finishRegistration()');
+const photoEnd = photoSource.indexOf('\n    function render()', photoStart);
+assert.ok(photoStart >= 0 && photoEnd > photoStart);
+const finishPhotoRegistration = photoSource.slice(photoStart, photoEnd).trim();
+
+const rarityCard = { ...card, variants: [...card.variants,
+    { id: '36', printingId: '11', rarityId: '4', artworkId: '3' },
+    { id: '37', printingId: '11', rarityId: '4', artworkId: '9' },
+] };
+
+async function createFixture(browser, mobile, { fixtureCard = card } = {}) {
+    const page = await browser.newPage({ viewport: { width: mobile ? 390 : 1280, height: 800 } });
+    await page.route('https://registration.test/**', route => route.fulfill({ contentType: 'text/html', body: '<html><body></body></html>' }));
+    await page.goto('https://registration.test/');
+    await page.addStyleTag({ content: fs.readFileSync(path.join(__dirname, '../public/styles/illustration-picker.css'), 'utf8') });
+    await page.evaluate(({ card, mobile }) => {
+        document.documentElement.classList.toggle('is-mobile-device', mobile);
+        document.body.innerHTML = `<div ${mobile ? 'id="mobile-entry-bottom-sheet"' : 'class="desktop-info-card"'}>
+            <input data-field="no"><div class="custom-select-wrapper"><input data-field="illust"></div>
+            <div class="custom-select-wrapper"><input data-field="rare"></div></div>
+            ${mobile ? '<div id="original-row" class="mobile-info-card" hidden></div>' : ''}`;
+        Object.assign(window, {
+            UIStore: { mode: 'add', currentRegion: 'ko' }, CardDataStore: { masterJSON: {}, allProcessingTypes: [] },
+            isAppConfigured: false,
+            currentEditingRow: document.getElementById('original-row'), ClientCache: { rebuildMasterIndexes() {}, registerCid() {} },
+            cardCacheInstance: { setAllKnownNames() {}, setAllKnownNumbers() {} },
+            cidMetaMemoryCache: new Map(), catalogCompleteMetadata: new WeakSet(),
+            updateNormalizedNames() {}, updatePackNamesCache() {}, updateInputAutoWidth() {},
+            prepareCardIllustrations() {}, handleAddRareChange() {}, renderMobileCards() {}, updateDropdownArrowState() {},
+            setupDropdownForField(input, wrapper) {
+                if (input.dataset.field === 'illust') setupIllustrationField(wrapper, value => AppBackend.onSelectionChange(value));
+            },
+            AppOverlays: { openPopup() {}, placePopup() {}, closePopup(panel, done) { done(); } },
+            openManagedSheet(sheet, { backdrop, initialFocus }) {
+                sheet.hidden = false;
+                if (backdrop) backdrop.hidden = false;
+                initialFocus.focus();
+            },
+            closeManagedSheet(sheet, { backdrop, onClose }) {
+                sheet.hidden = true;
+                if (backdrop) backdrop.hidden = true;
+                onClose?.();
+            },
+            getLocalizedRarity: value => value,
+            catalogRequests: 0,
+            fetch: async () => { window.catalogRequests++; return { ok: true, json: async () => ({ cards: [card], card, matches: [[card.name, card.cid]], next: null }) }; },
+        });
+    }, { card: fixtureCard, mobile });
+    for (const file of ['backend/inventory-state.js', 'backend/supabase.js', 'illustration-images.js', 'illustration-picker.js']) {
+        await page.addScriptTag({ content: fs.readFileSync(path.join(__dirname, '../public', file), 'utf8') });
+    }
+    await page.addScriptTag({ content: lookupSource.slice(lookupStart, lookupEnd) });
+    await page.addScriptTag({ content: ['getActiveContainer', 'getRowFromInput', 'getIllustrationValue', 'setIllustrationValue', 'applyPageCardDataToRows', 'setupIllustrationField', 'openIllustrationPicker', 'fetchCardByName', 'fetchCardByNumber', 'updateSubCellsFromCache', 'setupNumberDropdownAndUnlock', 'resetNameInputForSearchFunc', 'handleCardNoInput'].map(functionSource).join('\n') });
+    return page;
+}
+
+for (const mobile of [false, true]) test(`수록번호별 일러스트와 선택값·레어도 갱신 (${mobile ? '모바일 시트' : '데스크톱'})`, async () => {
+    const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+    try {
+        const page = await createFixture(browser, mobile);
+        const initial = await page.evaluate(async () => {
+            IllustrationImages.preload = async () => ({ status: 'missing' });
+            const byName = await AppBackend.request('searchCardByName', { name: '합성 카드' });
+            const initialRequests = catalogRequests;
+            const container = document.querySelector('[data-field="no"]').parentElement;
+            const no = container.querySelector('[data-field="no"]');
+            const illust = container.querySelector('[data-field="illust"]');
+            const rare = container.querySelector('[data-field="rare"]');
+            const options = input => JSON.parse(input.closest('.custom-select-wrapper').dataset.options).map(option => option.val);
+            const apply = (number, data = byName) => { no.value = number; applyPageCardDataToRows(data, container); };
+            const snapshot = () => ({ options: options(illust), value: getIllustrationValue(illust),
+                rarities: options(rare), rarity: rare.dataset.raw,
+                noOption: illust.closest('.custom-select-wrapper').classList.contains('no-option') });
+            apply('TEST-KR001 (첫 팩 · ko)');
+            const first = snapshot();
+            apply('TEST-KR002');
+            const multiple = snapshot();
+            window.registrationFixture = { apply, snapshot, byName, initialRequests };
+            return { first, multiple, all: byName.illustrations };
+        });
+        const trigger = page.getByRole('button', { name: '일러스트 선택', exact: true });
+        assert.equal(await trigger.getAttribute('readonly'), '');
+        assert.equal(await trigger.getAttribute('inputmode'), 'none');
+        await trigger.focus();
+        await trigger.pressSequentially('999');
+        assert.equal(await trigger.inputValue(), '');
+        await trigger.click();
+        assert.deepEqual(await page.locator('.illustration-picker-option').allTextContents(), ['이미지 없음3rd', '이미지 없음9th']);
+        await page.getByRole('button', { name: '9th', exact: true }).click();
+        await page.waitForFunction(() => !history.state?.illustrationPicker);
+        assert.equal(await page.locator('.illustration-picker-root').count(), 0);
+        assert.equal(await trigger.inputValue(), '9th');
+        assert.equal(await trigger.evaluate(input => document.activeElement === input), true);
+        const result = await page.evaluate(async () => {
+            const { apply, snapshot, byName, initialRequests } = registrationFixture;
+            const selected = snapshot();
+            apply('TEST-KR003');
+            const retained = snapshot();
+            apply('TEST-KR002');
+            const restored = snapshot();
+            apply('TEST-KR001 (중복 번호 팩 · ko · 13)');
+            const pack = snapshot();
+            apply('번호 없음 (번호 없는 팩 · ko · 14)');
+            const noNumber = snapshot();
+            apply('INVALID');
+            const invalid = snapshot();
+            apply('');
+            const empty = snapshot();
+            const byNumber = await AppBackend.request('searchCardByNo', { cardNo: 'TEST-KR002' });
+            apply(' test-kr002 ', byNumber);
+            const direct = snapshot();
+            const beforeSelection = { ...byName, illustrations: [] };
+            apply('', beforeSelection);
+            return { selected, retained, restored, pack, noNumber, invalid, empty, direct,
+                explicitEmpty: snapshot(), extraRequests: catalogRequests - initialRequests };
+        });
+        assert.deepEqual(initial.all, ['1', '3', '9']);
+        assert.deepEqual(initial.first.options, ['1']);
+        assert.equal(initial.first.value, '1');
+        assert.deepEqual(initial.first.rarities, ['1']);
+        assert.deepEqual(initial.multiple.options, ['3', '9']);
+        assert.equal(initial.multiple.value, '');
+        assert.deepEqual(result.selected.rarities, ['3']);
+        assert.equal(result.retained.value, '9');
+        assert.equal(result.restored.value, '9');
+        assert.deepEqual(result.restored.rarities, ['3']);
+        assert.deepEqual(result.pack.options, ['9']);
+        assert.deepEqual(result.noNumber.options, ['3']);
+        for (const value of [result.invalid, result.empty, result.explicitEmpty]) {
+            assert.deepEqual(value.options, []);
+            assert.equal(value.value, '');
+            assert.equal(value.noOption, true);
+        }
+        assert.deepEqual(result.direct.options, ['3', '9']);
+        assert.equal(result.extraRequests, 0);
+
+        // 키보드로 열고 탐색·취소해도 원래 선택값을 보존한다.
+        await page.evaluate(() => registrationFixture.apply('TEST-KR002'));
+        await trigger.focus();
+        await trigger.press('Enter');
+        assert.equal(await page.getByRole('button', { name: '3rd', exact: true }).evaluate(button => document.activeElement === button), true);
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await page.getByRole('button', { name: '9th', exact: true }).evaluate(button => document.activeElement === button), true);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !history.state?.illustrationPicker);
+        assert.equal(await trigger.inputValue(), '');
+        await trigger.press('Space');
+        await page.getByRole('button', { name: '3rd', exact: true }).click();
+        await page.waitForFunction(() => !history.state?.illustrationPicker);
+        assert.equal(await trigger.inputValue(), '3rd');
+        assert.equal(await trigger.getAttribute('data-raw'), '3');
+        // 수록번호가 바뀌면 기존 선택창도 닫혀 이전 후보를 선택할 수 없다.
+        await trigger.click();
+        await page.evaluate(() => registrationFixture.apply('TEST-KR003'));
+        await page.waitForFunction(() => !document.querySelector('.illustration-picker-root'));
+        await page.waitForFunction(() => !history.state?.illustrationPicker);
+        assert.equal(await trigger.inputValue(), '9th');
+        await trigger.click();
+        assert.equal(await page.locator('.illustration-picker-root').count(), 0);
+    } finally { await browser.close(); }
+});
+
+// 표시 함수에 바로 자료를 넣지 않고 등록 진입점 → 실제 번호 조회 → 선택창을 연결한다.
+for (const mobile of [false, true]) for (const entry of ['general', 'pack', 'deck', 'photo']) {
+    test(`${entry}: 중복 수록번호 변경 후 실제 일러스트 선택 (${mobile ? '모바일' : '데스크톱'})`, async () => {
+        const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+        try {
+            const page = await createFixture(browser, mobile, { fixtureCard: rarityCard });
+            const errors = [];
+            page.on('pageerror', error => errors.push(error.message));
+            const initial = await page.evaluate(async ({ card, entry, finishPhotoRegistration }) => {
+                IllustrationImages.preload = async () => ({ status: 'missing' });
+                const mobile = document.documentElement.classList.contains('is-mobile-device');
+                const container = document.querySelector('[data-field="no"]').parentElement;
+                container.className = mobile ? 'mobile-info-card' : 'desktop-info-card';
+                container.dataset.index = '0';
+                if (mobile) { container.removeAttribute('id'); window.currentEditingRow = null; }
+                const no = container.querySelector('[data-field="no"]');
+                const noWrap = document.createElement('div');
+                noWrap.className = 'custom-select-wrapper'; no.replaceWith(noWrap); noWrap.append(no);
+                const name = document.createElement('input'); name.dataset.field = 'name'; container.prepend(name);
+                const list = document.createElement('div');
+                list.id = `${mobile ? 'mobile' : 'desktop'}-cards-list-general`;
+                document.body.append(list); list.append(container);
+                const quantity = document.createElement('input'); quantity.dataset.field = 'qty'; container.append(quantity);
+                Object.assign(window, {
+                    isMobile: () => mobile, updateMobileCardDisplay() {},
+                    callApi(action, params, options) {
+                        if (action === 'getPackCids') return { cids: [card.cid] };
+                        if (action === 'getDeckCards') return { success: true, cards: [{ name: card.name }] };
+                        if (action === 'crawlPackCardsBatch') return AppBackend.request(action, params, { ...options,
+                            packPage: { cards: [{ ...card, packPrintings: [{ id: '10', uniqueNumber: false }] }], total: 1 } });
+                        return AppBackend.request(action, params, options);
+                    },
+                    lockNameInputAndSetLink(input, value) { input.value = value; },
+                    findCidByNameOrNo: () => card.cid, setupCustomDropdown() {}, showLoading() {}, showToast() {},
+                    desktopAddEntry: () => container, mobileAddEntry: () => container,
+                });
+                ClientCache._nameToNos = { [card.name]: new Set(['TEST-KR001 (첫 팩 · ko)', 'TEST-KR002', 'TEST-KR003',
+                    'TEST-KR001 (중복 번호 팩 · ko)', '번호 없음 (번호 없는 팩 · ko)']) };
+                no.onblur = () => { window.numberLookup = fetchCardByNumber(no, true); };
+                if (entry === 'pack' || entry === 'deck') {
+                    const signal = new AbortController().signal;
+                    const cards = entry === 'pack'
+                        ? await loadPackCards({ name: '첫 팩' }, { targetUrl: '20', locale: 'ko' }, signal)
+                        : await loadDeckCards({ detailUrl: 'synthetic-deck' }, signal);
+                    const handler = entry === 'pack' ? 'fetchCardByNumber' : 'fetchCardByName';
+                    const fetchCard = window[handler];
+                    let pending;
+                    window[handler] = (...args) => (pending = fetchCard(...args));
+                    appendCards(cards);
+                    if (!pending) throw new Error('등록 행 조회가 시작되지 않았습니다.');
+                    await pending;
+                    window[handler] = fetchCard;
+                } else if (entry === 'photo') {
+                    const state = { regions: [{ selected: { cardName: card.name, cid: card.cid, ciid: 1 }, manualName: '' }] };
+                    // 사진 분석 결과는 합성이고 완료→행 추가→이름 조회→그림 반영은 실제 함수다.
+                    await new Function('state', 'root', 'closeRegistrationSheet', `return (${finishPhotoRegistration})()`)(state, window, () => {});
+                } else {
+                    name.value = card.name;
+                    await fetchCardByName(name, true);
+                }
+                const illustration = container.querySelector('[data-field="illust"]');
+                const snapshot = () => ({
+                    options: JSON.parse(illustration.closest('.custom-select-wrapper').dataset.options || '[]').map(option => option.val),
+                    value: getIllustrationValue(illustration),
+                });
+                window.entryFixture = { snapshot, illustration, cid: card.cid, requests: catalogRequests };
+                const rare = container.querySelector('[data-field="rare"]');
+                window.entryFixture.rareSnapshot = () => ({
+                    options: JSON.parse(rare.closest('.custom-select-wrapper').dataset.options || '[]').map(option => option.val),
+                    value: rare.dataset.raw || '',
+                    single: rare.closest('.custom-select-wrapper').classList.contains('single-option'),
+                    empty: rare.closest('.custom-select-wrapper').classList.contains('no-option'),
+                });
+                window.entryFixture.selectRare = value => { rare.value = value; rare.dataset.raw = value; };
+                return snapshot();
+            }, { card: rarityCard, entry, finishPhotoRegistration });
+            const checkRare = async (options, value) => assert.deepEqual(
+                await page.evaluate(() => entryFixture.rareSnapshot()),
+                { options, value, single: options.length === 1, empty: options.length === 0 });
+            await checkRare(entry === 'pack' ? ['1'] : [], entry === 'pack' ? '1' : '');
+            assert.deepEqual(initial.options, entry === 'pack' ? ['1'] : []);
+            if (entry === 'photo') assert.equal(initial.value, '');
+            const no = page.locator('[data-field="no"]');
+            const chooseNumber = async value => {
+                await no.fill(value);
+                await no.press('Tab');
+                await page.evaluate(() => window.numberLookup);
+                return page.evaluate(() => entryFixture.snapshot());
+            };
+            assert.deepEqual((await chooseNumber('TEST-KR002')).options, ['3', '9']);
+            await checkRare(['2', '3', '4'], '');
+            const trigger = page.getByRole('button', { name: '일러스트 선택', exact: true });
+            await trigger.click();
+            assert.deepEqual(await page.locator('.illustration-picker-option').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))), ['3rd', '9th']);
+            await page.getByRole('button', { name: '9th', exact: true }).click();
+            await page.waitForFunction(() => !history.state?.illustrationPicker);
+            await checkRare(['3', '4'], '');
+            await page.evaluate(() => entryFixture.selectRare('4'));
+            await trigger.click();
+            await page.getByRole('button', { name: '3rd', exact: true }).click();
+            await page.waitForFunction(() => !history.state?.illustrationPicker);
+            await checkRare(['2', '4'], '4');
+            await page.evaluate(() => entryFixture.selectRare('2'));
+            await trigger.click();
+            await page.getByRole('button', { name: '9th', exact: true }).click();
+            await page.waitForFunction(() => !history.state?.illustrationPicker);
+            await checkRare(['3', '4'], '');
+            assert.deepEqual(await chooseNumber('TEST-KR001 (첫 팩 · ko)'), { options: ['1'], value: '1' });
+            await checkRare(['1'], '1');
+            assert.deepEqual(await chooseNumber('TEST-KR001 (중복 번호 팩 · KO)'), { options: ['9'], value: '9' });
+            await checkRare(['3'], '3');
+            assert.deepEqual(await chooseNumber('TEST-KR001 (중복 번호 팩 · KO · 13)'), { options: ['9'], value: '9' });
+            assert.deepEqual(await chooseNumber('번호 없음 (번호 없는 팩 · ko)'), { options: ['3'], value: '3' });
+            await checkRare(['2'], '2');
+            assert.deepEqual((await chooseNumber('TEST-KR002')).options, ['3', '9']);
+            assert.equal((await page.evaluate(() => entryFixture.snapshot())).value, '3');
+            await checkRare(['2', '4'], '2');
+            if (entry === 'photo') {
+                const values = await page.evaluate(() => {
+                    const { illustration, cid, snapshot } = entryFixture;
+                    AppBackend.applyPhotoIllustration(illustration, { cid, ciid: 1 });
+                    const rejected = snapshot().value;
+                    AppBackend.applyPhotoIllustration(illustration, { cid, ciid: 9 });
+                    return { rejected, accepted: snapshot().value };
+                });
+                assert.deepEqual(values, { rejected: '3', accepted: '9' });
+                await checkRare(['3', '4'], '');
+            }
+            // 다른 번호에서 공백 있는 번호로 바꿔 중복조회 방지에 가려지지 않게 한다.
+            // 일반 수록번호에는 실제 입력 정규화도 연결해 붙여넣기를 확인한다.
+            await no.evaluate(input => { input.oninput = () => handleCardNoInput(input); });
+            for (const padded of [' TEST-KR003', 'TEST-KR003 ', ' TEST-KR003 ']) {
+                await chooseNumber('TEST-KR002');
+                assert.deepEqual(await chooseNumber(padded), { options: ['9'], value: '9' });
+                await checkRare(['3'], '3');
+            }
+            await no.evaluate(input => { input.oninput = null; });
+            for (const [padded, illustration, rarity] of [
+                [' TEST-KR001 (첫 팩 · ko) ', '1', '1'],
+                [' TEST-KR001 (중복 번호 팩 · KO · 13) ', '9', '3'],
+                [' 번호 없음 (번호 없는 팩 · ko) ', '3', '2'],
+            ]) {
+                await chooseNumber('TEST-KR002');
+                assert.deepEqual(await chooseNumber(padded), { options: [illustration], value: illustration });
+                await checkRare([rarity], rarity);
+            }
+            if (entry === 'photo') {
+                await chooseNumber(' TEST-KR002 ');
+                await page.evaluate(() => AppBackend.applyPhotoIllustration(entryFixture.illustration, { cid: entryFixture.cid, ciid: 9 }));
+                await checkRare(['3', '4'], '');
+            }
+            assert.equal(await page.evaluate(() => catalogRequests - entryFixture.requests), 0);
+            assert.deepEqual(await chooseNumber('TEST-KR404 (없는 팩 · ko)'), { options: [], value: '' });
+            await checkRare([], '');
+            assert.deepEqual(await chooseNumber(''), { options: [], value: '' });
+            await checkRare([], '');
+            assert.equal(await page.locator('.illustration-picker-root').count(), 0);
+            assert.deepEqual(errors, []);
+        } finally { await browser.close(); }
+    });
+}

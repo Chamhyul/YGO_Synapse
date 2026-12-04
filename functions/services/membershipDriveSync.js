@@ -1,7 +1,7 @@
 'use strict';
 const { createHash, randomBytes } = require('node:crypto');
 const { membershipCsvParseMembers, membershipCsvValidateMembers, createMembershipCsvService } = require('./membershipCsvService');
-const { resolveMembershipDriveSyncConfig } = require('../config/membershipDriveSync');
+const { resolveMembershipDriveSyncConfig, resolveSupabaseRosterConfig, rosterSwitch } = require('../config/membershipDriveSync');
 const digest = value => createHash('sha256').update(value).digest('hex');
 const fail = code => Object.assign(new Error(code), { code });
 function createMembershipDriveSync({ store, drive, folderId, now = Date.now }) {
@@ -23,9 +23,10 @@ function createMembershipDriveSync({ store, drive, folderId, now = Date.now }) {
       }
     }
     // 원본 시각을 모르는 수동 적용은 서버 적용 시각을 보수적인 기준으로 삼는다.
-    if (previous.updatedAt !== null && previous.updatedAt !== undefined) {
-      if (!Number.isSafeInteger(previous.updatedAt) || previous.updatedAt < 0) throw fail('MEMBERSHIP_DRIVE_STATE_INVALID');
-      if (file.modifiedAt <= previous.updatedAt) return 'older';
+    const cutoff=previous.updatedAt ?? previous.sourceCutoff;
+    if (cutoff !== null && cutoff !== undefined) {
+      if (!Number.isSafeInteger(cutoff) || cutoff < 0) throw fail('MEMBERSHIP_DRIVE_STATE_INVALID');
+      if (file.modifiedAt <= cutoff) return 'older';
     }
     return null;
   }
@@ -56,16 +57,37 @@ function createMembershipDriveSync({ store, drive, folderId, now = Date.now }) {
 function createMembershipDriveSyncHandler({ env = process.env,
   createRuntime = () => require('./userProfileWriterRuntime').createUserWriterRuntime(),
   createDrive = config => require('./membershipDriveClient').createManagedMembershipDriveClient(config),
-  log = value => console.log(JSON.stringify(value)), now = Date.now } = {}) {
-  return async () => {
-    let runtime;
+  createSupabase = config => require('./supabaseYoutubeRoster').createManagedSupabaseYoutubeRoster(
+    config, require('../config/firebase').admin.auth()),
+  log = value => console.log(JSON.stringify(value)), now = Date.now, report = require('../utils/serverTaskLog').reportTask } = {}) {
+  return ({ checkDrive = true } = {}) => report({job:'membership.drive',trigger:'schedule'}, async () => {
+    let runtime, supabase;
     try {
-      const config = resolveMembershipDriveSyncConfig(env);
-      if (!config.enabled) return { status: 'disabled' };
-      runtime = createRuntime();
-      const binding = runtime.getProfileWriterBinding();
-      const store = require('./membershipCsvRepository').getMembershipCsvStore({ env, writerBinding: binding });
-      const result = await createMembershipDriveSync({ store, drive: createDrive(config), folderId: config.folderId, now })();
+      const config = checkDrive ? resolveMembershipDriveSyncConfig(env) : { enabled: false };
+      if (!config.enabled) {
+        if (!rosterSwitch(env)) return { status: 'disabled' };
+        const claimsConfig=resolveSupabaseRosterConfig(env);
+        if(!claimsConfig)throw fail('MEMBERSHIP_DRIVE_CONFIG_INVALID');
+        supabase=createSupabase(claimsConfig);
+        await supabase.ready?.();
+        if(await supabase.syncClaims())throw fail('MEMBERSHIP_DRIVE_CLAIMS_PENDING');
+        return {status:'claims_drained'};
+      }
+      let store;
+      if (config.backend==='supabase') {
+        supabase=createSupabase(config);
+        await supabase.ready?.();
+        store=supabase.store;
+      } else {
+        runtime=createRuntime();
+        store=require('./membershipCsvRepository').getMembershipCsvStore({env,writerBinding:runtime.getProfileWriterBinding()});
+      }
+      let result;
+      try {
+        result=await createMembershipDriveSync({store,drive:createDrive(config),folderId:config.folderId,now})();
+      } finally {
+        if(supabase && await supabase.syncClaims())throw fail('MEMBERSHIP_DRIVE_CLAIMS_PENDING');
+      }
       // 파일명·폴더/채널/계정 ID·CSV 본문·원문 오류는 기록하지 않는다.
       try { log({ event: 'membership_drive_sync', ...result }); } catch (_) { /* 관측 실패로 재적용하지 않는다. */ }
       return result;
@@ -74,11 +96,15 @@ function createMembershipDriveSyncHandler({ env = process.env,
         ? error.code : 'MEMBERSHIP_DRIVE_SYNC_FAILED';
       throw fail(code);
     } finally {
-      if (runtime) {
-        try { await runtime.closeProfileWriterRuntime(); }
+      if (runtime || supabase) {
+        try { await (supabase ? supabase.close() : runtime.closeProfileWriterRuntime()); }
         catch (_) { throw fail('MEMBERSHIP_DRIVE_CLOSE_FAILED'); }
       }
     }
-  };
+  }, result => {
+    const completed = ['applied', 'claims_drained'].includes(result.status);
+    return {outcome:completed?'completed':['disabled','no_file','older','unchanged','same_content'].includes(result.status)?'skipped':'failed',
+      reason:completed?'finished':result.status,memberCount:result.count};
+  });
 }
 module.exports = { createMembershipDriveSync, createMembershipDriveSyncHandler };

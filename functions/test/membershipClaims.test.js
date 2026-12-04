@@ -6,7 +6,7 @@ const { resolveRtdbConfig } = require('../config/userStorage');
 const env = { NODE_ENV: 'test', USER_STORAGE_BACKEND: 'rtdb', GCLOUD_PROJECT: 'demo-user-storage',
   FIREBASE_DATABASE_EMULATOR_HOST: 'emulators:9000', USER_DATABASE_URL: 'http://emulators:9000?ns=demo-user-storage-default-rtdb' };
 const source = { status: 'active', type: 'csv', levelName: '합성 회원', userChannelId: 'synthetic-channel', verificationVersion: 2, verificationProvider: 'youtube' };
-function fixture() {
+function fixture(timeoutMs = 2000) {
   const state = { record: { membership: source, version: 'one' }, claims: { role: 'admin', admin: true, unrelated: { keep: 1 } }, writes: 0, lock: 'idle' };
   const storage = { config: resolveRtdbConfig(env), membership: { read: async () => state.record }, customClaims: {
     async acquire() { if (state.lock !== 'idle') throw new Error('busy'); state.lock = 'running'; return 'operation'; },
@@ -14,7 +14,7 @@ function fixture() {
   } };
   const auth = { async getUser() { if (state.read) return state.read(); return { customClaims: state.claims, disabled: state.disabled }; },
     async setCustomUserClaims(_uid, next) { state.writes++; if (state.write) return state.write(next); state.claims = next; } };
-  return { state, options: { storage, auth, env, allowEmulator: true, timeoutMs: 20 } };
+  return { state, options: { storage, auth, env, allowEmulator: true, timeoutMs } };
 }
 test('claims는 권한 요약만 저장하며 기존 관리자·별도 claims를 보존한다', async () => {
   const { state, options } = fixture();
@@ -39,7 +39,7 @@ test('Auth 응답 미확정은 원본을 보존하고 다음 writer를 막는다
   await syncMembershipClaims('synthetic', options); assert.equal(state.writes, 1);
 });
 test('Auth 쓰기 시간초과 뒤 늦은 성공은 새 writer로 덮어쓰지 않는다', async () => {
-  const { state, options } = fixture(); let complete;
+  const { state, options } = fixture(20); let complete;
   state.write = next => new Promise(resolve => { complete = () => { state.claims = next; resolve(); }; });
   assert.equal((await syncMembershipClaims('synthetic', options)).status, 'pending');
   assert.equal(state.lock, 'uncertain'); complete();
@@ -47,7 +47,7 @@ test('Auth 쓰기 시간초과 뒤 늦은 성공은 새 writer로 덮어쓰지 �
 });
 test('쓰기 전 Auth 실패·명확한 거부는 잠금을 해제하고 재시도할 수 있다', async () => {
   for (const mode of ['read', 'denied', 'disabled']) {
-    const { state, options } = fixture();
+    const { state, options } = fixture(mode === 'read' ? 20 : undefined);
     if (mode === 'read') state.read = () => new Promise(() => {});
     if (mode === 'denied') state.write = async () => { throw Object.assign(new Error('denied'), { code: 'auth/insufficient-permission' }); };
     if (mode === 'disabled') state.disabled = true;
@@ -89,7 +89,7 @@ test('관리자는 비활성 계정에서도 기존처럼 역할을 회수할 �
   assert.equal(state.claims.admin, false); assert.equal(state.claims.role, 'none');
 });
 test('원본 재시도는 하나의 시간 예산을 공유하며 예산 뒤 Auth 쓰기를 시작하지 않는다', async () => {
-  const { state, options } = fixture(); let reads = 0;
+  const { state, options } = fixture(20); let reads = 0;
   options.storage.membership.read = async () => {
     reads++;
     if (reads === 2) return { membership: { status: 'none' }, version: 'changed' };
@@ -109,7 +109,7 @@ test('설정의 대상 권한 검사는 RTDB claims 잠금 안에서 쓰기 직�
 
 
 test('완료 증거가 시간초과돼도 불일치 claims의 기존 동기 복구를 유지한다', async () => {
-  const { state, options } = fixture();
+  const { state, options } = fixture(20);
   options.storage.writerTransition = { route: async () => ({ backend: 'rtdb', epoch: 1, phase: 'accepting' }) };
   options.storage.membership.withReadWindow = (_uid, action) => action({
     writer: { backend: 'rtdb', epoch: 1, phase: 'accepting' }, read: async () => state.record,
@@ -124,7 +124,7 @@ test('완료 증거가 시간초과돼도 불일치 claims의 기존 동기 복�
 });
 
 test('일치한 claims의 완료 증거 시간초과·늦은 성공은 권한을 확정하거나 저장하지 않는다', async () => {
-  const { state, options } = fixture(); let release;
+  const { state, options } = fixture(20); let release;
   state.claims.ygoMembership = membershipClaim(state.record);
   options.storage.writerTransition = { route: async () => ({ backend: 'rtdb', epoch: 1, phase: 'accepting' }) };
   options.storage.membership.withReadWindow = (_uid, action) => action({

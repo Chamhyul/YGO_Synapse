@@ -1,6 +1,6 @@
 /**
  * YGO Synapse - Firebase Functions
- * Phase 1: 카드 크롤링 API + Firestore 캐싱
+ * Supabase 서비스 API와 Firebase 인증·Storage 연동
  * [모듈화 적용됨]
  */
 
@@ -17,9 +17,6 @@ setGlobalOptions({ region: "asia-northeast3", maxInstances: 10 });
 const inventoryRuntime = process.env.K_SERVICE && process.env.K_REVISION
   && !process.env.FUNCTIONS_EMULATOR && !process.env.FIREBASE_EMULATOR_HUB
   && ['addCards', 'discardCards'].includes(process.env.FUNCTION_TARGET);
-const claimsWorkerRuntime = process.env.K_SERVICE && process.env.K_REVISION
-  && !process.env.FUNCTIONS_EMULATOR && !process.env.FIREBASE_EMULATOR_HUB
-  && process.env.FUNCTION_TARGET === 'syncMembershipClaimsAfterProfile';
 const authenticationRouteModules = Object.freeze({
   adminPages: './routes/admin/pages',
   adminBackend: './routes/admin/pages',
@@ -28,13 +25,12 @@ const authenticationRouteModules = Object.freeze({
   startDiscordMembershipVerification: './routes/discordMembership',
   verifyDiscordMembership: './routes/discordMembership',
   getUserData: './routes/user',
+  processMembershipClaimsTask: './tasks/supabaseMembershipClaims',
 });
 const authenticationRuntime = process.env.K_SERVICE && process.env.K_REVISION
   && !process.env.FUNCTIONS_EMULATOR && !process.env.FIREBASE_EMULATOR_HUB
   && Object.hasOwn(authenticationRouteModules, process.env.FUNCTION_TARGET);
-if (claimsWorkerRuntime) {
-  exports.syncMembershipClaimsAfterProfile = require('./tasks/membershipClaims').syncMembershipClaimsAfterProfile;
-} else if (inventoryRuntime) {
+if (inventoryRuntime) {
   const inventoryRoutes = require('./routes/inventory');
   exports[process.env.FUNCTION_TARGET] = inventoryRoutes[process.env.FUNCTION_TARGET];
 } else if (authenticationRuntime) {
@@ -101,17 +97,10 @@ exports.migrateCardNumbersField = cardNumbersAdmin.migrateCardNumbersField;
 exports.rebuildCardNames = cardIndexesAdmin.rebuildCardNames;
 exports.migrateCardIllustrations = cardIllustrationsAdmin.migrateCardIllustrations;
 
-// 예약 실행 및 작업 큐 진입점
-const crawlerSchedules = require("./schedules/autoCrawler");
-exports.autoCrawlFull = crawlerSchedules.autoCrawlFull;
-exports.autoCrawlQuick = crawlerSchedules.autoCrawlQuick;
-exports.compactUserWriterHistory = require('./schedules/userWriterHistory').compactUserWriterHistory;
+// 카탈로그 예약·보정은 Cloud Run의 Supabase Job이 처리한다.
+// 기존 DB 이벤트와 작업 큐를 다시 배포하지 않는다.
 exports.syncYoutubeMembershipCsvFromDrive = require('./schedules/membershipDriveSync').syncYoutubeMembershipCsvFromDrive;
-exports.syncMembershipClaimsAfterProfile = require('./tasks/membershipClaims').syncMembershipClaimsAfterProfile;
-exports.processCardIndexTask = require("./tasks/cardIndexes").processCardIndexTask;
-exports.autoCrawlTask = require("./tasks/autoCrawler").autoCrawlTask;
-exports.migrateCardNumbersTask = require("./tasks/cardNumbers").migrateCardNumbersTask;
-exports.migrateCardIllustrationsTask = require("./tasks/cardIllustrations").migrateCardIllustrationsTask;
+exports.processMembershipClaimsTask = require('./tasks/supabaseMembershipClaims').processMembershipClaimsTask;
 
 // 공지 및 시스템 관리자 권한 API
 const noticesAdminRoutes = require("./routes/admin/notices");
@@ -156,3 +145,6 @@ exports.getCardInfo = require('./routes/cardInfo').getCardInfo;
 exports.membershipCsvPrepareLookup = require('./routes/membershipCsvLookup').membershipCsvPrepareLookup;
 
 }
+
+// 직접 Functions 주소와 관리형 이벤트에서도 전환 쓰기 경계를 적용한다.
+require('./services/cutoverWriteGate').registerCutoverGuards(exports);

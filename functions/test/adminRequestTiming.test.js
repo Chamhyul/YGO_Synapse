@@ -97,3 +97,10 @@ test('안전한 헤더 진단은 고정 열·순서·유형만 기록하며 값/
  const {records:[extra]}=await timed(()=>recordTrafficSchema('current',{metricHeaders:[{name:'PRIVATE_ACCOUNT',type:'PRIVATE_TYPE'}]}));
  assert.deepEqual(extra.trafficSchemas[0].metricHeaders,[{name:'other',type:'other'}]);
 });
+
+test('두 기록 조회의 backend 필터/커서는 계측 경로에서 제외한다',async()=>{
+ for(const route of ['/admin/api/admin-logs','/admin/api/server-logs']){
+  const {records}=await timed(async()=>measure('admin.auth.account',async()=>7),request('/adminBackend?route='+encodeURIComponent(route+'?days=7&cursor=PRIVATE_CURSOR')),'adminBackend');
+  assert.equal(records[0].route,route);assert.doesNotMatch(JSON.stringify(records),/PRIVATE_CURSOR|cursor=/);
+ }
+});

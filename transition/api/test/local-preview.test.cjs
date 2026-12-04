@@ -1,0 +1,458 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const { gzipSync,brotliCompressSync } = require('node:zlib');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+const { createLocalPreview, previewOrigin } = require('../local-preview.cjs');
+
+async function fixture(t, fetchImpl = async () => Response.json({ success: true }), fetchEncodedImpl = fetchImpl, upstreamOrigin = previewOrigin) {
+  const webRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'synapse-local-preview-'));
+  await fs.writeFile(path.join(webRoot, 'index.html'), '<main>최신 로컬 UI</main>');
+  await fs.mkdir(path.join(webRoot, 'styles'));
+  await fs.writeFile(path.join(webRoot, 'styles/example.css'), 'body { color: red; }');
+  const requests = [];
+  const traces = [];
+  const capture = transport => (url, options) => { requests.push({ url, options }); return transport(url, options); };
+  const app = createLocalPreview({ webRoot, upstreamOrigin, fetchImpl: capture(fetchImpl), fetchEncodedImpl: capture(fetchEncodedImpl),
+    logAutocompleteTiming: entry => traces.push(entry) });
+  await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { await app.close(); await fs.rm(webRoot, { recursive: true, force: true }); });
+  return { ...app, webRoot, requests, traces, origin: 'http://127.0.0.1:' + app.server.address().port };
+}
+
+test('로컬 자산을 그대로 제공하고 DB 연결·원격 요청 없이 시작한다', async t => {
+  const f = await fixture(t, () => { throw Error('원격 자산 요청 금지'); });
+  const response = await fetch(f.origin + '/?version=latest');
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), '<main>최신 로컬 UI</main>');
+  assert.match(response.headers.get('content-security-policy'), /connect-src [^;]*'self'/);
+  assert.equal((await fetch(f.origin + '/asset-manifest.json')).status, 404);
+  assert.equal(f.requests.length, 0);
+});
+
+test('공개 고지 Markdown은 원본 바이트를 제공하고 비공개 경로는 차단한다', async t => {
+  const f = await fixture(t);
+  const content = '# 공개 고지\n';
+  for (const folder of ['legal', 'private', 'docs']) {
+    await fs.mkdir(path.join(f.webRoot, folder));
+    await fs.writeFile(path.join(f.webRoot, folder, 'notice.md'), content);
+  }
+  const notice = await fetch(f.origin + '/legal/notice.md');
+  assert.equal(notice.status, 200);
+  assert.equal(notice.headers.get('content-type'), 'text/plain; charset=utf-8');
+  assert.equal(await notice.text(), content);
+  for (const folder of ['private', 'docs']) assert.equal((await fetch(f.origin + `/${folder}/notice.md`)).status, 404);
+  assert.equal(f.requests.length, 0);
+});
+
+test('5005의 로컬 사진 검출 워커에만 실행 권한을 부여한다', async t => {
+  const f = await fixture(t);
+  const workers = [
+    ['/photo-card-model-worker.js', "script-src 'self' 'wasm-unsafe-eval'"],
+    ['/photo-card-worker.js', "script-src 'self' 'unsafe-eval'"],
+  ];
+  for (const [pathname] of workers) await fs.writeFile(path.join(f.webRoot, pathname.slice(1)), '');
+  const scriptPolicy = async (pathname, host) => {
+    const response = await new Promise((resolve, reject) => {
+      const request = http.request(new URL(pathname, f.origin), { method: 'HEAD', headers: { host } }, resolve);
+      request.once('error', reject);
+      request.end();
+    });
+    response.resume();
+    assert.equal(response.statusCode, 200);
+    return response.headers['content-security-policy'].match(/script-src [^;]+/)[0];
+  };
+  for (const hostname of ['localhost', '127.0.0.1']) {
+    const host = `${hostname}:5005`;
+    assert.doesNotMatch(await scriptPolicy('/', host), /unsafe-eval/);
+    for (const [pathname, expected] of workers) assert.equal(await scriptPolicy(pathname + '?v=2', host), expected);
+  }
+  for (const [pathname] of workers) assert.doesNotMatch(await scriptPolicy(pathname, 'localhost:5060'), /unsafe-eval/);
+});
+
+test('검색·이미지·health 요청은 고정 시험 API로만 연결한다', async t => {
+  const f = await fixture(t, (url) => url.pathname.endsWith('.webp')
+    ? new Response(new Uint8Array([0, 1, 255]), { headers: { 'Content-Type': 'image/webp', 'Cache-Control': 'private,no-store' } })
+    : Response.json({ success: true, environment: 'preview' }));
+  for (const endpoint of ['/api/v2/search?q=%ED%91%B8%EB%A5%B8&locale=ko', '/api/v2/cards/4007', '/healthz']) {
+    const response = await fetch(f.origin + endpoint);
+    assert.equal(response.status, 200); assert.equal((await response.json()).success, true);
+    const request = f.requests.at(-1);
+    assert.equal(request.url.origin, previewOrigin);
+    assert.equal(request.url.pathname + request.url.search, endpoint === '/healthz' ? '/api/v2/environment' : endpoint);
+    assert.equal(request.options.redirect, 'manual'); assert.ok(request.options.signal instanceof AbortSignal);
+  }
+  const image = await fetch(f.origin + '/api/v2/artwork-sources/9.webp');
+  assert.equal(image.headers.get('content-type'), 'image/webp');
+  assert.equal(image.headers.get('cache-control'), 'private,no-store');
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), Buffer.from([0, 1, 255]));
+});
+
+test('기존 인증 응답을 유지하고 요청 본문·Authorization만 전달한다', async t => {
+  const f = await fixture(t, () => Response.json({ success: false, code: 'UNAUTHORIZED' }, { status: 401 }));
+  const body = JSON.stringify({ theme: 'dark' });
+  const response = await fetch(f.origin + '/api/v2/preferences', { method: 'POST', headers: {
+    'Content-Type': 'application/json', Origin: 'http://localhost:5005', Authorization: 'Bearer test-only', Cookie: 'private=test-only',
+  }, body });
+  assert.equal(response.status, 401); assert.equal((await response.json()).code, 'UNAUTHORIZED');
+  const request = f.requests[0];
+  assert.equal(request.options.headers.Authorization, 'Bearer test-only');
+  assert.equal(request.options.headers.Origin, 'https://ygo-synapse--supabase-transition-k3pcjmzo.web.app');
+  assert.equal(request.options.headers.Cookie, undefined);
+  assert.equal(request.options.headers.Host, undefined);
+  assert.equal(request.options.body.toString(), body);
+  assert.equal(response.headers.get('access-control-allow-origin'), 'http://localhost:5005');
+});
+
+test('공개 자동완성 GET의 Cloud Run 단계만 요청 ID로 기록한다', async t => {
+  const f = await fixture(t, async () => {
+    await delay(12);
+    return Response.json({ success: true, cards: [] }, { headers: { 'Server-Timing': 'api;dur=5.0' } });
+  });
+  const endpoint = '/api/v2/search?q=%EB%B8%94%EB%9E%99&locale=ko&after=0&limit=5&mode=autocomplete';
+  const origin = 'http://localhost:5005';
+  const response = await fetch(f.origin + endpoint, { headers: { Origin: origin, Cookie: 'test=only' } });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { success: true, cards: [] });
+  assert.equal(response.headers.get('server-timing'), 'api;dur=5.0');
+  assert.equal(response.headers.get('access-control-allow-origin'), origin);
+  assert.equal(f.requests[0].url.href, 'https://ygo-supabase-transition-271248187848.asia-northeast3.run.app' + endpoint);
+  assert.deepEqual(f.requests[0].options.headers, { Accept: '*/*', 'X-Preview-Trace-Id':response.headers.get('x-preview-trace-id') });
+  const authenticated = await fetch(f.origin + endpoint, { headers: { Authorization: 'Bearer test-only' } });
+  assert.equal(authenticated.headers.get('x-preview-trace-id'), null);
+  assert.equal(f.requests[1].url.origin, previewOrigin);
+  assert.equal(f.requests[1].options.headers.Authorization, 'Bearer test-only');
+  const post = await fetch(f.origin + endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(post.headers.get('x-preview-trace-id'), null);
+  assert.equal(f.requests[2].url.origin, previewOrigin);
+  assert.equal(f.traces.length, 1);
+  const [timing] = f.traces;
+  assert.match(timing.traceId, /^[0-9a-f-]{36}$/);
+  assert.equal(response.headers.get('x-preview-trace-id'), timing.traceId);
+  assert.ok(timing.receivedAt <= timing.upstreamStartedAt);
+  assert.ok(timing.upstreamStartedAt <= timing.upstreamHeadersAt);
+  assert.ok(timing.upstreamHeadersAt <= timing.headersSentAt);
+  assert.ok(timing.upstreamWaitMs >= 10);
+  assert.doesNotMatch(JSON.stringify(timing), /블랙|%EB%B8%94|test-only|cookie|\/api\/v2/i);
+});
+
+test('자동완성의 헤더 시각은 원격 본문이 지연돼도 먼저 기록한다', async t => {
+  let sendBody;
+  const f = await fixture(t, () => new Response(new ReadableStream({
+    start(controller) {
+      sendBody = () => {
+        controller.enqueue(new TextEncoder().encode('{"cards":[]}'));
+        controller.close();
+      };
+    },
+  })));
+  const response = await fetch(f.origin + '/api/v2/search?mode=autocomplete&q=Q', {
+    signal: AbortSignal.timeout(2000),
+  });
+  assert.ok(response.headers.get('x-preview-trace-id'));
+  const receivedHeadersAt = Date.now();
+  sendBody();
+  assert.deepEqual(await response.json(), { cards: [] });
+  assert.ok(f.traces[0].headersSentAt <= receivedHeadersAt);
+});
+
+test('공개 팩 GET과 인증 요청을 시험 API에 연결한다', async t => {
+  const f = await fixture(t);
+  for (const endpoint of [
+    '/api/v2/packs/suggestions?q=%EC%BB%AC%EB%A0%89%EC%85%98',
+    '/api/v2/packs/20/cards?locale=ko',
+    '/api/v2/packs?name=TEST',
+    '/api/v2/packs/20/cids?locale=ko',
+  ]) {
+    assert.equal((await fetch(f.origin + endpoint, { headers: { Cookie: 'test=only' } })).status, 200);
+    const direct = f.requests.at(-1);
+    assert.equal(direct.url.href, 'https://ygo-supabase-transition-271248187848.asia-northeast3.run.app' + endpoint);
+    assert.equal(direct.options.headers.Authorization, undefined);
+    assert.equal(direct.options.headers.Cookie, undefined);
+    await fetch(f.origin + endpoint, { headers: { Authorization: 'Bearer test-only' } });
+    const authenticated = f.requests.at(-1);
+    assert.equal(authenticated.url.origin, previewOrigin);
+    assert.equal(authenticated.options.headers.Authorization, 'Bearer test-only');
+    await fetch(f.origin + endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(f.requests.at(-1).url.origin, previewOrigin);
+  }
+});
+
+test('팩 상세는 브라우저가 허용한 gzip 본문과 헤더를 그대로 전달한다', async t => {
+  const payload = JSON.stringify({ cards: [{ cid: '20' }, { cid: '10' }] });
+  const zipped = gzipSync(payload);
+  const f = await fixture(t, () => { throw Error('자동 압축 해제 경로 사용 금지'); }, (_, { headers }) => {
+    const gzip = headers['Accept-Encoding'] === 'gzip';
+    return new Response(gzip ? zipped : payload, { headers: {
+      'Content-Type': 'application/json',
+      ...(gzip ? { 'Content-Encoding': 'gzip', 'Content-Length': String(zipped.length) } : {}),
+    } });
+  });
+  const get = encoding => new Promise((resolve, reject) => {
+    const headers = { Origin: 'http://localhost:5005' };
+    if (encoding) headers['Accept-Encoding'] = encoding;
+    http.get(f.origin + '/api/v2/packs/20/cards?locale=ko', { headers }, res => {
+      const chunks = [];
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('end', () => resolve({ status:res.statusCode, headers:res.headers, body:Buffer.concat(chunks) }));
+      res.on('error', reject);
+    }).on('error', reject);
+  });
+  const compressed = await get('gzip');
+  assert.equal(compressed.status, 200);
+  assert.equal(compressed.headers['content-encoding'], 'gzip');
+  assert.equal(compressed.headers['content-length'], String(zipped.length));
+  assert.match(compressed.headers.vary, /Origin,\s*Accept-Encoding/i);
+  assert.deepEqual(compressed.body, zipped);
+  const identity = await get();
+  assert.equal(identity.status, 200);
+  assert.equal(identity.headers['content-encoding'], undefined);
+  assert.equal(identity.body.toString(), payload);
+  assert.equal(f.requests[1].options.headers['Accept-Encoding'], 'identity');
+});
+
+test('카탈로그 POST와 가입 GET은 App Check 및 압축 본문·길이·Origin을 보존한다',async t=>{
+ const payload=Buffer.from(JSON.stringify({success:true,groups:[{index:0,cards:[{cid:'1',name:'합성'.repeat(1000)}]}]}));
+ const f=await fixture(t,()=>{throw Error('자동 압축 해제 경로 사용 금지');},(_,options)=>{
+  const encoding=options.headers['Accept-Encoding'];
+  const body=encoding==='gzip'?gzipSync(payload):encoding==='br'?brotliCompressSync(payload):payload;
+  return new Response(body,{headers:{'Content-Type':'application/json','Cache-Control':'no-store','Content-Length':String(body.length),...(encoding!=='identity'?{'Content-Encoding':encoding}:{})}});
+ });
+ const send=(path,method,encoding)=>new Promise((resolve,reject)=>{
+  const body=method==='POST'?JSON.stringify({locale:'ko',groups:[{index:0,cids:['1'] }]}):undefined;
+  const request=http.request(f.origin+path,{method,headers:{Origin:'http://localhost:5005','X-Firebase-AppCheck':'synthetic-check','Accept-Encoding':encoding,
+   Authorization:'Bearer synthetic-user',...(body?{'Content-Type':'application/json'}:{})}},res=>{const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>resolve({headers:res.headers,body:Buffer.concat(chunks),status:res.statusCode}));res.on('error',reject);});
+  request.on('error',reject);request.end(body);
+ });
+ for(const [path,method] of [['/api/v2/catalog/inventory-batches','POST'],['/api/v2/catalog/registration','POST'],['/api/v2/registration?includeUserData=true','GET']]){
+  for(const encoding of ['identity','gzip','br']){
+   const response=await send(path,method,encoding),outbound=f.requests.at(-1);
+   assert.equal(response.status,200);assert.equal(outbound.url.origin,previewOrigin);assert.equal(outbound.options.method,method);
+   assert.equal(outbound.options.headers['X-Firebase-AppCheck'],'synthetic-check');assert.equal(outbound.options.headers.Authorization,'Bearer synthetic-user');
+   assert.equal(outbound.options.headers['Accept-Encoding'],encoding);assert.equal(response.headers['content-length'],String(response.body.length));
+   assert.equal(response.headers['cache-control'],'no-store');assert.match(response.headers.vary,/Origin,\s*Accept-Encoding/i);
+   const expected=encoding==='gzip'?gzipSync(payload):encoding==='br'?brotliCompressSync(payload):payload;
+   assert.deepEqual(response.body,expected);assert.equal(response.headers['content-encoding'],encoding==='identity'?undefined:encoding);
+   if(method==='POST')assert.deepEqual(JSON.parse(outbound.options.body.toString()),{locale:'ko',groups:[{index:0,cids:['1']}]});
+  }
+ }
+});
+
+test('실제 HTTPS 압축 전송기는 POST 본문을 보내고 자동 압축 해제를 하지 않는다',async t=>{
+ const https=require('node:https'),{Writable,Readable}=require('node:stream');let sent;
+ const zipped=gzipSync(Buffer.from('{"success":true}'));
+ t.mock.method(https,'request',(url,options,callback)=>{
+  const chunks=[];const request=new Writable({write(chunk,_encoding,done){chunks.push(chunk);done();},final(done){
+   sent={url,options,body:Buffer.concat(chunks)};
+   const response=Readable.from([zipped]);response.statusCode=200;response.headers={'content-type':'application/json','content-encoding':'gzip','content-length':String(zipped.length)};
+   callback(response);done();
+  }});return request;
+ });
+ const app=createLocalPreview({webRoot:require('node:path').join(__dirname,'../../../public')});await new Promise(r=>app.server.listen(0,'127.0.0.1',r));t.after(()=>app.close());
+ const body=JSON.stringify({groups:[{index:0,cids:['1']}]});
+ const response=await fetch('http://127.0.0.1:'+app.server.address().port+'/api/v2/catalog/inventory-batches',{method:'POST',headers:{'Content-Type':'application/json','X-Firebase-AppCheck':'synthetic-check','Accept-Encoding':'gzip'},body});
+ assert.deepEqual(await response.json(),{success:true});assert.equal(sent.options.method,'POST');assert.equal(sent.body.toString(),body);assert.equal(sent.options.headers['X-Firebase-AppCheck'],'synthetic-check');
+});
+
+test('잘못된 Origin·메서드·본문은 원격 요청 전에 거부한다', async t => {
+  const f = await fixture(t);
+  const checks = [
+    [{ method: 'POST', headers: { Origin: 'https://untrusted.invalid', 'Content-Type': 'application/json' }, body: '{}' }, 403],
+    [{ method: 'POST', headers: { Origin: 'http://localhost:5095', 'Content-Type': 'application/json' }, body: '{}' }, 403],
+    [{ method: 'DELETE' }, 405],
+    [{ method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: '{}' }, 415],
+    [{ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '[]' }, 400],
+    [{ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: 'broken' }, 400],
+    [{ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'x'.repeat(16384) }) }, 413],
+  ];
+  for (const [options, status] of checks) assert.equal((await fetch(f.origin + '/api/v2/preferences', options)).status, status);
+  assert.equal((await fetch(f.origin + '/api/transition-unavailable/legacy')).status, 404);
+  assert.equal(f.requests.length, 0);
+});
+
+test('파일 가져오기만 기존 프록시 본문 한도보다 큰 JSON을 전달한다', async t => {
+  const f=await fixture(t);
+  const body=JSON.stringify({data:[{name:'x'.repeat(16384)}]});
+  const options={method:'POST',headers:{'Content-Type':'application/json'},body};
+  assert.equal((await fetch(f.origin+'/api/v2/migrateFromData',options)).status,200);
+  assert.equal(f.requests[0].options.body.toString(),body);
+  assert.equal((await fetch(f.origin+'/api/v2/migrateFromSheet',options)).status,413);
+  assert.equal(f.requests.length,1);
+});
+
+test('로그인 SDK와 사진 분석 주소를 분리하고 사용자 자격증명 전달 범위를 제한한다', async t => {
+  const f=await fixture(t);
+  const origin=f.origin;
+  const script='/__/firebase/13.0.0/firebase-app-check-compat.js';
+  const sdk=await fetch(origin+script+'?extra=ignored',{headers:{Authorization:'Bearer private-fixture'}});
+  assert.match(sdk.headers.get('content-security-policy'), /connect-src [^;]*https:\/\/content-firebaseappcheck\.googleapis\.com(?: |;)/);
+  assert.equal(f.requests[0].url.origin,'https://ygo-synapse.firebaseapp.com');
+  assert.equal(f.requests[0].url.pathname,script);
+  assert.equal(f.requests[0].url.search,'');
+  assert.equal(f.requests[0].options.headers.Authorization,undefined);
+  await fetch(origin+'/__photo/firebase/init.json?extra=ignored',{headers:{Authorization:'Bearer private-fixture'}});
+  assert.equal(f.requests[1].url.href,'https://ygo-synapse.web.app/__/firebase/init.json');
+  assert.equal(f.requests[1].options.headers.Authorization,undefined);
+  assert.equal((await fetch(origin+'/__photo/firebase/other.json')).status,404);
+  const headers={'Content-Type':'application/json','X-Firebase-AppCheck':'synthetic-check',Authorization:'Bearer private-fixture'};
+  await fetch(origin+'/api/v2/searchCardByImage?extra=ignored',{method:'POST',headers,body:JSON.stringify({images:['data:image/jpeg;base64,AA==']})});
+  assert.equal(f.requests[2].url.href,'https://ygo-synapse.web.app/api/v2/searchCardByImage');
+  assert.equal(f.requests[2].options.headers.Origin,'https://ygo-synapse.web.app');
+  assert.equal(f.requests[2].options.headers.Authorization,undefined);
+  assert.equal(f.requests[2].options.headers['X-Firebase-AppCheck'],'synthetic-check');
+  await fetch(origin+'/api/v2/preferences',{method:'POST',headers,body:'{}'});
+  assert.equal(f.requests[3].url.origin,previewOrigin);
+  assert.equal(f.requests[3].options.headers.Authorization,'Bearer private-fixture');
+  assert.equal(f.requests[3].options.headers['X-Firebase-AppCheck'],undefined);
+});
+
+test('시험 Firebase 리비전은 가입·보유 API만 받고 공개 카탈로그와 인증 설정은 각 원본을 유지한다', async t => {
+  const trialFirebase = 'https://firebase-login---ygo-supabase-transition-e4pt3uwcya-du.a.run.app';
+  const f = await fixture(t, undefined, undefined, trialFirebase);
+  const headers = {Authorization:'Bearer synthetic-a','X-Firebase-AppCheck':'synthetic-check'};
+  await fetch(f.origin + '/__/firebase/init.js', {headers});
+  await fetch(f.origin + '/api/v2/registration?includeUserData=true', {headers});
+  await fetch(f.origin + '/api/v2/bootstrap', {headers});
+  await fetch(f.origin + '/api/v2/search?mode=autocomplete&q=blue');
+  assert.deepEqual(f.requests.map(call=>call.url.origin), ['https://ygo-synapse.firebaseapp.com',trialFirebase,trialFirebase,previewOrigin]);
+  assert.equal(f.requests[0].options.headers.Authorization, undefined);
+  assert.equal(f.requests[1].options.headers.Authorization, headers.Authorization);
+  assert.equal(f.requests[1].options.headers['X-Firebase-AppCheck'], headers['X-Firebase-AppCheck']);
+  assert.throws(() => createLocalPreview({upstreamOrigin:'https://ygo-synapse.web.app'}), /INVALID_PREVIEW_API_ORIGIN/);
+});
+
+test('5005의 사진 후보 이름만 실제 시험 카탈로그에서 공개 조회한다', async t => {
+  const cards = [{ cid:'4007', name:'푸른 눈의 백룡' }];
+  const f = await fixture(t, () => Response.json({ success:true, cards }));
+  const send = (host, params, method = 'POST') => new Promise((resolve, reject) => {
+    const request = http.request(f.origin + '/api/v2/photo/card-names?target=ignored', {
+      method, headers:{ Host:host, 'Content-Type':'application/json', Authorization:'Bearer fixture', 'X-Firebase-AppCheck':'fixture-check' },
+    }, response => {
+      const chunks = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.on('end', () => resolve({ status:response.statusCode, body:JSON.parse(Buffer.concat(chunks)) }));
+    });
+    request.once('error', reject);
+    request.end(method === 'POST' ? JSON.stringify(params) : undefined);
+  });
+  const input = { locale:'ko', cids:['4007'] };
+  for (const host of ['localhost:5005','127.0.0.1:5005']) {
+    const response = await send(host, input);
+    assert.deepEqual(response, { status:200, body:{success:true,cards} });
+    const request = f.requests.at(-1);
+    assert.equal(request.url.href, 'https://ygo-supabase-transition-271248187848.asia-northeast3.run.app/api/v2/catalog/registration');
+    assert.equal(request.options.method, 'POST');
+    assert.deepEqual(JSON.parse(request.options.body), input);
+    for (const name of ['Authorization','X-Firebase-AppCheck','Origin']) assert.equal(request.options.headers[name], undefined);
+  }
+  assert.equal((await send('localhost:5060', input)).status, 404);
+  assert.equal((await send('localhost:5005', input, 'GET')).status, 405);
+  assert.equal((await send('localhost:5005', { ...input, includeDetails:true })).status, 400);
+  assert.equal(f.requests.length, 2);
+});
+
+test('리다이렉트·통신 실패는 오류로 반환하며 로컬 DB로 폴백하거나 재시도하지 않는다', async t => {
+  let count = 0;
+  const f = await fixture(t, () => {
+    if (++count === 1) return new Response(null, { status: 302, headers: { Location: 'https://untrusted.invalid' } });
+    throw Error('test-only upstream failure');
+  });
+  const redirect = await fetch(f.origin + '/api/v2/cards/4007');
+  assert.equal(redirect.status, 502); assert.equal((await redirect.json()).code, 'PREVIEW_API_REDIRECT');
+  assert.equal(redirect.headers.get('location'), null);
+  const failure = await fetch(f.origin + '/api/v2/cards/4007');
+  assert.equal(failure.status, 502); assert.equal((await failure.json()).code, 'PREVIEW_API_UNAVAILABLE');
+  assert.equal(f.requests.length, 2);
+});
+
+test('원격 목적지를 임의 주소로 바꿀 수 없다', () => {
+  assert.throws(() => createLocalPreview({ upstreamOrigin: 'http://127.0.0.1:5432' }), /INVALID_PREVIEW_API_ORIGIN/);
+  assert.throws(() => createLocalPreview({ upstreamOrigin: 'https://untrusted.invalid' }), /INVALID_PREVIEW_API_ORIGIN/);
+});
+
+test('응답 대기 중 브라우저가 떠나면 원격 요청과 늦게 도착한 본문을 취소하고 다음 조회를 제공한다', async t => {
+  let started, release, cancelled, bodyCancelled = false;
+  const entered = new Promise(resolve => { started = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const aborted = new Promise(resolve => { cancelled = resolve; });
+  let count = 0;
+  const f = await fixture(t, async (_, options) => {
+    if (++count > 1) return Response.json({ success: true });
+    options.signal.addEventListener('abort', cancelled, { once: true });
+    started(); await gate;
+    let timer;
+    return new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('partial'));
+        timer = setTimeout(() => controller.error(new DOMException('test-only timeout', 'TimeoutError')), 30);
+      },
+      cancel() { bodyCancelled = true; clearTimeout(timer); },
+    }));
+  });
+  const controller = new AbortController();
+  const request = fetch(f.origin + '/api/v2/cards/4007', { signal: controller.signal });
+  const rejected = assert.rejects(request, { name: 'AbortError' });
+  await entered; controller.abort(); await rejected;
+  await Promise.race([aborted, delay(1000).then(() => { throw Error('원격 요청 취소 누락'); })]);
+  release(); await delay(60);
+  assert.equal(bodyCancelled, true);
+  assert.equal((await fetch(f.origin + '/healthz')).status, 200);
+});
+
+test('본문 전송 도중 시간 초과가 발생해도 요청만 종료하고 다음 조회를 제공한다', async t => {
+  let count = 0;
+  const f = await fixture(t, () => {
+    if (++count > 1) return Response.json({ success: true });
+    return new Response(new ReadableStream({ start(controller) {
+      controller.enqueue(new TextEncoder().encode('partial'));
+      setTimeout(() => controller.error(new DOMException('test-only timeout', 'TimeoutError')), 30);
+    } }));
+  });
+  const response = await fetch(f.origin + '/api/v2/cards/4007');
+  await assert.rejects(response.text());
+  assert.equal((await fetch(f.origin + '/healthz')).status, 200);
+});
+
+
+test('마운트한 원본 수정·새 자산을 재생성 없이 제공하고 내부 파일·루트 밖 링크는 차단한다', async t => {
+  const f = await fixture(t);
+  assert.equal(await (await fetch(f.origin + '/styles/example.css?v=1')).text(), 'body { color: red; }');
+  await fs.writeFile(path.join(f.webRoot, 'styles/example.css'), 'body { color: blue; }');
+  assert.equal(await (await fetch(f.origin + '/styles/example.css?v=1')).text(), 'body { color: blue; }');
+  await fs.mkdir(path.join(f.webRoot, 'palette'));
+  await fs.writeFile(path.join(f.webRoot, 'palette/index.html'), '<main>팔레트</main>');
+  await fs.writeFile(path.join(f.webRoot, 'palette/specimen.html'), '<main>견본</main>');
+  assert.equal(await (await fetch(f.origin + '/palette/')).text(), '<main>팔레트</main>');
+  assert.match((await fetch(f.origin + '/palette/specimen.html')).headers.get('content-security-policy'), /frame-ancestors 'self'/);
+  assert.match((await fetch(f.origin + '/palette/')).headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.equal((await fetch(f.origin + '/styles/example.css', { method: 'HEAD' })).status, 200);
+  await fs.writeFile(path.join(f.webRoot, '.secret.json'), '{}');
+  await fs.mkdir(path.join(f.webRoot, 'private')); await fs.writeFile(path.join(f.webRoot, 'private/test.json'), '{}');
+  const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'synapse-outside-'));
+  t.after(() => fs.rm(outside, { recursive: true, force: true }));
+  await fs.writeFile(path.join(outside, 'hidden.json'), '{}');
+  await fs.symlink(path.join(outside, 'hidden.json'), path.join(f.webRoot, 'link.json'));
+  for (const name of ['/.secret.json', '/private/test.json', '/link.json', '/styles/%2e%2e%5c.secret.json', '/asset-manifest.json']) {
+    assert.equal((await fetch(f.origin + name)).status, 404, name);
+  }
+  assert.equal(f.requests.length, 0);
+});
+
+test('로컬 공지 조회는 같은 출처 경로로 고정 공개 원본을 읽고 인증정보·사용자 쿼리는 전달하지 않는다', async t => {
+  const f = await fixture(t, () => Response.json({notices:[{id:'2026.11.04T12:00',title:'공지',content:'본문'}]}));
+  const response=await fetch(f.origin+'/api/v2/notices?url=https://untrusted.invalid',{headers:{Authorization:'Bearer test-only',Origin:'http://localhost:5005'}});
+  assert.equal(response.status,200);assert.equal((await response.json()).notices.length,1);
+  assert.equal(f.requests[0].url.href,'https://storage.googleapis.com/ygo-synapse.firebasestorage.app/public/notices.json');
+  assert.equal(f.requests[0].options.headers.Authorization,undefined);
+  assert.equal((await fetch(f.origin+'/api/v2/notices',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,405);
+  assert.equal(f.requests.length,1);
+});
+test('로컬 공지 원본 실패는503이고 서버는 다음 요청을 계속 처리한다',async t=>{
+ const f=await fixture(t,()=>new Response('',{status:503}));
+ const response=await fetch(f.origin+'/api/v2/notices');assert.equal(response.status,503);assert.equal((await response.json()).code,'NOTICE_UNAVAILABLE');
+ assert.equal((await fetch(f.origin+'/')).status,200);
+});

@@ -21,4 +21,17 @@ function validateCurrentAccount(user, decoded, revokedCode = 'auth/id-token-revo
   }
   return user;
 }
-module.exports = { requestAccount, validateCurrentAccount };
+
+async function prepareFirebaseAccountCheck(auth, token, uid) {
+  const decoded = await auth.verifyIdToken(token, false);
+  const invalid = () => Object.assign(Error('유효한 계정을 확인할 수 없습니다.'), { code: 'auth/invalid-id-token' });
+  if (decoded.uid !== uid || !Number.isFinite(decoded.auth_time) || !Number.isFinite(decoded.exp)) throw invalid();
+  return async (readAccount = () => auth.getUser(uid)) => {
+    if (decoded.exp <= Math.floor(Date.now() / 1000)) throw invalid();
+    const account = await readAccount();
+    if (account?.uid !== uid) throw invalid();
+    return validateCurrentAccount(account, decoded);
+  };
+}
+
+module.exports = { requestAccount, validateCurrentAccount, prepareFirebaseAccountCheck };

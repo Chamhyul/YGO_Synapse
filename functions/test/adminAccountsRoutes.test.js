@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),vm=require(
 function fixture(role='owner'){
  const users=new Map([['caller',{uid:'caller',customClaims:{role}}],['bot',{uid:'bot',email:'bot@example.invalid',customClaims:{keep:true}}]]),checks=[];
  const auth={async getUser(uid){return structuredClone(users.get(uid));},async getUserByEmail(){return this.getUser('bot');},async listUsers(){return{users:[...users.values()]};},async setCustomUserClaims(uid,claims){users.get(uid).customClaims=claims;}};
- const sandbox={exports:{},console,require(name){
+ const sandbox={exports:{},console,process:{env:{}},require(name){
   if(name==='firebase-functions/v2/https')return{onRequest:(_,fn)=>fn};
   if(name==='../../config/firebase')return{db:{},admin:{auth:()=>auth}};
   if(name==='../../utils/auth')return{setCors(){},async verifyAdmin(_req,res,options){checks.push(options);if(options.ownerOnly&&role!=='owner'){res.status(403).json({success:false});return;}return{uid:'caller',role};}};

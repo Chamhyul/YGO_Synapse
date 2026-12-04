@@ -13,6 +13,7 @@ function backendOf() {
 }
 
 function validateCardApiReadEnvironment() {
+  if (supabaseConfig(process.env)) return;
   if ((process.env.USER_PROFILE_WRITER_MODE === 'production' || process.env.USER_STORAGE_MODE === 'production')) {
     require('../config/userProfileWriter').resolveProfileWriterConfig(); return;
   }
@@ -24,7 +25,21 @@ function validateCardApiReadEnvironment() {
       || Number(process.env.FIRESTORE_EMULATOR_HOST.split(':').at(-1)) > 65535))) throw invalid();
 }
 
-function getCardApiAccess({ db, env = process.env, writerBinding } = {}) {
+function supabaseConfig(env) {
+  if (!env.CARD_API_ACCESS_BACKEND && !env.CARD_API_SUPABASE_URL) return null;
+  return require('../config/cardApiStorage').resolveCardApiStorage(env);
+}
+
+function getCardApiAccess({ db, env = process.env, writerBinding, createSupabase } = {}) {
+  const config = supabaseConfig(env);
+  if (config) {
+    const access = (createSupabase || require('./supabaseCardApiAccess').createSupabaseCardApiAccess)(config);
+    return Object.fromEntries(['authenticate', 'allowsPreflight', 'consume'].map(method =>
+      [method, async (...args) => {
+        if (supabaseConfig(env)?.databaseUrl !== config.databaseUrl) throw invalid();
+        return access[method](...args);
+      }]));
+  }
   if (env.USER_PROFILE_WRITER_MODE === 'production' || env.USER_STORAGE_MODE === 'production') {
     writerBinding = require('./userWriterSelection').selectProductionWriter({ env, writerBinding });
   }
@@ -33,7 +48,7 @@ function getCardApiAccess({ db, env = process.env, writerBinding } = {}) {
     const initial = JSON.stringify(resolve());
     const check = () => {
       const config = resolve();
-      if (JSON.stringify(config) !== initial || env.CARD_SERVICE_URL || writerBinding.transition?.runId !== config.runId || !writerBinding.apiAccess) throw invalid();
+      if (supabaseConfig(env) || JSON.stringify(config) !== initial || env.CARD_SERVICE_URL || writerBinding.transition?.runId !== config.runId || !writerBinding.apiAccess) throw invalid();
       return writerBinding.apiAccess;
     };
     check();
@@ -44,7 +59,7 @@ function getCardApiAccess({ db, env = process.env, writerBinding } = {}) {
   const backend = backendOf();
   let firestore;
   function selected() {
-    if (backendOf() !== backend) throw invalid();
+    if (supabaseConfig(env) || backendOf() !== backend) throw invalid();
     if (backend === 'rtdb') {
       const access = require('./userStorageRuntime').getRtdbUserStorage().apiAccess;
       if (!access) throw invalid();

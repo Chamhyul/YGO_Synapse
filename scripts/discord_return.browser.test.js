@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
-const source=fs.readFileSync('public/script.js','utf8'),css=fs.readFileSync('public/style.css','utf8'),layout=fs.readFileSync('public/styles/layout.css','utf8'),components=fs.readFileSync('public/styles/components.css','utf8');
+const source=fs.readFileSync('public/script.js','utf8'),css=fs.readFileSync('public/styles/feedback.css','utf8'),layout=fs.readFileSync('public/styles/layout.css','utf8'),components=fs.readFileSync('public/styles/components.css','utf8');
 const timing=fs.readFileSync('public/login-timing.js','utf8');
 function fn(name){const start=source.search(new RegExp(`^(?:async )?function ${name}\\(`,'m'));assert(start>=0,name);const tail=source.slice(start),end=tail.slice(1).search(/\n(?:async )?function /);return tail.slice(0,end+1);}
 const start=source.indexOf('let discordMembershipStarting = false;'),dc=source.slice(start,source.indexOf('/**\n * 멤버십 인증 메시지',start));
@@ -8,9 +8,9 @@ async function fixture(p,{mobile=false,pending=false,fail=false}={}){
  const errors=[],logs=[];p.setDefaultTimeout(5000);p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.text().startsWith('[YGO auth recovery]'))logs.push(JSON.parse(m.text().slice(m.text().indexOf('{'))));});
  await p.clock.install({time:new Date('2026-10-21T03:00:00Z')});await p.clock.pauseAt(new Date('2026-10-21T03:00:00Z'));
  await p.route('**/*',r=>r.fulfill({contentType:'text/html',body:`<!doctype html><meta charset="utf-8"><html class="${mobile?'is-mobile-device':''}"><style>:root{--navi-sidebar-width:240px;--navi-sidebar-compact-width:80px;--theme-000:blue;} ${components} ${layout} ${css} #run{margin-top:100px;}</style>
- <body><header class="app-header"><button id="auth-capsule-btn" class="ui-button color-type000 app-header-button shape-capsule auth-capsule is-logged-in"><i class="material-icons auth-icon color-text-theme">account_circle</i><span id="auth-btn-text" class="auth-text">내 계정</span></button></header><main class="app-page-content"><button id="run">완료 처리</button></main><div id="loading-overlay" style="display:none"><span id="loading-text"></span></div><output id="toasts"></output><script>${timing}</script><script>
+ <body><header class="app-header"><button id="auth-capsule-btn" class="ui-button color-type000 app-header-button shape-capsule auth-capsule is-logged-in"><i class="material-icons auth-icon color-text-theme">account_circle</i><span id="auth-btn-text" class="auth-text">내 계정</span></button></header><main class="app-page-content"><button id="run">완료 처리</button></main><div id="loading-overlay" hidden><span id="loading-text"></span></div><output id="toasts"></output><script>${timing}</script><script>
  const user={uid:'synthetic'},UserStore={user,settings:{},inventorySyncStatus:'ready'};let currentUser=user,authStateRevision=1,registrationCheckPending=false,reloads=0;
- const firebase={auth:()=>({currentUser})};window.isAuthInitialized=true;
+ const firebase={auth:()=>({currentUser})};window.firebase=firebase;window.isAuthInitialized=true;
  let releaseVerify,releaseSync;const verifyBlocked=new Promise(r=>releaseVerify=r),syncBlocked=new Promise(r=>releaseSync=r);
  function requireInventoryReady(){return true;}function syncMembershipHeader(){renderDiscordMembershipHeader();}
  function applyMembershipStatus(){}function setInventorySyncStatus(status){UserStore.inventorySyncStatus=status;}function showToast(message){document.getElementById('toasts').textContent=message;}

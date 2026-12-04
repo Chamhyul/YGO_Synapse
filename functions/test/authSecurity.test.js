@@ -7,6 +7,32 @@ const path = require('node:path');
 const vm = require('node:vm');
 const transport = require('../services/adminActionTransport');
 const { safeErrorSummary } = require('../utils/safeError');
+const { prepareFirebaseAccountCheck } = require('../services/requestAccount');
+
+test('멤버십 토큰 서명 준비 뒤 실행한 최신 계정 조회 한 번이 UID·철회·비활성·권한을 확인한다', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const decoded = { uid:'synthetic',auth_time:now-10,exp:now+60,role:'owner' };
+  const calls = [];
+  let record = { uid:'synthetic',customClaims:{role:'admin'} };
+  const auth = {
+    async verifyIdToken(_token,revocation) { calls.push(['token',revocation]); return {...decoded}; },
+    async getUser(uid) { calls.push(['account',uid]); return record; },
+  };
+  const recheck = await prepareFirebaseAccountCheck(auth,'synthetic-token','synthetic');
+  assert.deepEqual(calls,[['token',false]]);
+  assert.equal((await recheck()).customClaims.role,'admin');
+  assert.deepEqual(calls,[['token',false],['account','synthetic']]);
+  record = {...record,tokensValidAfterTime:new Date(now*1000).toISOString()};
+  await assert.rejects(recheck(),{code:'auth/id-token-revoked'});
+  record = {...record,disabled:true};
+  await assert.rejects(recheck(),{code:'auth/user-disabled'});
+  record = {uid:'different'};
+  await assert.rejects(recheck(),{code:'auth/invalid-id-token'});
+  await assert.rejects(prepareFirebaseAccountCheck(auth,'synthetic-token','different'),{code:'auth/invalid-id-token'});
+  const expired = await prepareFirebaseAccountCheck({verifyIdToken:async()=>({...decoded,exp:now-1}),
+    getUser:()=>assert.fail('만료된 토큰의 계정 조회')},'synthetic-token','synthetic');
+  await assert.rejects(expired(),{code:'auth/invalid-id-token'});
+});
 
 function load(file, mocks, env = {}) {
   const module = { exports: {} };
@@ -149,6 +175,8 @@ function noticeRoutes(f, forward = async()=>false) {
   return load('routes/admin/notices.js', {
     'firebase-functions/v2/https':{onRequest:(_,handler)=>handler},'../../config/firebase':f.config,
     '../../utils/auth':f.helpers,'../../utils/safeError':{safeErrorSummary},
+    '../../services/adminActionLog':{...require('../services/adminActionLog'),
+      auditAdminAction:require('../services/adminActionLog').createAdminAuditor({emit(){}})},
     '../../services/adminActionTransport':{forwardAdminRequest:forward},
     '../../services/noticeService':{createStorageNoticeStore:()=>({}),createNoticeService:()=>({mutate:async()=>{f.writes.push('notice');return{};}})},
   },f.env);
@@ -276,6 +304,20 @@ test('기본 Firebase 초기화는 운영 키 파일을 읽지 않고 로컬 저
     'firebase-admin/firestore':{},'firebase-functions/params':{defineSecret:name=>({name})}},env);
   assert.equal(config.db,defaultDb);assert.equal(apps.length,1);assert.deepEqual(env,before);
 });
+test('운영 공통 초기화는 Firestore를 생성하지 않고 호환 DB 접근을 차단하며 Auth·Storage를 유지한다',()=>{
+  for(const env of [{K_SERVICE:'synthetic',K_REVISION:'synthetic-1'},
+    {CLOUD_RUN_JOB:'synthetic',CLOUD_RUN_EXECUTION:'synthetic-1'}]) {
+    env.CARD_CATALOG_BACKEND='supabase';
+    const bucket={},auth={},admin={apps:[{}],firestore:()=>assert.fail('폐기 DB 생성 금지'),
+      auth:()=>auth,storage:()=>({bucket:()=>bucket})};
+    const config=load('config/firebase.js',{'firebase-admin':admin,'firebase-admin/firestore':{},
+      'firebase-functions/params':{defineSecret:name=>({name})}},env);
+    assert.equal(config.admin.auth(),auth);assert.equal(config.getBucket(),bucket);
+    for(const method of ['collection','doc','runTransaction','batch','getAll','bulkWriter']) {
+      assert.throws(()=>config.db[method],{code:'LEGACY_DATABASE_RETIRED'});
+    }
+  }
+});
 test('멤버십 CSV 관리자 업로드도 실제 현재 권한을 확인한 뒤에만 데이터에 접근한다',async()=>{
   for(const allowed of [false,true]){
     const f=fixture({claims:allowed?{role:'admin'}:{}}),res=response();
@@ -283,6 +325,8 @@ test('멤버십 CSV 관리자 업로드도 실제 현재 권한을 확인한 뒤
       'firebase-functions/v2/https':{onRequest:(_,handler)=>handler},'../config/firebase':f.config,
       '../utils/auth':f.helpers,'../utils/safeError':{safeErrorSummary},
       '../services/adminActionTransport':{forwardAdminRequest:async()=>false},'../integrations/googleSheets':{},'../integrations/discord':{},
+      '../services/adminActionLog':{...require('../services/adminActionLog'),
+        auditAdminAction:require('../services/adminActionLog').createAdminAuditor({emit(){}})},
       'node:crypto':require('node:crypto'),
       '../services/membershipCsvRepository': {getMembershipCsvStore:()=>({})},
       '../services/membershipCsvService': {createFirestoreMembershipCsvStore:()=>({}),createMembershipCsvService:()=>({preview:async()=>{f.writes.push('preview');return{};},apply:async(_,uid)=>{assert.equal(uid,'verified-user');f.writes.push('apply');return{count:1};}}),},

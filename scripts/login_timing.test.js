@@ -35,12 +35,16 @@ test('초기 준비 계측은 허용 마크/수치와 고정 요청 분류만 �
  performance:{now:()=>clock++,getEntriesByType:type=>type==='navigation'?[{responseStart:12,responseEnd:24,domInteractive:40}]:[
   {name:'https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=never-log',startTime:11,duration:22,responseStart:0,responseEnd:33},
   {name:'https://example.web.app/script.js?token=never-log',startTime:1,duration:2,responseStart:2,responseEnd:3},
+  {name:'https://content-firebaseappcheck.googleapis.com/v1/projects/PRIVATE/apps/PRIVATE:exchangeRecaptchaEnterpriseToken?key=never-log',startTime:12,duration:23},
+  {name:'https://www.google.com/recaptcha/enterprise.js?render=never-log',startTime:13,duration:24},
+  {name:'https://www.gstatic.com/recaptcha/releases/PRIVATE/recaptcha_ko.js',startTime:14,duration:25},
+  {name:'https://www.google.com/recaptcha/enterprise/anchor?k=never-log',startTime:15,duration:26},
   {name:'https://example.invalid/never-log',startTime:9,duration:9}]},crypto:{getRandomValues:a=>a.fill(1)},
  sessionStorage:{setItem:(k,v)=>memory.set(k,v),getItem:k=>memory.get(k),removeItem:k=>memory.delete(k)},console:{info:s=>logs.push(JSON.parse(s.split('[YGO login timing] ')[1]))}};
  vm.runInNewContext(source,{window:root,URL,Uint8Array,Date,Set,Map,Object,Number,Promise,JSON});
  const api=root.YgoLoginTiming;api.mark('auth_created');api.mark('never-log');events.DOMContentLoaded();await api.startupMeasure('cache',()=>Promise.resolve('never-log'));
  api.provider('redirect');events.pagehide();api.start().finish('ready');
- const row=logs[0];assert.equal(row.version,2);assert.equal(row.startup.scope,'page');assert.equal(row.startup.resources.length,2);assert.equal(row.startup.resources[0].category,'auth_idp');assert.equal(row.startup.resources[0].detailed,false);assert(Number.isFinite(row.navigation.outboundMs));assert.equal(row.startup.navigation.responseStart,12);assert(!JSON.stringify(row).includes('never-log'));
+ const row=logs[0];assert.equal(row.version,2);assert.equal(row.startup.scope,'page');assert.equal(row.startup.resources.length,6);assert.deepEqual(Array.from(row.startup.resources.slice(2),r=>r.category),['app_check_exchange','recaptcha_script','recaptcha_runtime','recaptcha_frame']);assert.equal(row.startup.resources[0].category,'auth_idp');assert.equal(row.startup.resources[0].detailed,false);assert(Number.isFinite(row.navigation.outboundMs));assert.equal(row.startup.navigation.responseStart,12);assert(!JSON.stringify(row).includes('never-log'));
 });
 
 test('팝업은 클릭부터 계측하고 이전 페이지의 나이를 로그인 대기로 포함하지 않는다',()=>{
@@ -107,4 +111,10 @@ test('SDK 갱신 전후 리소스 분류는 URL이나 버전을 출력하지 않
  const logs=[],root={console:{info:s=>logs.push(JSON.parse(s.split('[YGO login timing] ')[1]))},performance:{now:()=>1,getEntriesByType:t=>t==='resource'?['10.12.0','13.0.0'].flatMap(v=>['app','auth','app-check'].map((n,i)=>({name:`https://synthetic.test/__/firebase/${v}/firebase-${n}-compat.js?private=never-log`,startTime:i,duration:1,responseStart:0,responseEnd:i+1}))):[]},crypto:{getRandomValues:a=>a.fill(1)}};
  vm.runInNewContext(source,{window:root,URL,Uint8Array,Date,Set,Map,Object,Number,Promise,JSON});
  root.YgoLoginTiming.start().finish('ready');const rows=logs[0].startup.resources;assert.equal(rows.length,6);assert.deepEqual(Array.from(rows,r=>r.category),['sdk_app','sdk_auth','sdk_app_check','sdk_app','sdk_auth','sdk_app_check']);assert(!JSON.stringify(rows).includes('never-log'));
+});
+
+test('DB 분리 시간은 고정 숫자만 남기고 SQL·UID·비정상 값은 기록하지 않는다',()=>{
+ const f=popupFixture();f.resources.push({name:'https://synthetic.web.app/api/v2/registration?uid=PRIVATE',startTime:1000,duration:10,responseStart:1001,responseEnd:1010,
+ serverTiming:[{name:'api',duration:10},...['db_acquire','db_connect','db_prepare','db_pool_wait','db_begin','db_uid','db_state_sql','db_items_sql','db_catalog_sql','db_commit','membership_db_acquire','membership_db_sql','db_read_batch','membership_db_read_batch'].map(name=>({name,duration:1.25})),{name:'PRIVATE_SELECT_UID',duration:2},{name:'db_rollback',duration:NaN},{name:'db_state_sql',duration:-1}]});
+ f.api.start().finish('ready');const value=f.logs.find(x=>x.event==='login_client_timing').startup.resources[0];assert.equal(value.serverPhases.db_catalog_sql,1.25);assert.equal(value.serverPhases.db_pool_wait,1.25);assert.equal(value.serverPhases.db_read_batch,1.25);assert.equal(value.serverPhases.membership_db_read_batch,1.25);assert(!Object.hasOwn(value.serverPhases,'PRIVATE_SELECT_UID'));assert(!Object.hasOwn(value.serverPhases,'db_rollback'));assert(!JSON.stringify(value).includes('PRIVATE'));
 });

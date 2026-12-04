@@ -1,0 +1,78 @@
+name: ygo-supabase-transition
+services:
+  database:
+    image: postgres:17-alpine
+    environment: { POSTGRES_DB: demo_synapse_transition, POSTGRES_PASSWORD: local_test_only }
+    volumes:
+      - preview-data:/var/lib/postgresql/data
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    networks: [isolated]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres -d demo_synapse_transition]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  api:
+    image: ygo-synapse:sql-transition
+    build: { context: .., dockerfile: transition/Dockerfile }
+    command: [node, local-preview.cjs]
+    volumes: ["../public:/app/web:ro"]
+    environment:
+      TRANSITION_ENV: local
+      TRANSITION_REMOTE_API_ORIGIN: ${TRANSITION_REMOTE_API_ORIGIN:-https://firebase-login---ygo-supabase-transition-e4pt3uwcya-du.a.run.app}
+      TRANSITION_ALLOWED_ORIGINS: http://127.0.0.1:5005,http://localhost:5005,http://api:8080
+    mem_limit: 256m
+    cpus: 1
+    ports: ["127.0.0.1:5005:8080"]
+    networks: [isolated, web]
+  database-test:
+    image: postgres:17-alpine
+    profiles: [test]
+    environment: { POSTGRES_DB: demo_synapse_transition_test, POSTGRES_PASSWORD: local_test_only }
+    volumes:
+      - ./sql/10-schema.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+      - ./sql/20-local-role.sql:/docker-entrypoint-initdb.d/20-local-role.sql:ro
+      - ./sql/30-local-fixtures.sql:/docker-entrypoint-initdb.d/30-local-fixtures.sql:ro
+      - ./supabase/migrations/20261105110503_catalog_autocomplete.sql:/docker-entrypoint-initdb.d/40-catalog-autocomplete.sql:ro
+      - ./supabase/migrations/20261105120958_user_identity_inventory_head_and_import_receipts.sql:/docker-entrypoint-initdb.d/50-user-identity.sql:ro
+      - ./supabase/migrations/20261105121909_inventory_clear_and_import_writes.sql:/docker-entrypoint-initdb.d/60-import-writes.sql:ro
+      - ./supabase/migrations/20261106012054_user_membership_status.sql:/docker-entrypoint-initdb.d/70-membership-status.sql:ro
+      - ./supabase/migrations/20261106012929_membership_verification_writer.sql:/docker-entrypoint-initdb.d/80-membership-verification.sql:ro
+      - ./supabase/migrations/20261106015406_youtube_membership_verification_roster.sql:/docker-entrypoint-initdb.d/90-youtube-roster.sql:ro
+      - ./supabase/migrations/20261106021302_youtube_roster_publication.sql:/docker-entrypoint-initdb.d/95-youtube-publication.sql:ro
+      - ./supabase/migrations/20261106024644_admin_web_sessions.sql:/docker-entrypoint-initdb.d/96-admin-web-sessions.sql:ro
+      - ./supabase/migrations/20261106030501_admin_session_cutover.sql:/docker-entrypoint-initdb.d/97-admin-session-cutover.sql:ro
+      - ./supabase/migrations/20261106031852_card_api_access.sql:/docker-entrypoint-initdb.d/98-card-api-access.sql:ro
+      - ./supabase/migrations/20261106034048_membership_claims_coordination.sql:/docker-entrypoint-initdb.d/99-membership-claims-coordination.sql:ro
+      - ./supabase/migrations/20261106035758_membership_cutover.sql:/docker-entrypoint-initdb.d/99z-membership-cutover.sql:ro
+      - ./supabase/migrations/20261106041042_import_receipt_cutover.sql:/docker-entrypoint-initdb.d/99zz-import-receipt-cutover.sql:ro
+      - ./supabase/migrations/20261106042617_user_inventory_cutover.sql:/docker-entrypoint-initdb.d/99zzz-user-inventory-cutover.sql:ro
+      - ./supabase/migrations/20261106050243_transition_write_cutover_gate.sql:/docker-entrypoint-initdb.d/99zzzz-transition-write-cutover-gate.sql:ro
+      - ./supabase/migrations/20261106053022_coordinated_cutover_release.sql:/docker-entrypoint-initdb.d/99zzzzz-coordinated-cutover-release.sql:ro
+      - ./supabase/migrations/20261118113524_catalog_printings_digit_prefix.sql:/docker-entrypoint-initdb.d/99zzzzzz-catalog-printings-digit-prefix.sql:ro
+      - ./supabase/migrations/20261118114332_catalog_card_name_initial_prefix.sql:/docker-entrypoint-initdb.d/99zzzzzzz-catalog-card-name-initial-prefix.sql:ro
+      - ./supabase/migrations/20261119022651_catalog_pack_name_search.sql:/docker-entrypoint-initdb.d/99zzzzzzzz-catalog-pack-name-search.sql:ro
+    tmpfs: [/var/lib/postgresql/data]
+    networks: [isolated]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -h 127.0.0.1 -U postgres -d demo_synapse_transition_test]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  tests:
+    image: ygo-synapse:sql-transition
+    profiles: [test]
+    command: [node, --test, --test-concurrency=1, test/integration.test.cjs, test/login-bootstrap.test.cjs, test/login-view.integration.cjs, test/login-read-batch.integration.cjs, test/inventory-native.test.cjs, test/inventory-batches.test.cjs, test/inventory-batches.integration.cjs, test/local-preview.test.cjs, test/login-card-batches.test.cjs, test/pack-gzip.test.cjs, test/pack-suggestions.test.cjs, test/preview-inventory-db.test.cjs, test/catalog-responses.test.cjs, test/search-index.test.cjs, test/card-details.test.cjs, test/consent-versions.test.cjs, test/preview-origins.test.cjs]
+    environment:
+      TRANSITION_ENV: test
+      TRANSITION_AUTH_MODE: demo
+      TRANSITION_WEB_ROOT: /app/web
+      DATABASE_URL: postgres://synapse_transition_api:local_test_only@database-test:5432/demo_synapse_transition_test
+      TEST_ADMIN_DATABASE_URL: postgres://postgres:local_test_only@database-test:5432/demo_synapse_transition_test
+    networks: [isolated]
+    depends_on: { database-test: { condition: service_healthy } }
+networks:
+  isolated: { internal: true }
+  web: {}
+volumes:
+  preview-data:

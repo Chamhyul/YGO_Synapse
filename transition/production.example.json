@@ -1,0 +1,18 @@
+{
+  "apiImageDigest": null,
+  "jobImageDigest": null,
+  "discordClientId": "1536191827705733191",
+  "discordGuildId": "670629266328649749",
+  "secretVersions": {
+    "DATABASE_URL": null,
+    "TRANSITION_MEMBERSHIP_DATABASE_URL": null,
+    "DISCORD_CLIENT_SECRET": null,
+    "USER_INVENTORY_IMPORT_SUPABASE_URL": null,
+    "MEMBERSHIP_IMPORT_SUPABASE_URL": null,
+    "IMPORT_RECEIPT_SUPABASE_URL": null,
+    "ADMIN_SESSION_IMPORT_SUPABASE_URL": null,
+    "CARD_API_MANAGEMENT_SUPABASE_URL": null,
+    "USER_CUTOVER_RELEASE_SUPABASE_URL": null,
+    "SUPABASE_CA_CERTIFICATE": null
+  }
+}

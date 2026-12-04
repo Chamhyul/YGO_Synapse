@@ -1,6 +1,6 @@
 const { forwardAdminRequest } = require('../services/adminActionTransport');
 const { onRequest } = require("firebase-functions/v2/https");
-const { db } = require("../config/firebase");
+const { db, admin } = require("../config/firebase");
 const { setCors, verifyAppCheck, verifyAdmin } = require("../utils/auth");
 const { safeErrorSummary } = require("../utils/safeError");
 const sheets = require("../integrations/googleSheets");
@@ -48,10 +48,26 @@ exports.checkMembershipCsv = onRequest({ invoker: "public" }, async (req, res) =
 });
 
 /** 기존 외부 함수명은 유지하고 관리자 화면과 같은 검증·목록 전환을 사용한다. */
-exports.uploadMembershipCsv = onRequest({ invoker: 'public', timeoutSeconds: 60 }, async (req, res) => {
+const rosterOptions=process.env.MEMBERSHIP_DRIVE_ROSTER_BACKEND==='supabase'
+  ? {secrets:[require('firebase-functions/params').defineSecret('MEMBERSHIP_DRIVE_SUPABASE_URL')]} : {};
+exports.uploadMembershipCsv = onRequest({ invoker: 'public', timeoutSeconds: 60, ...rosterOptions }, async (req, res) => {
   setCors(res, req);
   res.set('Cache-Control', 'no-store');
   if (req.method === 'OPTIONS') return res.status(204).send('');
+  if((process.env.MEMBERSHIP_DRIVE_ROSTER_BACKEND || 'legacy')!=='legacy'
+      || process.env.MEMBERSHIP_DRIVE_SUPABASE_URL || process.env.MEMBERSHIP_VERIFICATION_SUPABASE_URL) {
+    try {
+      const config=require('../config/membershipDriveSync').resolveSupabaseRosterConfig();
+      if(!config)throw Error();
+      return await require('../services/adminMembershipCsv').createSupabaseLegacyCsvHandler({
+        config,auth:admin.auth(),verifyAdmin,audit:require('../services/adminActionLog').auditAdminAction,
+      })(req,res);
+    } catch(error) {
+      const expected=error.code?.startsWith('MEMBERSHIP_CSV_');
+      return res.status(expected ? error.status : 503).json({success:false,
+        message:expected ? error.message : '멤버십 목록 적용 결과를 확인하지 못했습니다.'});
+    }
+  }
   // 명시적으로 허용한 legacy 경로 외에는 설정을 먼저 검사한다.
   // 잘못된 backend·로컬 RTDB가 기존 운영 관리자 proxy로 전달되지 않게 한다.
   if (process.env.USER_PROFILE_WRITER_MODE === 'production' || process.env.USER_STORAGE_MODE === 'production') {
@@ -76,7 +92,7 @@ exports.uploadMembershipCsv = onRequest({ invoker: 'public', timeoutSeconds: 60 
     const { getMembershipCsvStore } = require('../services/membershipCsvRepository');
     const service = createMembershipCsvService({ store: getMembershipCsvStore({ db }) });
     const preview = await service.preview(req.body);
-    const result = await service.apply({ ...req.body, ...preview, operationId: req.body?.operationId || randomBytes(16).toString('hex') }, access.uid);
+    const result = await require('../services/adminActionLog').auditAdminAction({uid:access.uid,role:access.role==='owner'?'owner':'admin',action:'membership.replace'}, () => service.apply({ ...req.body, ...preview, operationId: req.body?.operationId || randomBytes(16).toString('hex') }, access.uid));
     return res.json({ success: true, ...result });
   } catch (error) {
     const expected = typeof error.code === 'string' && error.code.startsWith('MEMBERSHIP_CSV_');

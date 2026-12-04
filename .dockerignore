@@ -3,6 +3,7 @@
 !package.json
 !package-lock.json
 !firebase.json
+!firebase.pr-preview.json
 !compose.yaml
 !.firebaserc
 !.gitignore
@@ -38,6 +39,9 @@
 !integration/user-storage/*
 !integration/user-migration/
 !integration/user-migration/*
+!transition/
+!transition/api/
+!transition/api/account.cjs
 !LICENSE
 !legal/
 !legal/**

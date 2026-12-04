@@ -1,0 +1,4 @@
+# 배포 중인 크롤러의 digest를 빌드 인수로 지정한다. UI/API·권한·의존성은 보존한다.
+ARG CRAWLER_BASE_IMAGE
+FROM ${CRAWLER_BASE_IMAGE}
+COPY --chown=node:node transition/api/crawler/*.cjs /app/api/crawler/

@@ -15,6 +15,9 @@ const resolveOperation = createAdminOperationResolver({
   resolveServiceOperation: operation => require(serviceRoutes[operation])[operation],
 });
 exports.adminHandleOperationRequest = onRequest(
-  { invoker: 'public', timeoutSeconds: 540, memory: '512MiB' },
+  { invoker: 'public', timeoutSeconds: 540, memory: '512MiB',
+    ...((process.env.MEMBERSHIP_DRIVE_ROSTER_BACKEND==='supabase'||process.env.CARD_CATALOG_BACKEND==='supabase')
+      ? {secrets:[...(process.env.MEMBERSHIP_DRIVE_ROSTER_BACKEND==='supabase'?[require('firebase-functions/params').defineSecret('MEMBERSHIP_DRIVE_SUPABASE_URL')]:[]),
+        ...(process.env.CARD_CATALOG_BACKEND==='supabase'?[require('firebase-functions/params').defineSecret('CARD_CATALOG_SUPABASE_URL')]:[])]} : {}) },
   createAdminOperationRequestHandler(resolveOperation)
 );

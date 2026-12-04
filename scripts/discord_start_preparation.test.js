@@ -34,6 +34,17 @@ test('준비 중 클릭도 시작 요청을 공유하고 완료 전에는 이동
  const f=fixture();f.ctx.openMembershipAuthModal();const a=f.ctx.startDiscordMembershipVerify(),b=f.ctx.startDiscordMembershipVerify();
  assert.equal(f.calls.length,1);assert(!f.ctx.location.href.includes('discord.com'));f.reply();await Promise.all([a,b]);assert(f.ctx.location.href.includes('discord.com'));
 });
+test('Supabase 인증창을 열 때는 제공자 요청이 없고 Discord를 선택한 뒤 시작한다',async()=>{
+ const f=fixture();
+ f.ctx.AppBackend={membershipEnabled:()=>true};
+ f.ctx.prepareMembershipEntry=()=>{};
+ f.ctx.openMembershipAuthModal();f.ctx.openMembershipAuthModal();
+ assert.equal(f.calls.length,0);
+ const run=f.ctx.startDiscordMembershipVerify();
+ assert.equal(f.calls.length,1);assert.equal(f.calls[0].name,'startDiscordMembershipVerification');
+ f.reply();await run;
+ assert.match(f.ctx.location.href,/^https:\/\/discord.com\/oauth2\/authorize/);
+});
 test('만료된 준비는 명시적 클릭에서 새로 만들며 서버보다 짧은 남은 기한만 저장한다',async()=>{
  const f=fixture();f.ctx.openMembershipAuthModal();f.reply();await flush();f.advance(270000);
  const run=f.ctx.startDiscordMembershipVerify();assert.equal(f.calls.length,2);f.reply(1);f.advance(10000);await run;

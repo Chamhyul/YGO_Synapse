@@ -85,6 +85,12 @@ function createCardIndexService({ db, FieldPath, requestCardIndexWork,
   }
   const processPendingCardIndexes = () => rebuildManifest(false);
   async function rebuildCardNames() {
+    if(process.env.CARD_CATALOG_BACKEND==='supabase'){
+      const generation=await readManifestGeneration();
+      const snapshot=await require('./supabaseCardCatalog').getCatalogReader().manifest();
+      const result=await writeCardManifest(snapshot.names,snapshot.numbers,generation);
+      return {success:true,totalCards:snapshot.totalCards,...result};
+    }
     const result = await rebuildManifest(true);
     if (result.success) await requestCardIndexWork();
     return result;

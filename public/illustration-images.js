@@ -35,6 +35,20 @@
         return `${normalizedCid}_${normalizedCiid}`;
     }
 
+    function officialArtworkKey(source) {
+        const { cid, ciid, locale } = source ?? {};
+        if (!/^[1-9]\d{0,9}$/.test(String(cid)) || !Number.isSafeInteger(ciid) || ciid < 1 || typeof locale !== 'string' || !/^[a-z]{2}$/.test(locale)) return null;
+        return `${cid}:${locale}:${ciid}`;
+    }
+
+    function resolveHdArts(source, bindings = globalThis.YgoPreviewHdArts) {
+        const key = officialArtworkKey(source);
+        const image = key && bindings && Object.hasOwn(bindings, key) ? bindings[key] : null;
+        if (!image || typeof image.id !== 'string' || !/^\d{1,10}$/.test(image.id) || !['art', 'overframe'].includes(image.kind)) return null;
+        const { id, kind } = image;
+        return { id, kind, url: '/_review/hd-arts/' + id + '.jpg' };
+    }
+
     function storageUrl(path, contentSha256) {
         const match = /(?:^|\/)([1-9]\d{0,9}_[1-9]\d{0,3})\.webp$/.exec(String(path || ''));
         return match ? `/api/illustrations/${match[1]}.webp` : null;
@@ -83,6 +97,7 @@
     // Keep the Image alive as well as its promise so opening a picker reuses a
     // completed/in-flight request. Failures expire so a later opening can retry.
     function preload(cid, ciid, options = {}) {
+        if (globalThis.AppBackend) return globalThis.AppBackend.preloadArtwork(cid, ciid, options);
         const key = normalizeKey(cid, ciidValue(ciid));
         if (!key) return Promise.resolve({ status: 'error', url: null });
         const cached = preloads.get(key);
@@ -116,6 +131,7 @@
     }
 
     async function preloadCard(cid, ids = []) {
+        if (globalThis.AppBackend) return globalThis.AppBackend.preloadCard(cid, ids);
         if (!normalizeKey(cid, 1)) return [];
         // Start known IDs immediately; the index also covers name-only selection
         // where the card number and its options have not been selected yet.
@@ -166,7 +182,9 @@
     }
 
     return {
-        INDEX_URL, normalizeKey, storageUrl, momobakoUrl, loadIndex, resolveFromIndex, resolve,
+        get galleryEntries() { return globalThis.AppBackend ? cid => globalThis.AppBackend.galleryEntries(cid) : undefined; },
+        get galleryLabel() { return globalThis.AppBackend ? (cid, id) => globalThis.AppBackend.galleryLabel(cid, id) : undefined; },
+        INDEX_URL, normalizeKey, officialArtworkKey, resolveHdArts, storageUrl, momobakoUrl, loadIndex, resolveFromIndex, resolve,
         displayResolvedImage, display, resetIndexCache, ciidValue, label, preload, preloadCard,
     };
 });

@@ -13,6 +13,7 @@ for(const mode of ['late','expired','switched','appcheck-denied'])test(`실제 C
    let clock=0,registrationCheckPending=true;Date.now=()=>clock;window.isAuthInitialized=false;
    const UserStore={user:null,settings:{},inventorySyncStatus:'loading'};
    const firebase={auth:()=>({currentUser:mode==='switched'?{uid:'other'}:user}),appCheck:()=>({getToken:async()=>{if(mode==='appcheck-denied')throw{code:'appCheck/throttled',customData:{httpStatus:403,private:'PRIVATE'},message:'PRIVATE'};return{token:'PRIVATE'};}})};
+   window.firebase=firebase;
    window.setTimeout=(callback,delay)=>delay===5000?realSetTimeout(callback,delay):realSetTimeout(()=>{clock+=delay*100;if(clock>=65000){registrationCheckPending=false;UserStore.user=user;UserStore.inventorySyncStatus='ready';window.isAuthInitialized=true;document.getElementById('overlay').hidden=true;}callback();},0);
    function syncMembershipHeader(){}function requireInventoryReady(){return true;}function showToast(m){document.getElementById('notice').textContent=m;}
    function applyMembershipStatus(){}function loadUserData(){document.getElementById('reload').value='1';}

@@ -12,7 +12,9 @@ test('가져오기/저장 문자열은 통계·자동완성·모바일 카드에
   try {
     for (const value of inputs) {
       const page = await browser.newPage(); await page.route('**/*', route => route.abort());
-      await page.setContent('<datalist id="loc-datalist"></datalist><div id="inv-location-stats"></div><div id="inv-rarity-stats"></div><div id="cards"></div>');
+      const html = fs.readFileSync('public/index.html', 'utf8');
+      const dashboard = html.slice(html.indexOf('<div id="form-inventory-dashboard"'), html.indexOf('<!-- 목록 탭 -->'));
+      await page.setContent(`<datalist id="loc-datalist"></datalist>${dashboard}<div id="cards"></div>`);
       const result = await page.evaluate(({ code, value }) => {
         window.__securitySignal = 0; window.UserStore = { user: { uid: 'synthetic-security-user' }, inventorySyncStatus: 'ready' }; window.UIStore = { mode: 'move' };
         window.IllustrationImages = { label: () => value }; window.getLocalizedRarity = v => v; window.compareRarity = () => 0;
@@ -25,7 +27,7 @@ test('가져오기/저장 문자열은 통계·자동완성·모바일 카드에
           rarity: document.querySelector('#inv-rarity-stats .stat-name').textContent, name: document.querySelector('.card-title-text').textContent,
           fields: ['name', 'no', 'illust', 'rare', 'loc', 'to'].map(key => document.querySelector(`[data-field="${key}"]`).value),
           unexpectedElements: document.querySelectorAll('img, svg, script').length };
-      }, { value, code: ['escapeHTML', 'refreshLocalLookups', 'updateDashboardStats', 'getMobileCardHtml'].map(functionSource).join('\n') });
+      }, { value, code: ['escapeHTML', 'refreshLocalLookups', 'renderDashboardStatList', 'updateDashboardStats', 'getMobileCardHtml'].map(functionSource).join('\n') });
       await page.waitForTimeout(30); assert.equal(await page.evaluate(() => window.__securitySignal), 0);
       assert.equal(result.unexpectedElements, 0); assert.equal(result.option, value); assert.equal(result.location, value);
       assert.equal(result.rarity, value); assert.equal(result.name, value); assert.deepEqual(result.fields, Array(6).fill(value));

@@ -1,3 +1,4 @@
+const { reportTask, summarizeCrawl } = require('../utils/serverTaskLog');
 const { requestCardIndexWork } = require('./cardIndexDispatchService');
 /**
  * autoCrawlerService.js
@@ -23,7 +24,12 @@ const { normalizeText } = require("../utils/common");
  * @param {boolean} force - 잠금 무시 및 강제 실행 여부
  * @returns {Promise<object>} 실행 결과 로그
  */
-async function runAutoCrawl(locales, force = false) {
+async function runAutoCrawl(locales, force = false, task = {job:'cards.manual',trigger:'manual'}) {
+  if(process.env.CARD_CATALOG_BACKEND==='supabase')return controlSqlCrawl({locales,force});
+  if (task === null) return runAutoCrawlWork(locales, force);
+  return reportTask(task, () => runAutoCrawlWork(locales, force), summarizeCrawl);
+}
+async function runAutoCrawlWork(locales, force = false) {
   const log = {
     startedAt: new Date().toISOString(),
     locales,
@@ -316,27 +322,35 @@ async function scheduleNextRun(locales, delaySec, epoch) {
 module.exports = { runAutoCrawl };
 
 async function resumeAutoCrawl(data) {
-  const { locales = MAIN_LOCALES, epoch } = data;
+  let outcome;
+  return reportTask({job:'cards.resume',trigger:'queue'}, async () => {
+    const { locales = MAIN_LOCALES, epoch } = data;
 
-  // ─── 세션 검증 (Epoch Check) ───
-  // 새로운 스케줄러나 수동 크롤링이 시작되면 system/crawler의 currentEpoch가 갱신됨
-  // 전달받은 epoch가 현재 최신 세션과 다르면 구식 작업으로 보고 즉시 종료
-  const statusDoc = await db.collection("system").doc("crawler").get();
-  const currentEpoch = statusDoc.exists ? statusDoc.data().currentEpoch : null;
+    // ─── 세션 검증 (Epoch Check) ───
+    // 새로운 스케줄러나 수동 크롤링이 시작되면 system/crawler의 currentEpoch가 갱신됨
+    // 전달받은 epoch가 현재 최신 세션과 다르면 구식 작업으로 보고 즉시 종료
+    const statusDoc = await db.collection("system").doc("crawler").get();
+    const currentEpoch = statusDoc.exists ? statusDoc.data().currentEpoch : null;
 
-  if (!epoch || epoch !== currentEpoch) {
-    console.log(`[TaskQueue] 구식 세션 감지 (전달 Epoch: ${epoch}, 최신 Epoch: ${currentEpoch}). 작업을 취소합니다.`);
-    return;
-  }
+    if (!epoch || epoch !== currentEpoch) {
+      console.log(`[TaskQueue] 구식 세션 감지 (전달 Epoch: ${epoch}, 최신 Epoch: ${currentEpoch}). 작업을 취소합니다.`);
+      return;
+    }
 
-  console.log(`[TaskQueue] 자동 크롤링 재실행 (언어: ${locales.join(", ")}, Epoch: ${epoch})`);
-  const result = await runAutoCrawl(locales);
-  console.log("[TaskQueue] 크롤링 결과:", JSON.stringify(result));
+    console.log(`[TaskQueue] 자동 크롤링 재실행 (언어: ${locales.join(", ")}, Epoch: ${epoch})`);
+    const result = await runAutoCrawl(locales, false, null);
+    outcome = result;
+    console.log("[TaskQueue] 크롤링 결과:", JSON.stringify(result));
+  }, () => outcome ? summarizeCrawl(outcome) : {outcome:'skipped',reason:'stale'});
 }
 module.exports.resumeAutoCrawl = resumeAutoCrawl;
 
 async function controlAutoCrawl(options) {
   const { action, locale, full, force } = options;
+  if(process.env.CARD_CATALOG_BACKEND==='supabase'){
+    const selected=locale?locale.split(',').map(x=>x.trim()).filter(Boolean):full==='true'?ALL_LOCALES:MAIN_LOCALES;
+    return controlSqlCrawl({action,locales:selected,force:force==='true'});
+  }
 
   // 1. 중지 명령 처리
   if (action === "stop") {
@@ -365,3 +379,23 @@ async function controlAutoCrawl(options) {
   return { success: true, ...result };
 }
 module.exports.controlAutoCrawl = controlAutoCrawl;
+
+async function controlSqlCrawl({action,locales,force}){
+  if(!Array.isArray(locales)||!locales.length||locales.some(locale=>!ALL_LOCALES.includes(locale)))throw Error('INVALID_CRAWL_LOCALES');
+  // SQL 수집기의 기존 제어 파일을 사용한다. 기존 Firestore 작업 상태는 변경하지 않는다.
+  const control=require('firebase-admin/storage').getStorage().bucket('ygo-synapse-transition-artworks').file('system/catalog-crawl/automatic-v1/control.json');
+  let saved=false;
+  for(let attempt=0;attempt<3&&!saved;attempt++){
+    let current={},generation=0;
+    try{const [meta]=await control.getMetadata();generation=meta.generation;current=JSON.parse((await control.download())[0]);}
+    catch(error){if(Number(error.code)!==404)throw error;}
+    const value={...current,stop:action==='stop',...(action!=='stop'?{resumeId:require('node:crypto').randomUUID()}:{}),updatedAt:Date.now()};
+    try{await control.save(JSON.stringify(value),{resumable:false,contentType:'application/json',preconditionOpts:{ifGenerationMatch:generation}});saved=true;}
+    catch(error){if(Number(error.code)!==412||attempt===2)throw error;}
+  }
+  if(action==='stop')return {success:true,status:'stopping',message:'현재 처리 중인 단위가 끝나면 Supabase 수집을 중지합니다.'};
+  const mode=locales.length===ALL_LOCALES.length?'full':'quick';
+  const result=await require('./supabaseCatalogJobs').getCatalogJobs().run('ygo-supabase-auto-'+mode,
+    ['crawler/automatic-run.cjs',mode,...locales]);
+  return {...result,locales,force:!!force};
+}

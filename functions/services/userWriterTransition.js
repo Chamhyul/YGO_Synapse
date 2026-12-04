@@ -1029,8 +1029,64 @@ function createUserWriterTransition({ journal, history, plans, runId, stores, ch
   const executeWithReceipt = (writer, id) => execute(writer, id, true);
   const withSession = action => journal.withSession ? journal.withSession(action) : action();
   const lookupOperation = async id => { idCheck(id); const op = await operationFor(id); return op ? clone(op) : null; };
+  async function cutoverCheckpoint(writer, { requireDrained = false, kind = 'IMPORT' } = {}) {
+    const before = await journal.read(runId);
+    if (!before.exists) throw fail(`WRITER_${kind}_SOURCE_NOT_DRAINED`);
+    const state = valid(before.value);
+    if (state.backend !== writer.backend || state.epoch !== writer.epoch || requireDrained && (state.phase !== 'draining'
+        || state.transfer || state.planMaintenance || externalPending(state).length
+        || Object.values(state.operations).some(op => ['prepared','executing'].includes(op.status)))) {
+      throw fail(`WRITER_${kind}_SOURCE_NOT_DRAINED`);
+    }
+    const check = async () => {
+      const current = await journal.read(runId);
+      if (!current.exists || current.revision !== before.revision) throw fail(`WRITER_${kind}_SOURCE_CHANGED`);
+    };
+    return { state, check };
+  }
+  async function collectImportReceipts(writer, { requireDrained = false } = {}) {
+    if (typeof history?.page !== 'function') throw fail('WRITER_HISTORY_REQUIRED');
+    const { state, check } = await cutoverCheckpoint(writer,{requireDrained});
+    const receipts = [], seen = new Set();
+    function collect(id, op) {
+      idCheck(id);
+      if (!op || op.id !== id) throw fail('WRITER_HISTORY_CONFLICT');
+      if (!Object.hasOwn(op.details || {}, 'importDigest')) return;
+      const key = op.changes?.[0]?.key, uid = typeof key === 'string' && key.startsWith('inventory/') ? key.slice(10) : '';
+      const digest = op.details.importDigest;
+      if (!uid || op.details.kind !== 'inventory' || !/^[a-f0-9]{64}$/.test(digest || '')
+          || op.changes.length !== 1 || op.changes[0].exists !== true) throw fail('WRITER_HISTORY_CONFLICT');
+      if (op.status === 'completed') {
+        if (op.result?.success !== true) throw fail('WRITER_HISTORY_CONFLICT');
+        validateCommittedReceipt(op, op.receipt);
+      } else if (!['cancelled','prepared','executing'].includes(op.status)) throw fail('WRITER_HISTORY_CONFLICT');
+      receipts.push({user_id:uid,operation_id:id,fingerprint:digest,
+        status:op.status==='completed' || op.status==='cancelled' ? op.status : 'pending',
+        result:op.status==='completed' ? clone(op.result) : null});
+    }
+    const events = new Map(state.events.map(event => [event.operationId,event.sequence]));
+    let cursor, archivedOnly = 0;
+    do {
+      const page = await history.page('operations', {cursor,limit:32});
+      for (const {id,value} of page.items) {
+        if (seen.has(id)) throw fail('WRITER_HISTORY_CONFLICT');
+        seen.add(id);
+        const hot = state.operations[id];
+        if (hot) {
+          const expected = hot.status === 'completed' ? {...hot,capturedSequence:hot.capturedSequence ?? events.get(id)} : hot;
+          if (fingerprint(value) !== fingerprint(expected)) throw fail('WRITER_HISTORY_CONFLICT');
+        } else archivedOnly++;
+        collect(id,value);
+      }
+      cursor = page.cursor ?? undefined;
+    } while (cursor);
+    if (archivedOnly !== (state.historyCounts?.operations ?? 0)) throw fail('WRITER_HISTORY_CONFLICT');
+    for (const [id,op] of Object.entries(state.operations)) if (!seen.has(id)) collect(id,op);
+    await check();
+    return {receipts,check,archived:archivedOnly,retained:Object.keys(state.operations).length};
+  }
   const methods = { withActivityAdmissionReads, withMembershipAdmissionReads: withActivityAdmissionReads, withOperationHistoryPrefetch, lookupOperation, runId, initialize, route, prepare, execute, executeWithReceipt, prepareAndExecuteWithReceipt, prepareAndExecuteMembershipWithReceipt, prepareAndExecuteActivityWithReceipt, prepareAndExecuteActivityAdmissionWithReceipt, recover, fenceUncommitted, cancelPrepared, drain, resume, copy, replay, activate, inspect,
-    beginExternal, endExternal, addExternalResources, recoverExternal, previewSessionRecovery, recoverSession, compact, historyStatus, previewPlanCleanup, cleanupPlans, isExternalSettled, withSession };
+    beginExternal, endExternal, addExternalResources, recoverExternal, previewSessionRecovery, recoverSession, compact, historyStatus, previewPlanCleanup, cleanupPlans, isExternalSettled, withSession, collectImportReceipts, cutoverCheckpoint };
   // 조회/전환 관리 호출에는 다음 요청까지 유지되는 snapshot 캐시를 만들지 않는다.
   for (const name of ['prepare', 'execute', 'executeWithReceipt', 'prepareAndExecuteWithReceipt', 'prepareAndExecuteMembershipWithReceipt', 'prepareAndExecuteActivityWithReceipt', 'prepareAndExecuteActivityAdmissionWithReceipt', 'withActivityAdmissionReads', 'withMembershipAdmissionReads', 'recover', 'beginExternal', 'endExternal']) {
     const method = methods[name]; methods[name] = (...args) => withSession(() => method(...args));

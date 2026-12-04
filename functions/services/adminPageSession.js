@@ -1,12 +1,13 @@
 /** 서버가 검증한 Firebase 세션으로만 관리자 문서를 제공한다. */
 const { createHash } = require('node:crypto');
 const cheerio = require('cheerio');
-const { currentAdminUser } = require('./adminSessionIdentity');
+const { currentAdminUser, roleOf } = require('./adminSessionIdentity');
 const { measure } = require('./adminRequestTiming');
 const IDLE_MS = 30 * 60 * 1000;
 const ABSOLUTE_MS = 12 * 60 * 60 * 1000;
 const PAGES = new Map([['/admin', 'home'], ['/admin/notices', 'notices'], ['/admin/cards', 'cards'],
-  ['/admin/server-logs', 'server-logs'], ['/admin/admin-logs', 'admin-logs'], ['/admin/settings', 'settings']]);
+  ['/admin/overframes', 'overframes'], ['/admin/server-logs', 'server-logs'], ['/admin/admin-logs', 'admin-logs'], ['/admin/settings', 'settings']]);
+const OVERFRAMES_PATH = '/admin/overframes';
 const hash = cookie => createHash('sha256').update(cookie).digest('hex');
 function cookieOf(req) {
   const values = String(req.headers.cookie || '').split(';').map(s => s.trim()).filter(s => s.startsWith('__session='));
@@ -21,10 +22,6 @@ function originOf(req) {
 function localHttp(origin) {
   try { const u = new URL(origin); return u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname); }
   catch { return false; }
-}
-function roleOf(user) {
-  const c = user.customClaims || {};
-  return c.role === 'owner' ? 'owner' : c.admin === true || c.role === 'admin' ? 'admin' : null;
 }
 function createMemoryStore() {
   const entries = new Map();
@@ -57,7 +54,7 @@ function createFirestoreStore(db) {
     }
   };
 }
-async function renderAdminDocument({ template, source: preparedSource, pathname, access, code = 200, expired = false }) {
+async function renderAdminDocument({ template, source: preparedSource, pathname, access, code = 200, expired = false, noticeDocument, logDocument, homeDocument, overframesEnabled = false }) {
   return measure('admin.html', async () => {
   const source = preparedSource ?? await measure('admin.html.template', () => template(access ? PAGES.get(pathname) : 'home'));
   const $ = measure('admin.html.parse', () => cheerio.load(source));
@@ -67,7 +64,23 @@ async function renderAdminDocument({ template, source: preparedSource, pathname,
     $('#admin-login').attr('hidden', '');
     $('#admin-content').removeAttr('hidden').attr('data-admin-uid', access.uid).attr('data-admin-role', access.role);
     if (access.role === 'owner') $('#admin-settings').removeAttr('hidden');
-    $('title').text(`${title} · 관리자 · YGO Synapse`);
+    if (overframesEnabled) {
+      $('.admin-sidebar-links, .admin-bottom-nav').each((_, menu) => {
+        const mobile = $(menu).hasClass('admin-bottom-nav');
+        const link = $('<a>').attr({ href: OVERFRAMES_PATH, 'aria-label': '오버프레임 검수',
+          class: 'ui-button app-navi-item color-navi app-navi-item--' + (mobile ? 'mobile' : 'sidebar') });
+        link.append($('<i>').attr({ class: 'material-icons app-navi-item__icon', 'aria-hidden': 'true' }).text('collections'),
+          $('<span>').attr('class', 'app-navi-item__label').text(mobile ? 'OF 검수' : '오버프레임 검수'));
+        if (pathname === OVERFRAMES_PATH) link.addClass('active').attr('aria-current', 'page');
+        const anchor = $(menu).find('a[href="/admin/cards"]');
+        if (anchor.length) anchor.after(link);
+        else $(menu).append(link);
+      });
+    }
+    if (pathname === '/admin/notices' && noticeDocument) require('./adminNoticeDocument').renderNoticeDocument($, noticeDocument);
+    if (logDocument) require('./adminLogDocument').renderLogDocument($, logDocument, pathname);
+    if (pathname === '/admin' && homeDocument) require('./adminHomeDocument').renderHomeDocument($, homeDocument);
+    $('head > title').text(`${title} · 관리자 · YGO Synapse`);
   } else {
     $('#admin-content').remove();
     if (code === 403) $('body').attr('data-admin-denied', 'true');
@@ -77,7 +90,7 @@ async function renderAdminDocument({ template, source: preparedSource, pathname,
   return measure('admin.html.serialize', () => $.html());
   });
 }
-function createAdminPageHandler({ auth, store, template, getErrorSummary, getTrafficSummary, notices, membershipCsv, now = Date.now }) {
+function createAdminPageHandler({ auth, store, template, getErrorSummary, getTrafficSummary, getActionHistory, getServerTaskHistory, notices, membershipCsv, overframeReview, audit = require('./adminActionLog').auditAdminAction, now = Date.now }) {
   function setCookie(req, res, value) {
     const secure = !localHttp(originOf(req));
     // 쿠키 자체는 브라우저 세션 동안만 유지하고 만료는 서버에서 검사한다.
@@ -142,7 +155,32 @@ function createAdminPageHandler({ auth, store, template, getErrorSummary, getTra
     });
   }
   async function render(req, res, pathname, access, code = 200, expired = false) {
-    return res.status(code).type('html').send(await renderAdminDocument({ template, pathname, access, code, expired }));
+    return res.status(code).type('html').send(await renderAdminDocument({ template, pathname, access, code, expired, overframesEnabled: Boolean(overframeReview) }));
+  }
+  async function loadNoticeDocument() {
+    const { noticeDocumentState, unavailable } = require('./adminNoticeDocument');
+    try {
+      if (!notices) throw Error('NOTICE_SERVICE_UNAVAILABLE');
+      const data = await measure('admin.notices.initial', () => notices.list());
+      return noticeDocumentState({ version: 1, data }) || unavailable();
+    } catch { return unavailable(); }
+  }
+  async function loadLogDocument(kind, access) {
+    const { logDocumentState, unavailable } = require('./adminLogDocument');
+    try {
+      const read = kind === 'server' ? getServerTaskHistory : getActionHistory;
+      if (!read) return unavailable(kind);
+      const data = await read(new URLSearchParams(), access);
+      return logDocumentState({ version: 1, kind, data }, kind) || unavailable(kind);
+    } catch { return unavailable(kind); }
+  }
+  async function loadHomeDocument() {
+    const results = await Promise.allSettled([
+      Promise.resolve().then(() => getTrafficSummary()),
+      Promise.resolve().then(() => getErrorSummary()),
+    ]);
+    const part = result => result.status === 'fulfilled' ? { data: result.value } : { unavailable: true };
+    return require('./adminHomeDocument').homeDocumentState({ version: 1, traffic: part(results[0]), errors: part(results[1]) });
   }
   const handler = async function adminPage(req, res) {
     res.set('Cache-Control', 'private, no-store');
@@ -150,8 +188,13 @@ function createAdminPageHandler({ auth, store, template, getErrorSummary, getTra
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Content-Security-Policy', "frame-ancestors 'none'");
     const pathname = new URL(req.originalUrl || req.url, 'http://localhost').pathname.replace(/\/$/, '') || '/';
+    const auditApi = pathname === '/admin/api/admin-logs' || pathname === '/admin/api/server-logs';
+    const getHistory = pathname === '/admin/api/server-logs' ? getServerTaskHistory : getActionHistory;
     const errorApi = pathname === '/admin/api/errors' || pathname === '/admin/api/traffic';
     const getSummary = pathname === '/admin/api/traffic' ? getTrafficSummary : getErrorSummary;
+    const overframeApi = pathname === '/admin/api/overframes';
+    if ((overframeApi || pathname === OVERFRAMES_PATH) && !overframeReview) return res.status(404).send('페이지를 찾을 수 없습니다.');
+    if (overframeApi && !['GET', 'POST'].includes(req.method)) return res.status(405).json({ success: false });
     const noticeApi = pathname === '/admin/api/notices' || pathname === '/admin/api/notices/preview';
     const noticeWrite = noticeApi && req.method === 'POST';
     const membershipApi = ['/admin/api/membership-csv', '/admin/api/membership-csv/preview', '/admin/api/membership-csv/status'].includes(pathname);
@@ -159,38 +202,50 @@ function createAdminPageHandler({ auth, store, template, getErrorSummary, getTra
     if (noticeApi && !['GET','POST'].includes(req.method)) return res.status(405).json({success:false});
     if (pathname.endsWith('/preview') && req.method !== 'POST') return res.status(405).json({success:false});
     const endpoint = ['/admin/session', '/admin/session/activity', '/admin/session/logout'].includes(pathname);
-    if (errorApi && req.method !== 'GET') return res.status(405).json({ success: false });
-    if (endpoint || noticeWrite || membershipApi && req.method === 'POST') {
+    if ((errorApi || auditApi) && req.method !== 'GET') return res.status(405).json({ success: false });
+    if (endpoint || noticeWrite || (membershipApi || overframeApi) && req.method === 'POST') {
       if (req.method !== 'POST') return res.status(405).json({ success: false });
       const origin = originOf(req);
       if (req.headers.origin !== origin || !(origin.startsWith('https://') || localHttp(origin))
           || !String(req.headers['content-type'] || '').toLowerCase().startsWith('application/json')) {
         return res.status(403).json({ success: false, code: 'ADMIN_REQUEST_REJECTED' });
       }
-    } else if (!errorApi && !noticeApi && !membershipApi && !PAGES.has(pathname)) return res.status(404).send('페이지를 찾을 수 없습니다.');
+    } else if (!errorApi && !auditApi && !noticeApi && !membershipApi && !overframeApi && !PAGES.has(pathname)) return res.status(404).send('페이지를 찾을 수 없습니다.');
     else if (!['GET', 'HEAD'].includes(req.method)) return res.status(405).send('허용되지 않는 요청입니다.');
     let activityIdentity;
     try {
       // 결과 확인은 만료 처리 쓰기가 있을 수 있어 기존 쓰기 경로에 남긴다.
-      const readApi = errorApi || noticeApi && (req.method === 'GET' || pathname.endsWith('/preview'))
+      const readApi = errorApi || auditApi || overframeApi && req.method === 'GET' || noticeApi && (req.method === 'GET' || pathname.endsWith('/preview'))
         || membershipApi && (req.method === 'GET' || pathname.endsWith('/preview'));
-      const readDocument = PAGES.has(pathname) && ['GET', 'HEAD'].includes(req.method) && store.withReadRequest;
+      const readDocument = PAGES.has(pathname) && ['GET', 'HEAD'].includes(req.method)
+        && (store.withReadRequest || ['/admin','/admin/notices','/admin/admin-logs','/admin/server-logs'].includes(pathname));
+      const noticeDocument = pathname === '/admin/notices';
+      const homeDocument = pathname === '/admin';
+      const logKind = pathname === '/admin/admin-logs' ? 'admin' : pathname === '/admin/server-logs' ? 'server' : null;
       if ((readApi || readDocument) && cookieOf(req)) {
         const authorize = options => checkedSession(req, true, options);
         const read = async access => {
           if (readDocument) {
-            // 로컬 정적 파일만 준비한다. 사용자별 HTML은 마지막 현재 권한 확정 뒤 조립한다.
-            return { source: await measure('admin.html.template', () => template(PAGES.get(pathname))) };
+            // 관리 데이터는 현재 관리자 권한을 먼저 확인한 읽기 범위에서만 조회한다.
+            // 사용자별 HTML은 마지막 현재 권한·세션 확정 뒤 조립한다.
+            const [source, initialNotices, initialLogs, initialHome] = await Promise.all([
+              measure('admin.html.template', () => template(PAGES.get(pathname))),
+              noticeDocument ? loadNoticeDocument() : undefined,
+              logKind ? loadLogDocument(logKind, access) : undefined,
+              homeDocument ? loadHomeDocument() : undefined,
+            ]);
+            return { source, noticeDocument: initialNotices, logDocument: initialLogs, homeDocument: initialHome };
           }
-          if (new URL(req.originalUrl || req.url, 'http://localhost').search) return { code: 400, body: { success: false } };
-          const service = errorApi ? getSummary : noticeApi ? notices : membershipCsv;
+          if (!auditApi && new URL(req.originalUrl || req.url, 'http://localhost').search) return { code: 400, body: { success: false } };
+          if (overframeApi) return { code: 200, body: { success: true, ...await overframeReview.list() } };
+          const service = auditApi ? getHistory : errorApi ? getSummary : noticeApi ? notices : membershipCsv;
           if (!service) return { code: 503, body: { success: false } };
-          const result = errorApi ? await getSummary()
+          const result = auditApi ? await getHistory(new URL(req.originalUrl || req.url, 'http://localhost').searchParams, access) : errorApi ? await getSummary()
             : pathname.endsWith('/preview') ? await service.preview(req.body) : await (noticeApi ? service.list() : service.summary());
           return { code: 200, body: { success: true, ...result } };
         };
         let outcome;
-        if (store.withReadRequest) outcome = await store.withReadRequest(req, authorize, read, { document: readDocument });
+        if (store.withReadRequest) outcome = await store.withReadRequest(req, authorize, read, { document: readDocument && !noticeDocument && !logKind && !homeDocument });
         else {
           const gate = work => store.withRequest ? store.withRequest(req, work) : work();
           const access = await gate(authorize);
@@ -207,19 +262,45 @@ function createAdminPageHandler({ auth, store, template, getErrorSummary, getTra
           const denied = pathname === '/admin/settings' && outcome.access.role !== 'owner';
           const code = denied ? 403 : 200;
           return res.status(code).type('html').send(await renderAdminDocument({ template,
-            source: outcome.result.source, pathname, access: denied ? null : outcome.access, code }));
+            source: outcome.result.source, pathname, access: denied ? null : outcome.access, code,
+            noticeDocument: outcome.result.noticeDocument, logDocument: outcome.result.logDocument, homeDocument: outcome.result.homeDocument,
+            overframesEnabled: Boolean(overframeReview) }));
         }
         return res.status(outcome.result.code).json(outcome.result.body);
       }
       const processRequest = async () => {
+      if (overframeApi) {
+        const access = await checkedSession(req);
+        if (!access) return res.status(401).json({ success: false });
+        if (req.method === 'GET') return res.json({ success: true, ...await overframeReview.list() });
+        if (new URL(req.originalUrl || req.url, 'http://localhost').search) return res.status(400).json({ success: false });
+        const authorize = async () => {
+          const current = await checkedSession(req, true, { readOnly: true, confirmSession: true });
+          if (current?.uid !== access.uid || current.role !== access.role)
+            throw Object.assign(Error('관리자 세션을 다시 확인해 주세요.'), { status: 401, code: 'OVERFRAME_REVIEW_ERROR' });
+        };
+        return res.json({ success: true, ...await overframeReview.save(req.body, access, authorize) });
+      }
+      if (auditApi) {
+        const access = await checkedSession(req);
+        if (!access) return res.status(401).json({success:false});
+        if (!getHistory) return res.status(503).json({success:false});
+        return res.json({success:true,...await getHistory(new URL(req.originalUrl || req.url,'http://localhost').searchParams,access)});
+      }
       if (membershipApi) {
         const access = await checkedSession(req);
         if (!access) return res.status(401).json({success:false});
         if (!membershipCsv) return res.status(503).json({success:false});
         if (new URL(req.originalUrl || req.url, 'http://localhost').search) return res.status(400).json({success:false});
+        const confirmPublication = async () => {
+          const current = await checkedSession(req, true, { readOnly:true,confirmSession:true });
+          if (current?.uid !== access.uid || current.role !== access.role) {
+            throw Object.assign(Error('관리자 권한을 다시 확인해 주세요.'),{code:'MEMBERSHIP_CSV_FORBIDDEN',status:401});
+          }
+        };
         const result = pathname.endsWith('/preview') ? await membershipCsv.preview(req.body)
           : pathname.endsWith('/status') ? await membershipCsv.status(req.body, access.uid)
-          : req.method === 'GET' ? await membershipCsv.summary() : await membershipCsv.apply(req.body, access.uid);
+          : req.method === 'GET' ? await membershipCsv.summary() : await audit({uid:access.uid,role:access.role,action:'membership.replace'}, () => membershipCsv.apply(req.body, access.uid, confirmPublication));
         return res.json({success:true,...result});
       }
       if (noticeApi) {
@@ -228,7 +309,7 @@ function createAdminPageHandler({ auth, store, template, getErrorSummary, getTra
         if (!notices) return res.status(503).json({success:false});
         if (new URL(req.originalUrl || req.url,'http://localhost').search) return res.status(400).json({success:false});
         const result = pathname.endsWith('/preview') ? await notices.preview(req.body)
-          : req.method === 'GET' ? await notices.list() : await notices.mutate(req.body);
+          : req.method === 'GET' ? await notices.list() : await audit({uid:access.uid,role:access.role,action:require('./adminActionLog').noticeAction(req.body)}, () => notices.mutate(req.body));
         return res.json({success:true,...result});
       }
       if (errorApi) {
@@ -261,17 +342,22 @@ function createAdminPageHandler({ auth, store, template, getErrorSummary, getTra
         if (user.disabled) return res.status(401).json({ success: false });
         if (!role) return res.status(403).json({ success: false, code: 'ADMIN_ROLE_REQUIRED' });
         const old = cookieOf(req);
-        if (store.beginLogin) await store.beginLogin(decoded.uid, old ? hash(old) : undefined);
-        if (old) await store.remove(hash(old));
+        const oldKey = old ? hash(old) : undefined;
+        if (!store.replace) {
+          if (store.beginLogin) await store.beginLogin(decoded.uid, oldKey);
+          if (oldKey) await store.remove(oldKey);
+        }
         const cookie = await auth.createSessionCookie(header.slice(7), { expiresIn: ABSOLUTE_MS });
         const time = now();
         require('./authenticationResult').prepareAuthenticationResult({ success: true, role }, () => setCookie(req, res, cookie));
-        await store.set(hash(cookie), { uid: decoded.uid, lastActivity: time, expiresAt: time + ABSOLUTE_MS });
+        const key = hash(cookie), value = { uid: decoded.uid, lastActivity: time, expiresAt: time + ABSOLUTE_MS };
+        if (store.replace) await store.replace(oldKey, key, value);
+        else await store.set(key, value);
         require('./authenticationResult').publishAuthenticationResult();
         setCookie(req, res, cookie); return res.json({ success: true, role });
       }
       if (pathname === '/admin/session/activity') {
-        const access = await checkedSession(req, false, { preparedIdentity: activityIdentity });
+        const access = await checkedSession(req, store.requireRoleOnActivity === true, { preparedIdentity: activityIdentity });
         if (!access || !await store.touch(access.key, req.body?.uid, now())) {
           setCookie(req, res, ''); return res.status(401).json({ success: false });
         }
@@ -312,11 +398,13 @@ function createAdminPageHandler({ auth, store, template, getErrorSummary, getTra
       return originalResponse;
     } catch (error) {
       // 오류 원문이나 계정·쿠키·토큰은 출력하지 않는다.
+      if (auditApi && error.code === 'ADMIN_LOG_QUERY_INVALID') return res.status(400).json({success:false,code:error.code});
       if (noticeApi && [400,404,409].includes(error.status)) return res.status(error.status).json({success:false,message:error.message});
+      if (overframeApi && error.code === 'OVERFRAME_REVIEW_ERROR') return res.status(error.status).json({success:false,message:error.message});
       if (membershipApi && typeof error.code === 'string' && error.code.startsWith('MEMBERSHIP_CSV_')) return res.status(error.status).json({success:false,code:error.code,message:error.message});
       const code = ['WRITER_RESOURCE_BUSY', 'WRITER_DRAINING', 'WRITER_FENCED'].includes(error.code) ? 'ADMIN_SESSION_BUSY'
         : ['WRITER_OUTCOME_UNRESOLVED'].includes(error.code) ? 'ADMIN_SESSION_RECOVERY_REQUIRED' : 'ADMIN_SESSION_UNAVAILABLE';
-      return endpoint || errorApi || noticeApi || membershipApi ? res.status(503).json({ success: false, ...(endpoint ? { code } : {}) }) : render(req, res, pathname, null, 503);
+      return endpoint || errorApi || auditApi || noticeApi || membershipApi || overframeApi ? res.status(503).json({ success: false, ...(endpoint ? { code } : {}) }) : render(req, res, pathname, null, 503);
     }
   };
   return (req, res) => new URL(req.originalUrl || req.url, 'http://localhost').pathname.replace(/\/$/, '') === '/admin/session'

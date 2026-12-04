@@ -2,12 +2,7 @@ const { measure } = require('./inventoryRequestTiming');
 const { resolveAccountRole, normalizeSourceMembership, resolveEffectiveMembership } = require('./membershipPolicy');
 const { randomBytes, createHash } = require('node:crypto');
 const { resolveMembershipProviderRuntime, syncProviderMembershipClaims, providerStateError } = require('./membershipProviderRuntime');
-const DISCORD_REDIRECTS = new Set(['https://ygo-synapse.web.app/', 'http://localhost:5005/']);
-const ROLE_MAP = [
-  ['1462257396020809804', '이사님'], ['1462257396020809803', '간부'],
-  ['1462257396020809802', '분대장'], ['1462257396020809801', '대원'],
-  ['1462257396020809800', '유튜브 멤버십'], ['914789528487735317', '디스코드 서버 부스터']
-];
+const { DISCORD_REDIRECTS, discordMembershipLevel, discordAuthorizationUrl } = require('../integrations/discordMembership');
 const fail = (status, code, message) => Object.assign(new Error(message), { status, code });
 const hash = value => createHash('sha256').update(value).digest('hex');
 
@@ -66,10 +61,8 @@ function createDiscordMembershipHandlers({ db, auth, isLocal, verifyAppCheck, ve
           if (previous && startedAt - previous.startedAt < 3000) throw fail(429, 'DISCORD_TOO_MANY_REQUESTS', '잠시 후 다시 인증해 주세요.');
           tx.set(ref, state);
         });
-        const authorizationUrl = new URL('https://discord.com/oauth2/authorize');
-        authorizationUrl.search = new URLSearchParams({ client_id: clientId, response_type: 'code',
-          redirect_uri: body.redirectUri, scope: 'identify guilds.members.read', state: verificationId, prompt: 'consent' }).toString();
-        return res.json({ success: true, uid, verificationId, authorizationUrl: authorizationUrl.href });
+        const authorizationUrl = discordAuthorizationUrl(clientId, body.redirectUri, verificationId);
+        return res.json({ success: true, uid, verificationId, authorizationUrl });
       }
       const { verificationId, code } = body;
       if (typeof verificationId !== 'string' || !/^[a-f0-9]{64}$/.test(verificationId)
@@ -99,10 +92,10 @@ function createDiscordMembershipHandlers({ db, auth, isLocal, verifyAppCheck, ve
       if (account.disabled) throw fail(401, 'AUTH_INVALID', '사용할 수 없는 계정입니다.');
       const claims = account.customClaims || {};
       const role = resolveAccountRole(claims);
-      const matched = ROLE_MAP.find(([id]) => verified.roles.includes(id));
-      const active = !!matched;
+      const levelName = discordMembershipLevel(verified.roles);
+      const active = !!levelName;
       const membership = { status: active ? 'active' : 'none', type: 'discord',
-        levelName: matched?.[1] || '일반',
+        levelName: levelName || '일반',
         discordId: verified.discordId, verificationVersion: 2, verificationProvider: 'discord', lastChecked: now() };
       const effective = resolveEffectiveMembership(role, membership);
       const immediate = { success: true, uid, membership: effective, sourceMembership: membership,

@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const source=fs.readFileSync('public/script.js','utf8');
-const css=['public/styles/tokens.css','public/styles/base.css','public/styles/components.css','public/styles/layout.css','public/style.css'].map(p=>fs.readFileSync(p,'utf8')).join('\n');
+const css=['public/styles/tokens.css','public/styles/base.css','public/styles/components.css','public/styles/feedback.css','public/styles/layout.css'].map(p=>fs.readFileSync(p,'utf8')).join('\n');
 function fn(name){const start=source.search(new RegExp(`^(?:async )?function ${name}\\(`,'m'));assert(start>=0,name);const tail=source.slice(start),end=tail.slice(1).search(/\n(?:async )?function /);return tail.slice(0,end+1);}
 const ytStart=source.indexOf('let youtubeMembershipVerificationPending = false;'),yt=source.slice(ytStart,source.indexOf('/**',ytStart));
 const sharedStart=source.indexOf('let discordMembershipStarting = false;'),shared=source.slice(sharedStart,source.indexOf('/**\n * 멤버십 인증 메시지',sharedStart));
@@ -11,7 +11,7 @@ async function fixture(page,{mobile=false,dark=false,fail='',member=true,reduced
  await page.clock.install({time:new Date('2026-10-22T11:20:00Z')});await page.clock.pauseAt(new Date('2026-10-22T11:20:00Z'));
  if(reduced)await page.emulateMedia({reducedMotion:'reduce'});
  await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:`<!doctype html><meta charset="utf-8"><html class="${mobile?'is-mobile-device':''} ${dark?'dark-mode':''}"><style>:root{--navi-sidebar-width:240px;--navi-sidebar-compact-width:80px;--theme-000:blue;}${css} #run{margin-top:120px;}</style>
- <body><header class="app-header"><button id="auth-capsule-btn" class="ui-button color-type000 app-header-button shape-capsule auth-capsule is-logged-in"><i class="material-icons auth-icon color-text-theme">account_circle</i><span id="auth-btn-text" class="auth-text">내 계정</span></button></header><main class="app-page-content"><button id="run">YouTube 인증</button></main><div id="membership-auth-modal"></div><div id="loading-overlay" style="display:none"><span id="loading-text"></span></div><output id="toasts"></output><output id="done"></output><script>
+ <body><header class="app-header"><button id="auth-capsule-btn" class="ui-button color-type000 app-header-button shape-capsule auth-capsule is-logged-in"><i class="material-icons auth-icon color-text-theme">account_circle</i><span id="auth-btn-text" class="auth-text">내 계정</span></button></header><main class="app-page-content"><button id="run">YouTube 인증</button></main><div id="membership-auth-modal"></div><div id="loading-overlay" hidden><span id="loading-text"></span></div><output id="toasts"></output><output id="done"></output><script>
  const user={uid:'synthetic'},UserStore={user,settings:{},inventorySyncStatus:'ready'};let currentUser=user,authStateRevision=1,registrationCheckPending=false,popups=0,starts=0,verifies=0,reloads=0;
  const firebase={auth:()=>({currentUser})};window.isAuthInitialized=true;
  let releasePopup,rejectPopup,releaseVerify,releaseSync;const popup=new Promise((r,j)=>{releasePopup=r;rejectPopup=j;}),verify=new Promise(r=>releaseVerify=r),sync=new Promise(r=>releaseSync=r);

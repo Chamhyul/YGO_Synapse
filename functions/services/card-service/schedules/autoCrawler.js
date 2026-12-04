@@ -12,7 +12,7 @@ exports.autoCrawlFull = onSchedule({
   timeoutSeconds: 540,
 }, async (event) => {
   console.log("[Scheduler] 전체 언어 자동 크롤링 시작 (04:00 KST)");
-  const result = await runAutoCrawl(ALL_LOCALES);
+  const result = await runAutoCrawl(ALL_LOCALES, false, {job:'cards.full',trigger:'schedule'});
   console.log("[Scheduler] 전체 언어 크롤링 결과:", JSON.stringify(result));
 });
 
@@ -28,6 +28,6 @@ exports.autoCrawlQuick = onSchedule({
   timeoutSeconds: 540,
 }, async (event) => {
   console.log("[Scheduler] 주요 언어 자동 크롤링 시작 (12:00/22:00 KST)");
-  const result = await runAutoCrawl(MAIN_LOCALES);
+  const result = await runAutoCrawl(MAIN_LOCALES, false, {job:'cards.quick',trigger:'schedule'});
   console.log("[Scheduler] 주요 언어 크롤링 결과:", JSON.stringify(result));
 });

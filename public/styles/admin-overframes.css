@@ -1,0 +1,24 @@
+.overframe-grid { display: grid; grid-template-columns: minmax(244px, 320px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.overframe-queue label, .overframe-picker { display: grid; gap: 6px; margin-top: 12px; font-size: .813rem; font-weight: 600; }
+.overframe-queue label :is(input, select), .overframe-picker select { width: 100%; min-height: 44px; padding: 8px 12px; box-sizing: border-box; font: inherit; }
+.overframe-list { display: grid; gap: 4px; margin: 16px 0 0; padding: 0; list-style: none; max-height: 510px; overflow-y: auto; }
+.overframe-list button { display: grid; gap: 5px; width: 100%; padding: 12px; text-align: left; font: inherit; overflow-wrap: anywhere; }
+.overframe-list button[aria-current="true"] { color: var(--theme-000); box-shadow: inset 0 0 0 1px var(--theme-000); }
+.overframe-list small { font-size: .75rem; }
+.overframe-identity { margin: -8px 0 12px; font-size: .813rem; }
+.overframe-packs { margin: 0; padding-left: 1.25em; font-size: .813rem; line-height: 1.6; overflow-wrap: anywhere; }
+.overframe-packs li + li { margin-top: 6px; }
+.overframe-images { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; margin-top: 18px; }
+.overframe-images figure { margin: 0; min-width: 0; }
+.overframe-images figcaption { min-height: 30px; font-size: .875rem; font-weight: 650; }
+.overframe-images a, .overframe-images figure p { display: grid; place-items: center; background: var(--surface-000); border-radius: 8px; margin: 0; min-height: 120px; aspect-ratio: 1; }
+.overframe-images a { position: relative; }
+.overframe-image-chip { position: absolute; top: 8px; right: 8px; background: var(--surface-001); color: var(--text-000); }
+.overframe-images img { display: block; width: 100%; height: 100%; max-height: 310px; min-height: 0; object-fit: contain; }
+.overframe-images figure p { padding: 8px; text-align: center; font-size: .8rem; }
+.overframe-badge { display: inline-block; border: 1px solid var(--border-000); border-radius: 4px; padding: 1px 6px; font-size: .75rem; font-weight: 700; }
+.overframe-badge:empty { display: none; }
+.overframe-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.overframe-actions button:disabled { opacity: .5; cursor: default; }
+@media (max-width: 980px) { .overframe-grid { grid-template-columns: minmax(0,1fr); gap: 0; } .overframe-list { max-height: 250px; } }
+@media (max-width: 420px) { .overframe-images { gap: 8px; } .overframe-images figcaption { font-size: .75rem; } }

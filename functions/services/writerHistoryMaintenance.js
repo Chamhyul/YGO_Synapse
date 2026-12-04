@@ -5,8 +5,9 @@
 function createWriterHistoryMaintenanceHandler({
   createRuntime = () => require('./userProfileWriterRuntime').createUserWriterRuntime(),
   clock = Date.now, log = value => console.log(JSON.stringify(value)),
+  report = require('../utils/serverTaskLog').reportTask,
 } = {}) {
-  return async () => {
+  return () => report({job:'storage.history',trigger:'schedule'}, async () => {
     const started = clock(), runtime = createRuntime();
     let passes = 0, moved = 0, removedEvents = 0;
     try {
@@ -37,7 +38,8 @@ function createWriterHistoryMaintenanceHandler({
     } finally {
       await runtime.closeProfileWriterRuntime();
     }
-  };
+  }, result => ({outcome:'completed',reason:'finished',moved:result.moved,removedEvents:result.removedEvents,nativeMoved:result.nativeMoved,
+    suppress:!(result.moved || result.removedEvents || result.nativeMoved)}));
 }
 
 module.exports = { createWriterHistoryMaintenanceHandler };

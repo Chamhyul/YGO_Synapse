@@ -12,5 +12,10 @@ const handlers = createYoutubeMembershipHandlers({ db, auth: {
 }, isLocal,
   verifyAppCheck, verifyRegisteredUser, setCors, forward: forwardYoutubeMembership });
 const options = { invoker: 'public', timeoutSeconds: 60, memory: '256MiB', maxInstances: 5 };
-exports.startYoutubeMembershipVerification = onRequest(options, withMembershipRequestTiming('startYoutubeMembershipVerification', guardMembershipProviderRoute(handlers.startYoutubeMembershipVerification)));
-exports.verifyYoutubeMembership = onRequest(options, withMembershipRequestTiming('verifyYoutubeMembership', guardMembershipProviderRoute(handlers.verifyYoutubeMembership)));
+const supabase = require('../config/membershipDriveSync').rosterSwitch();
+const supabaseHandler = action => require('../services/supabaseMembershipHttp').managedMembershipHandler({
+  provider:'youtube',action,auth:()=>admin.auth(),verifyAppCheck,setCors,
+});
+const configured = supabase ? { ...options, secrets:[require('firebase-functions/params').defineSecret('MEMBERSHIP_VERIFICATION_SUPABASE_URL')] } : options;
+exports.startYoutubeMembershipVerification = onRequest(configured, withMembershipRequestTiming('startYoutubeMembershipVerification', supabase ? supabaseHandler('start') : guardMembershipProviderRoute(handlers.startYoutubeMembershipVerification)));
+exports.verifyYoutubeMembership = onRequest(configured, withMembershipRequestTiming('verifyYoutubeMembership', supabase ? supabaseHandler('verify') : guardMembershipProviderRoute(handlers.verifyYoutubeMembership)));

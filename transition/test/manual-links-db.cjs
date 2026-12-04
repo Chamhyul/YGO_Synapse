@@ -1,0 +1,45 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),{Pool}=require('/app/api/node_modules/pg');
+const {writeSnapshot}=require('/app/api/crawler/writer.cjs'),{createDatabase}=require('/app/api/db.cjs'),{createRepository}=require('/app/api/repository.cjs');
+(async()=>{
+ const base='postgres://postgres:local_test_only@manual-schema:5432/demo_synapse_manual';
+ const admin=new Pool({connectionString:base,max:1}),crawler=new Pool({connectionString:base.replace('postgres:local_test_only','synapse_transition_crawler:local_test_only'),max:1});
+ const db=createDatabase(base.replace('postgres:local_test_only','synapse_transition_api:local_test_only'));
+ try{
+  assert.equal((await admin.query('select current_database() name')).rows[0].name,'demo_synapse_manual');
+  const counts=async()=>(await admin.query(`select (select count(*)::int from catalog.printing_variants) variants,(select count(*)::int from catalog.artwork_sources) sources,(select count(*)::int from catalog.rarities) rarities`)).rows[0];
+  assert.deepEqual(await counts(),{variants:545,sources:93,rarities:27});
+  const owned=(await admin.query("select variant_id::text,quantity::int from app.inventory_items where user_id='demo-migration-check'")).rows;
+  assert.deepEqual(owned,[{variant_id:'466',quantity:7}]);
+  const source=(await admin.query("select id,artwork_id from catalog.artwork_sources where cid=4007 and locale='ko' and official_ciid=3")).rows[0];
+  await assert.rejects(admin.query("update catalog.artwork_sources set image_ciid=1 where id=$1",[source.id]),{code:'23514'});
+  await assert.rejects(admin.query("update catalog.artwork_sources set image_ciid=2,image_variant='jp' where id=$1",[source.id]),{code:'23514'});
+  const revision=(await admin.query('select revision::text from catalog.cards where cid=4007')).rows[0].revision;
+  await admin.query("update catalog.artwork_sources set image_ciid=17,image_variant='base' where id=$1",[source.id]);
+  await assert.rejects(crawler.query("update catalog.artwork_sources set image_ciid=1,image_variant='base' where id=$1",[source.id]),{code:'42501'});
+  await assert.rejects(admin.query('update catalog.artwork_sources set official_ciid=99 where id=$1',[source.id]),{code:'23514'});
+  assert.equal(BigInt((await admin.query('select revision::text from catalog.cards where cid=4007')).rows[0].revision),BigInt(revision)+1n);
+  const pid=(await admin.query("select id from catalog.card_printings where cid=4007 and locale='ko' limit 1")).rows[0].id;
+  const wrong=(await admin.query("select id from catalog.artwork_sources where cid=4007 and locale='ja' limit 1")).rows[0].id;
+  await assert.rejects(admin.query('insert into catalog.printing_variants(printing_id,rarity_id,artwork_source_id) values($1,6,$2)',[pid,wrong]),{code:'23514'});
+  const snapshot=JSON.parse(fs.readFileSync('/cache/snapshot-4007.json'));
+  const ids=(await admin.query('select id::text from catalog.printing_variants order by id')).rows;
+  await writeSnapshot(crawler,snapshot);await writeSnapshot(crawler,snapshot);
+  assert.deepEqual(await counts(),{variants:545,sources:93,rarities:27});
+  assert.deepEqual((await admin.query('select id::text from catalog.printing_variants order by id')).rows,ids);
+  assert.equal((await admin.query('select image_ciid from catalog.artwork_sources where id=$1',[source.id])).rows[0].image_ciid,17);
+  const dict=(await admin.query("select count(distinct rarity_id)::int ids,count(distinct locale)::int locales from catalog.rarity_labels where official_rid=46")).rows[0];assert.deepEqual(dict,{ids:1,locales:6});
+  const different=(await admin.query('select count(distinct rarity_id)::int ids from catalog.rarity_labels where official_rid=15')).rows[0];assert.equal(different.ids,2);
+  const normalize=s=>s.normalize('NFKC').replace(/\s+/gu,' ').trim();
+  const actual=(await admin.query(`select p.pid,p.locale,p.number,s.official_ciid ciid,l.label from catalog.printing_variants v join catalog.card_printings p on p.id=v.printing_id join catalog.artwork_sources s on s.id=v.artwork_source_id join catalog.rarity_labels l on l.rarity_id=v.rarity_id and l.locale=p.locale and l.is_preferred where v.is_active`)).rows;
+  const key=r=>JSON.stringify([r.pid,r.locale,r.number,r.ciid,normalize(r.label||r.rarityLabel)]);
+  assert.deepEqual(new Set(actual.map(key)),new Set(snapshot.pages.flatMap(p=>p.rows).map(key)));
+  const repo=createRepository(db),card=await repo.card('4007');assert.equal(card.variants.length,545);assert.equal(card.artworks.length,19);
+  assert.equal((await repo.bootstrap('demo-migration-check')).summary.quantity,'7');
+  await admin.query('update catalog.artwork_sources set artwork_id=null where id=$1',[source.id]);
+  const ungrouped=await repo.card('4007');assert.ok(ungrouped.artworks.some(a=>a.id==='source:'+source.id));
+  await admin.query('update catalog.artwork_sources set artwork_id=$2,image_ciid=null,image_variant=null where id=$1',[source.id,source.artwork_id]);
+  await assert.rejects(crawler.query('delete from catalog.cards where cid=4007'),{code:'42501'});
+  console.log(JSON.stringify({status:'PASS',checks:['545 exact official tuples','93 official sources','27 canonical rarity types','existing sample ownership preserved','manual link constraints and revision','source locale guard','idempotent metadata recrawl and manual link preservation','DUSA translations merged; distinct rid15 types preserved','unmapped group remains queryable','crawler cannot delete'],counts:await counts()}));
+ }finally{await db.close();await crawler.end();await admin.end();}
+})().catch(e=>{console.error(e.stack);process.exitCode=1;});

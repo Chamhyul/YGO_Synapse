@@ -1,0 +1,27 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="robots" content="noindex"><title>로그인 전송 비교</title><style>body{font:16px system-ui;max-width:900px;margin:40px auto}button{padding:12px}pre{white-space:pre-wrap;background:#eee;padding:16px}</style><h1>로그인 전송 비교</h1><p>현재 로그인으로 읽기만 비교합니다. 계정·카드·토큰은 표시하거나 보관하지 않습니다.</p><button id="run">기존·공유 전송 비교</button><p id="status">준비됨</p><pre id="result">아직 실행하지 않았습니다.</pre><script>
+'use strict';
+const run=document.querySelector('#run'),status=document.querySelector('#status'),output=document.querySelector('#result');
+function load(src){return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=()=>reject(Error('SDK_LOAD_FAILED'));document.head.append(s);});}
+const round=n=>Math.round(n*10)/10, median=rows=>[...rows].sort((a,b)=>a-b)[Math.floor(rows.length/2)];
+function restored(value){if(value.wireVersion!==1||!Array.isArray(value.groups))throw Error('INVALID_WIRE');return {success:true,groups:value.groups.map(({index,cards,rarities})=>{if(!Array.isArray(cards)||!Array.isArray(rarities))throw Error('INVALID_WIRE');return {index,cards:cards.map(({printings,variants,artworks,...fields})=>({...fields,rarities,printings,variants,artworks}))};})};}
+async function fingerprint(value){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value))))).join(',');}
+run.onclick=async()=>{run.disabled=true;status.textContent='읽기 전용 교차 비교 중';const rows=[];try{
+ if(window.FIREBASE_APPCHECK_DEBUG_TOKEN)throw Error('DEBUG_REFUSED');
+ await load('/__/firebase/13.0.0/firebase-app-compat.js');await Promise.all([load('/__/firebase/13.0.0/firebase-auth-compat.js'),load('/__/firebase/13.0.0/firebase-app-check-compat.js')]);await load('/__/firebase/init.js');
+ firebase.app().options.authDomain=location.hostname;const auth=firebase.auth();const user=await new Promise(resolve=>{const off=auth.onAuthStateChanged(user=>{off();resolve(user);});});if(!user)throw Error('EXISTING_LOGIN_REQUIRED');
+ const check=firebase.appCheck();check.activate(new firebase.appCheck.ReCaptchaEnterpriseProvider('6Le3FaksAAAAAFE9lMsuyGfgTkvNaVzrThMUthe3'),false);
+ const [proof,idToken]=await Promise.all([check.getToken(false),user.getIdToken()]);
+ const account=await fetch('/api/v2/registration?includeUserData=true',{headers:{Authorization:'Bearer '+idToken,'X-Firebase-AppCheck':proof.token},signal:AbortSignal.timeout(30000)});if(!account.ok)throw Error('ACCOUNT_READ_FAILED');const initial=await account.json();if(!initial.registered||initial.initialData?.profile?.userId!==user.uid)throw Error('ACCOUNT_READ_FAILED');
+ const ids=[...new Set(initial.initialData.items.map(item=>item.cid).filter(Boolean).map(String))].slice(0,100);if(!ids.length)throw Error('EMPTY_INVENTORY');const groups=[];for(let offset=0;offset<ids.length;offset+=25)groups.push({index:groups.length,cids:ids.slice(offset,offset+25)});
+ let previousFingerprint,allEqual=true;
+ for(let pair=0;pair<6;pair++)for(const format of pair%2?['shared','legacy']:['legacy','shared']){
+  const started=performance.now();const response=await fetch('/api/v2/catalog/inventory-batches',{method:'POST',headers:{'Content-Type':'application/json','X-Firebase-AppCheck':proof.token},body:JSON.stringify({locale:'ko',groups,...(format==='shared'?{wireFormat:'shared-rarities-v1'}:{})}),signal:AbortSignal.timeout(30000)});if(!response.ok)throw Error('CATALOG_READ_FAILED');
+  const atBody=performance.now(),value=await response.json(),atJson=performance.now(),full=format==='shared'?restored(value):value,ended=performance.now();if(full.success!==true)throw Error('CATALOG_READ_FAILED');
+  const hash=await fingerprint(full);if(previousFingerprint&&previousFingerprint!==hash)allEqual=false;previousFingerprint=hash;
+  const phases={};for(const part of (response.headers.get('Server-Timing')||'').split(',')){const m=part.trim().match(/^(api|catalog_connect|catalog_base|catalog_detail_sql|catalog_shape|json|compression);dur=([0-9.]+)$/);if(m)phases[m[1]]=Number(m[2]);}
+  if(pair)rows.push({format,pair,totalMs:round(ended-started),headersMs:round(atBody-started),jsonMs:round(atJson-atBody),restoreMs:round(ended-atJson),decodedBytes:new TextEncoder().encode(JSON.stringify(value)).length,phases});
+ }
+ if(!allEqual)throw Error('RESULT_CHANGED');const summary=['legacy','shared'].map(format=>{const selected=rows.filter(row=>row.format===format);return {format,samples:selected.length,medianMs:median(selected.map(row=>row.totalMs)),medianServerMs:median(selected.map(row=>row.phases.api||0)),medianJsonMs:median(selected.map(row=>row.jsonMs)),decodedBytes:selected[0].decodedBytes};});
+ output.textContent=JSON.stringify({ok:true,visibility:document.visibilityState,allEqual,method:'same operating API/account/card set; 1warmup +5interleaved pairs; actual protected reads; no forced refresh',summary,rows},null,2);status.textContent='같은 결과의 교차 비교 완료';
+ }catch(error){const known=['SDK_LOAD_FAILED','DEBUG_REFUSED','EXISTING_LOGIN_REQUIRED','ACCOUNT_READ_FAILED','EMPTY_INVENTORY','INVALID_WIRE','CATALOG_READ_FAILED','RESULT_CHANGED'];output.textContent=JSON.stringify({ok:false,code:known.includes(error?.message)?error.message:'CHECK_FAILED',completedSamples:rows.length});status.textContent='비교 중단 — 자동 재시도하지 않습니다.';}finally{output.dataset.done='true';}};
+</script></html>

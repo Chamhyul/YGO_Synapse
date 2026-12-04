@@ -45,6 +45,7 @@
     "utils/common.js",
     "utils/indexStorage.js",
     "utils/packsStorage.js",
+    "utils/serverTaskLog.js",
     "utils/text.js"
   ],
   "hostBindings": [
@@ -53,6 +54,8 @@
     "services/adminActionTransport.js",
     "services/cardApiAccessRepository.js",
     "services/cardReadClient.js",
+    "services/supabaseCardCatalog.js",
+    "services/supabaseCatalogJobs.js",
     "services/publicReadTransport.js",
     "utils/auth.js"
   ]

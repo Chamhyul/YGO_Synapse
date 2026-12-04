@@ -13,9 +13,7 @@ function fixture({ mobile = false, withHome = true } = {}) {
   const nodes = new Map();
   const calls = [];
   const ownedSection = { id: 'owned-section' };
-  for (const id of ['auth-nav-btn', 'auth-icon', 'auth-text', 'auth-modal', 'mobile-auth-modal']) {
-    nodes.set(id, { id, dataset: {} });
-  }
+  nodes.set('auth-modal', { id: 'auth-modal' });
   if (withHome) {
     for (const [id, hidden] of [['home-unauth-content', false], ['home-auth-content', true]]) {
       nodes.set(id, {
@@ -48,7 +46,6 @@ function fixture({ mobile = false, withHome = true } = {}) {
     renderInventoryGrid: () => calls.push(['inventory-grid']),
     renderLinkedAccounts: user => calls.push(['linked-accounts', user]),
     renderOwnedCardsToContainer: (rows, section) => calls.push(['owned-clear', rows.length, section.id]),
-    handleTooltipDisplay: () => calls.push(['tooltip']),
   });
   vm.runInContext(source.slice(authStart, authEnd), context);
   return { context, nodes, calls, notifyAuth: context.applyServiceAuthState };
@@ -68,6 +65,7 @@ test('인증 복원과 로그아웃에서 홈 표시를 전환하고 기존 데�
     assert.equal(unauth.hidden, true);
     assert.equal(auth.hidden, false);
     assert.ok(calls.some(([action]) => action === 'load-user-data'));
+    assert.ok(calls.some(([action, account]) => action === 'linked-accounts' && account === user));
     assert.ok(calls.some(([action, count]) => action === 'owned-clear' && count === 0));
     assert.ok(calls.some(([action, id]) => action === 'modal-close'
       && id === 'auth-modal'));
@@ -149,7 +147,7 @@ test('비로그인 진입은 동의 없이 로그인 수단을 선택한다', ()
     const opened = [];
     const context = vm.createContext({
       UserStore: { user: null }, loginInProgress: false, pendingRegistrationUser: null,
-      pendingServiceAuthUser: null, registrationCheckPending: false,
+      pendingServiceAuthUser: null, registrationCheckPending: false, serviceLoginFailureCode: null, IS_LOCAL_DEV: true,
       switchToMode() { assert.fail('비로그인 진입으로 페이지를 이동하지 않는다'); },
       document: {
         documentElement: { classList: { contains: () => mobile } },

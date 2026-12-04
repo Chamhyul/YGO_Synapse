@@ -9,6 +9,9 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const json = value => JSON.stringify(value, null, 2) + '\n';
 const FUNCTION_DIRS = ['config', 'integrations', 'routes', 'schedules', 'scrapers', 'services', 'tasks', 'utils', 'templates'];
 const JOB_FILES = ['scripts/user_writer_job.cjs', 'scripts/manage_user_writer.cjs', 'scripts/reconcile_membership_claims.cjs', 'scripts/recover_admin_session.cjs',
+  'scripts/inherit_import_receipts.cjs', 'scripts/inherit_user_inventory.cjs',
+  'scripts/inherit_membership.cjs', 'scripts/inherit_admin_sessions.cjs', 'scripts/inherit_card_api_access.cjs',
+  'scripts/finalize_user_cutover.cjs',
   'operations/user-storage/Dockerfile', 'operations/user-storage/Dockerfile.dockerignore', 'operations/user-storage/database.rules.json'];
 function excluded(name) {
   const lower = name.toLowerCase();

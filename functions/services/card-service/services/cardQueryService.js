@@ -3,6 +3,11 @@ const { db } = require('../config/firebase');
 const { normalizeText } = require('../utils/common');
 const { toRuntimeInfo } = require('../utils/cardSchema');
 const { isLocal, requestProduction } = require('./publicReadTransport');
+function sqlReader() {
+  if (!process.env.CARD_CATALOG_BACKEND && !process.env.CARD_CATALOG_SUPABASE_URL) return null;
+  const sql = require('./supabaseCardCatalog');
+  return sql.selected() ? sql.getCatalogReader() : null;
+}
 
 async function readProductionCards(body) {
   const result = await requestProduction('getPublicCardData', body);
@@ -50,6 +55,7 @@ async function cachedRead(key, operation) {
 async function getCardByCid(cid) {
   const id = String(cid || '').trim();
   if (!id || id.includes('/')) return null;
+  if (sqlReader()) return (await getCardsByCids([id]))[0] || null;
   if (isLocal()) {
     if (!/^[1-9]\d{0,9}$/.test(id)) return null;
     return (await getCardsByCids([id]))[0] || null;
@@ -67,6 +73,15 @@ async function getCardByCid(cid) {
 
 async function getCardsByCids(cids) {
   const ids = [...new Set(cids.map(value => String(value).trim()))].filter(id => id && !id.includes('/'));
+  const sql = sqlReader();
+  if (sql) {
+    const found = new Map();
+    for (let offset=0;offset<ids.length;offset+=100) {
+      const cards = await sql.readCards({cids:ids.slice(offset,offset+100)});
+      for (const card of cards) found.set(card.cid,rememberCard(card.cid,card.data));
+    }
+    return ids.map(id=>found.get(id)).filter(Boolean);
+  }
   if (isLocal()) {
     const found = new Map();
     for (let offset = 0; offset < ids.length; offset += 100) {
@@ -107,6 +122,8 @@ async function getCardsByCids(cids) {
 async function findCards(field, input) {
   const value = field === 'numbers' ? normalizeNumber(input) : normalizeText(input);
   if (!value) return [];
+  const sql = sqlReader();
+  if (sql) return (await sql.readCards({field,value})).map(card=>rememberCard(card.cid,card.data));
   if (isLocal()) {
     const remote = await readProductionCards({ field, value });
     const found = new Map(remote.map(card => [card.cid, card]));
@@ -169,6 +186,8 @@ async function mapLimited(values, fn, concurrency = 5) {
 
 // 구형 탭 전환용 응답입니다. 새 클라이언트는 요청하지 않으며 JSON 인덱스를 읽지 않습니다.
 async function getLegacyCidMap() {
+  const sql=sqlReader();
+  if(sql)return (await sql.manifest()).cids;
   if (isLocal()) throw new Error('로컬에서는 공개 카드 목록 API를 사용하세요.');
   return cachedRead('legacy-cids', async () => {
     const result = Object.create(null);

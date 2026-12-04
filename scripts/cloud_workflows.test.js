@@ -6,7 +6,7 @@ const { spawnSync } = require('node:child_process');
 const vm = require('node:vm');
 const yaml = require('../functions/node_modules/js-yaml');
 const root = path.resolve(__dirname, '..');
-const files = ['firebase-hosting-merge.yml', 'firebase-hosting-pull-request.yml', 'sync-card-illustrations.yml'];
+const files = ['firebase-hosting-merge.yml', 'firebase-hosting-pull-request.yml'];
 const workflows = files.map(name => {
   const active = path.join(root, '.github/workflows', name);
   return yaml.load(fs.readFileSync(fs.existsSync(active) ? active : path.join(root, 'operations/workflows', name + '.disabled'), 'utf8'));
@@ -27,8 +27,8 @@ test('각 자동 작업은 별도 단기 인증 설정을 사용하고 장기 �
     assert.ok(!JSON.stringify(workflow).includes('FIREBASE_SERVICE_ACCOUNT_YGO_SYNAPSE'));
     assert.ok(job.steps.findIndex(step => step.uses?.startsWith('actions/checkout@')) < job.steps.indexOf(auth));
   }
-  assert.equal(providers.size, 3);
-  assert.equal(accounts.size, 3);
+  assert.equal(providers.size, files.length);
+  assert.equal(accounts.size, files.length);
 });
 
 test('단기 인증 설정이 빠지면 클라우드 인증·배포 전에 실패한다', () => {
@@ -60,7 +60,11 @@ test('외부 저장소 PR은 배포 작업을 실행하지 않으며 미리보�
   }
 });
 
-async function publishPreview(result, comments = []) {
+const previewOrigin = 'https://ygo-synapse--pr-7-fixture.web.app';
+
+async function publishPreview(result, comments = [], {
+  environment = 'preview', authMode = 'demo', allowedOrigin = previewOrigin,
+} = {}) {
   const calls = [];
   const job = Object.values(workflows[1].jobs)[0];
   const script = job.steps.find(step => step.name === 'Publish preview link').with.script;
@@ -68,7 +72,16 @@ async function publishPreview(result, comments = []) {
   await vm.runInNewContext(`(async () => {${script}\n})()`, {
     process: { env: { RUNNER_TEMP: '/fixture' } },
     require(name) { return name === 'node:fs' ? { readFileSync: () => JSON.stringify(result) } : path; },
-    URL, context: { repo: { owner: 'fixture', repo: 'fixture' }, payload: { pull_request: { number: 7, head: { sha: 'fixture-sha' } } } },
+    URL, AbortSignal,
+    async fetch(url, options) {
+      calls.push({ name: 'probe', body: { url, options } });
+      if (url === previewOrigin + '/api/v2/environment') {
+        return Response.json({ environment, authMode });
+      }
+      assert.equal(url, previewOrigin + '/api/v2/demo/session');
+      return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': allowedOrigin } });
+    },
+    context: { repo: { owner: 'fixture', repo: 'fixture' }, payload: { pull_request: { number: 7, head: { sha: 'fixture-sha' } } } },
     core: { summary: { addHeading() { return this; }, addRaw() { return this; }, write: record('summary') } },
     github: { paginate: async () => comments, rest: {
       issues: { listComments() {}, createComment: record('create'), updateComment: record('update') },
@@ -79,10 +92,17 @@ async function publishPreview(result, comments = []) {
 }
 
 test('미리보기 주소 안내·기존 댓글 갱신·PR 커밋 검사를 보존한다', async () => {
-  const result = { status: 'success', result: { fixture: { url: 'https://fixture.web.app' } } };
+  const result = { status: 'success', result: { fixture: { url: previewOrigin } } };
   const fresh = await publishPreview(result);
+  const probes = fresh.filter(call => call.name === 'probe').map(call => call.body);
+  assert.deepEqual(probes.map(({ url }) => url), [`${previewOrigin}/api/v2/environment`, `${previewOrigin}/api/v2/demo/session`]);
+  assert.equal(probes[0].options.redirect, 'error');
+  assert.equal(probes[1].options.method, 'OPTIONS');
+  assert.equal(probes[1].options.headers.Origin, previewOrigin);
+  assert.equal(probes[1].options.headers['Access-Control-Request-Method'], 'POST');
   assert.equal(fresh.find(call => call.name === 'create').body.issue_number, 7);
   assert.equal(fresh.find(call => call.name === 'check').body.head_sha, 'fixture-sha');
+  assert.equal(fresh.find(call => call.name === 'check').body.details_url, previewOrigin);
   const repeated = await publishPreview(result, [{ id: 42, user: { login: 'github-actions[bot]' }, body: '<!-- ygo-firebase-hosting-preview -->' }]);
   assert.equal(repeated.find(call => call.name === 'update').body.comment_id, 42);
   assert.ok(!repeated.some(call => call.name === 'create'));
@@ -90,9 +110,14 @@ test('미리보기 주소 안내·기존 댓글 갱신·PR 커밋 검사를 보�
 
 test('배포 실패·주소 없음·다른 출처 주소를 성공 안내로 게시하지 않는다', async () => {
   for (const result of [{ status: 'error' }, { status: 'success', result: {} },
-    { status: 'success', result: { fixture: { url: 'https://example.invalid' } } }]) {
+    ...['https://example.invalid', 'https://ygo-synapse--pr-8-fixture.web.app', previewOrigin + '/other'].map(url =>
+      ({ status: 'success', result: { fixture: { url } } }))]) {
     await assert.rejects(publishPreview(result), /확인하지 못했습니다/);
   }
+  const preview = { status: 'success', result: { fixture: { url: previewOrigin } } };
+  await assert.rejects(publishPreview(preview, [], { environment: 'production' }), /샘플 전용 시험 API/);
+  await assert.rejects(publishPreview(preview, [], { authMode: 'firebase' }), /샘플 전용 시험 API/);
+  await assert.rejects(publishPreview(preview, [], { allowedOrigin: 'https://example.invalid' }), /샘플 로그인 출처/);
 });
 
 test('임시 인증 설정은 Git·Hosting·Functions에서 제외한다', () => {

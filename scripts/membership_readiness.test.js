@@ -97,6 +97,14 @@ test('준비된 인벤토리는 getUserData 준비 완료를 기다리거나 재
  assert(!f.events.includes('sync'));assert.equal(f.events.at(-1),'complete');f.data.resolve();
 });
 
+test('Supabase YouTube 인증은 선행 상태 조회 없이 필요한 전체 복구를 시작한다',async()=>{
+ const f=harness();
+ f.ctx.AppBackend={membershipEnabled:()=>true,prepareMembershipEntry:()=>assert.fail('불필요한 선행 조회')};
+ f.popup.resolve('synthetic');f.sync.resolve();await f.run();
+ assert.deepEqual(f.calls.map(({name})=>name),['startYoutubeMembershipVerification','verifyYoutubeMembership']);
+ assert.deepEqual(f.events,['pending','popup','complete','sync']);
+});
+
 function entryHarness(options) {
  const f=harness(options);f.ctx.UserStore.inventorySyncStatus='ready';f.ctx.location={origin:'https://synthetic.invalid'};
  f.ctx.URL=URL;f.ctx.URLSearchParams=URLSearchParams;

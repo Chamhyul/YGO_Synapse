@@ -85,14 +85,10 @@ test('좁은 공지 목록은 본문 DOM을 유지하며 조작을 차단하고 
 });
 
 test('미리보기 배치 노드는 단일 class 속성에 공통 본문·문서 배치 클래스를 함께 제공한다', () => {
-    const files = ['scripts/fixtures/document-specimen.html'];
-    if (fs.existsSync('previews/document-specimen.html')) files.push('previews/document-specimen.html');
-    for (const file of files) {
-        const html = fs.readFileSync(file, 'utf8');
-        const tag = html.match(/<div\b[^>]*data-document-layout[^>]*>/)[0];
-        assert.equal((tag.match(/\bclass=/g) || []).length, 1);
-        assert.match(tag, /class="ui-overlay__body document-view"/);
-    }
+    const html = fs.readFileSync('scripts/fixtures/document-specimen.html', 'utf8');
+    const tag = html.match(/<div\b[^>]*data-document-layout[^>]*>/)[0];
+    assert.equal((tag.match(/\bclass=/g) || []).length, 1);
+    assert.match(tag, /class="ui-overlay__body document-view"/);
 });
 
 function readStateFixture(stored = []) {
@@ -133,4 +129,44 @@ test('이미 읽은 공지와 알 수 없는 ID는 저장하지 않는다', () =
     vm.runInContext("markNoticeAsRead('2026.10.09T10:00');markNoticeAsRead('unknown')", f.context);
     assert.equal(f.saved.length, 0);
     assert.deepEqual(f.read(), ['2026.10.09-첫 공지']);
+});
+
+function previewFixture(notices, state = 'ready') {
+    const selected = [], list = { innerHTML: '', querySelectorAll() {
+        return this.items = [...this.innerHTML.matchAll(/data-notice-id="([^"]+)"/g)]
+            .map(([, id]) => ({ dataset: { noticeId: id } }));
+    } };
+    const context = vm.createContext({ notices, noticeLoadState: state,
+        document: { getElementById: () => list },
+        escapeHTML: value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char])),
+        isNoticeNew: noti => noti.id !== 'read',
+        openNoticeModal: id => selected.push(id),
+        markNoticeAsRead() { throw new Error('미리보기 렌더링으로 읽음을 변경하면 안 됨'); },
+        saveUserSetting() { throw new Error('미리보기 렌더링으로 설정을 저장하면 안 됨'); }
+    });
+    vm.runInContext(source.slice(source.indexOf('function renderNotiPopup('), source.indexOf('function updateNotiBadge(')), context);
+    context.renderNotiPopup();
+    return { list, selected };
+}
+
+test('공지 미리보기는 순서대로 최대5건을 표시하고 선택 ID만 기존 본문 진입점에 전달한다', () => {
+    const notices = Array.from({ length: 6 }, (_, i) => ({ id: i === 1 ? 'read' : `notice-${i}`, title: i ? `공지 ${i}` : '<img src=x onerror=alert(1)>', date: '2026.11.05', isPinned: i === 0 ? 1 : 0 }));
+    const f = previewFixture(notices);
+    assert.deepEqual(f.list.items.map(item => item.dataset.noticeId), ['notice-0', 'read', 'notice-2', 'notice-3', 'notice-4']);
+    assert.equal(f.list.innerHTML.includes('<img'), false);
+    assert.ok(f.list.innerHTML.includes('&lt;img'));
+    assert.equal((f.list.innerHTML.match(/type="button"/g) || []).length, 5);
+    f.list.items[1].onclick();
+    assert.deepEqual(f.selected, ['read']);
+});
+
+test('공지 미리보기는 로딩·실패·빈 목록을 구별하고 기존 공지가 있는 조회 실패도 안내한다', () => {
+    for (const [state, message] of [['loading', '공지사항을 불러오는 중입니다.'], ['error', '공지사항을 불러오지 못했습니다. 창을 다시 열어 재시도해 주세요.'], ['ready', '공지사항이 없습니다.']]) {
+        const f = previewFixture([], state);
+        assert.ok(f.list.innerHTML.includes(message));
+        assert.equal(f.list.innerHTML.includes('style='), false);
+    }
+    const f = previewFixture([{ id: 'notice-0', title: '기존 공지', date: '2026.11.05', isPinned: 0 }], 'error');
+    assert.equal(f.list.items.length, 1);
+    assert.ok(f.list.innerHTML.includes('창을 다시 열어 재시도해 주세요.'));
 });

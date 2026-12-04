@@ -1,6 +1,3 @@
-const axios = require("axios");
-const cheerio = require("cheerio");
-
 const REQUEST_HEADERS = {
   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
   "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8",
@@ -22,15 +19,19 @@ function isAllowedDeckDetailUrl(value) {
   }
 }
 
-async function searchDeckByCode(deckCode, locale) {
+async function loadLegacyHtml(url, options) {
+  return (await require('axios').get(url,options)).data;
+}
+
+async function searchDeckByCode(deckCode, locale, { loadHtml = loadLegacyHtml, parseHtml = require('cheerio').load } = {}) {
   const url = `https://www.db.yugioh-card.com/yugiohdb/deck_search.action?deck_code=${encodeURIComponent(deckCode)}&request_locale=${encodeURIComponent(locale)}&ope=1&wname=MemberDeck`;
 
-    const response = await axios.get(url, {
+    const html = await loadHtml(url, {
       headers: REQUEST_HEADERS,
       timeout: 15000,
     });
 
-    const $ = cheerio.load(response.data);
+    const $ = parseHtml(html);
     const rows = $(".t_row.deck_type_l");
 
     if (rows.length !== 1) {
@@ -55,9 +56,9 @@ async function searchDeckByCode(deckCode, locale) {
     return { success: true, deckName, updatedAt, detailUrl };
 }
 
-async function fetchDeckCards(detailUrl) {
+async function fetchDeckCards(detailUrl, { loadHtml = loadLegacyHtml, parseHtml = require('cheerio').load } = {}) {
   if (!isAllowedDeckDetailUrl(detailUrl)) throw new Error("허용되지 않은 덱 상세 URL입니다.");
-    const response = await axios.get(detailUrl, {
+    const html = await loadHtml(detailUrl, {
       headers: REQUEST_HEADERS,
       timeout: 15000,
       // 허용 호스트가 아닌 곳으로의 리디렉션 우회를 차단합니다.
@@ -65,7 +66,7 @@ async function fetchDeckCards(detailUrl) {
       validateStatus: status => status >= 200 && status < 300,
     });
 
-    const $ = cheerio.load(response.data);
+    const $ = parseHtml(html);
     const cards = [];
 
     // id="deck_image" 아래 target="_blank" 요소 탐색

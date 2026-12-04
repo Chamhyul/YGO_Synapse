@@ -11,7 +11,7 @@ function productionDependencies() {
   const { createNoticeService, createStorageNoticeStore } = require('../../services/noticeService');
   // 기존 관리형 운영 실행 계정의 ADC를 사용하는 관리자 서비스 구성을 유지한다.
   // RTDB 연결의 metadata 자격증명 제한은 별도 userStorage 설정 계층에서 검사한다.
-  let analytics, reporting;
+  let analytics, reporting, logging;
   const getTrafficSummary = createTrafficSummaryService({
     async run(requests) {
       if (!analytics) analytics = require('googleapis/build/src/apis/analyticsdata').analyticsdata({ version: 'v1beta', auth: new (require('google-auth-library').GoogleAuth)({
@@ -36,20 +36,34 @@ function productionDependencies() {
       return data;
     }
   });
+  async function listLogEntries(requestBody) {
+    if (!logging) logging = require('googleapis/build/src/apis/logging').logging({version:'v2',
+      auth:new (require('google-auth-library').GoogleAuth)({scopes:['https://www.googleapis.com/auth/logging.read']})});
+    const {data} = await logging.entries.list({requestBody:{...requestBody,resourceNames:['projects/ygo-synapse']}},{timeout:10000});
+    return data;
+  }
   const dependencies = {
     auth: admin.auth(), getErrorSummary, getTrafficSummary,
+    getActionHistory: require('../../services/adminActionHistory').createAdminActionHistory({list:listLogEntries}),
+    getServerTaskHistory: require('../../services/serverTaskHistory').createServerTaskHistory({list:listLogEntries}),
     notices: createNoticeService({ storage: createStorageNoticeStore(admin.storage().bucket()), environment: 'production' }),
     template: name => fs.readFile(path.join(__dirname, '../../templates/admin', name + '.html'), 'utf8')
   };
-  const { createMembershipCsvService } = require('../../services/membershipCsvService');
-  const { getMembershipCsvStore } = require('../../services/membershipCsvRepository');
-  dependencies.membershipCsv = createMembershipCsvService({ store: getMembershipCsvStore({ db }) });
+  if ((process.env.MEMBERSHIP_DRIVE_ROSTER_BACKEND || 'legacy') === 'legacy' && !process.env.MEMBERSHIP_DRIVE_SUPABASE_URL) {
+    const { createMembershipCsvService } = require('../../services/membershipCsvService');
+    const { getMembershipCsvStore } = require('../../services/membershipCsvRepository');
+    dependencies.membershipCsv = createMembershipCsvService({ store: getMembershipCsvStore({ db }) });
+  }
   return dependencies;
 }
 const proxy = createAdminProxy({ renderDocument: createLocalAdminRenderer(
   name => fs.readFile(path.join(__dirname, '../../templates/admin', name + '.html'), 'utf8')
 ) });
-const options = { invoker: 'public', timeoutSeconds: 60, memory: '256MiB' };
+const secrets = [
+  process.env.MEMBERSHIP_DRIVE_ROSTER_BACKEND === 'supabase' && 'MEMBERSHIP_DRIVE_SUPABASE_URL',
+  process.env.ADMIN_SESSION_BACKEND === 'supabase' && 'ADMIN_SESSION_SUPABASE_URL',
+].filter(Boolean).map(name => require('firebase-functions/params').defineSecret(name));
+const options = { invoker: 'public', timeoutSeconds: 60, memory: '256MiB', ...(secrets.length ? { secrets } : {}) };
 // 기본 로컬 경로의 운영 proxy 계약은 유지한다. RTDB 에뮬레이터 의존성은 export에 주입하지 않는다.
 const handlers = createAdminRouteHandlers({ productionDependencies, proxy });
 exports.adminPages = onRequest(options, handlers.adminPages);

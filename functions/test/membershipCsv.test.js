@@ -118,6 +118,7 @@ test('기존 업로드 HTTP 함수도 같은 활성 목록을 전환하고 잘�
   const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),f=database(),exports={};
   const dependencies={
     '../services/adminActionTransport':{forwardAdminRequest:async()=>false},
+    '../services/adminActionLog':require('../services/adminActionLog'),
     'firebase-functions/v2/https':{onRequest:(_,handler)=>handler},'../config/firebase':{db:f.db},
     '../utils/auth':{setCors(){},verifyAdmin:async()=>({uid:'admin-a',role:'admin'})},
     '../utils/safeError':{safeErrorSummary:()=>({code:'UNAVAILABLE'})},'../integrations/googleSheets':{},
@@ -146,11 +147,16 @@ test('CLI도 같은 목록을 사용하고 DB 적용 성공 뒤에만 원본 CSV
     const dependencies={fs:{existsSync:()=>true,readFileSync:()=>Buffer.from(csv),copyFileSync:()=>files.push('copy'),unlinkSync:()=>files.push('unlink')},
       path,'./cloud_credentials':{initializeDataToolFirebaseApp(){}},'../functions/node_modules/firebase-admin':{firestore:()=>f.db},
       'node:crypto':require('node:crypto'),'../functions/services/membershipCsvService':require('../services/membershipCsvService'),
+      '../functions/services/cutoverWriteGate':require('../services/cutoverWriteGate'),
       '../functions/services/membershipCsvRepository':{getMembershipCsvStore:()=>f.store}};
     const loaded={exports:{}};
     vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../scripts/upload_membership_csv.js'),'utf8'),{
       module:loaded, TextDecoder,console:{log(){},error(){},warn(){}},process:{env:{}},
       require:name=>{assert.ok(Object.hasOwn(dependencies,name),name);return dependencies[name];}});
+    await assert.rejects(loaded.exports.main(['/synthetic/2026.10.9 12_1.csv'],{env:{USER_CUTOVER_WRITE_GATE:'required'}}),
+      {code:'CUTOVER_WRITE_UNAVAILABLE'});
+    assert.deepEqual(files,[]);
+    assert.equal(f.records.has('membership_csv_state/current'),false);
     const task=loaded.exports.main(['/synthetic/2026.10.9 12_1.csv'],{});
     if(fail)await assert.rejects(task);else await task;
     assert.deepEqual(files,fail?[]:['copy','unlink']);

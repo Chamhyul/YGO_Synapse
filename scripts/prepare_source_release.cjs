@@ -13,6 +13,9 @@ const FUNCTION_DIRS = new Set(['config', 'integrations', 'routes', 'schedules', 
 const BUNDLE_FILES = new Set(['LICENSE', '.firebaserc', 'firebase.json', 'firestore.rules', 'firestore.indexes.json', 'storage.rules',
   'functions/index.js', 'functions/server.js', 'functions/package.json', 'functions/package-lock.json',
   'scripts/user_writer_job.cjs', 'scripts/manage_user_writer.cjs', 'scripts/reconcile_membership_claims.cjs', 'scripts/recover_admin_session.cjs',
+  'scripts/inherit_import_receipts.cjs', 'scripts/inherit_user_inventory.cjs',
+  'scripts/inherit_membership.cjs', 'scripts/inherit_admin_sessions.cjs', 'scripts/inherit_card_api_access.cjs',
+  'scripts/finalize_user_cutover.cjs',
   'operations/user-storage/Dockerfile', 'operations/user-storage/Dockerfile.dockerignore', 'operations/user-storage/database.rules.json']);
 const OPERATOR_FILES = new Set(['functions.env.patch.json', 'functions.env.review.json', 'job.env.yaml',
   'target-registration.json', 'runtime-identity.review.json', 'deployment-review.json']);

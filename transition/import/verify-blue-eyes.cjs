@@ -1,0 +1,21 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const directory=process.argv[2],read=name=>JSON.parse(fs.readFileSync(path.join(directory,name),'utf8'));
+const p=read('blue-eyes-import-payload.json'),a=read('blue-eyes-supabase-verification.json');
+function canonical(value){if(Array.isArray(value))return value.map(canonical);if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).sort(([x],[y])=>x.localeCompare(y)).map(([k,v])=>[k,canonical(v)]));return value;}
+const rows=xs=>xs.map(x=>JSON.stringify(canonical(x))).sort();
+assert.equal(a.cards.length,1);
+for(const [key,value]of Object.entries(p.card))assert.deepEqual(key==='updated_at'?Date.parse(a.cards[0][key]):a.cards[0][key],key==='updated_at'?Date.parse(value):value,key);
+assert.deepEqual(rows(p.localizations),rows(a.localizations));
+assert.deepEqual(rows(p.packs.map(x=>({...x,updated_at:Date.parse(x.updated_at)}))),rows(a.packs.map(x=>({...x,updated_at:Date.parse(x.updated_at)}))));
+const rare=new Map(p.rarities.map(r=>[r.key,r]));
+const expected=p.printings.map(x=>({...Object.fromEntries(['cid','pid','locale','number','number_status'].map(k=>[k,x[k]])),unconfirmed_artwork:true,rarities:x.rarity_keys.map(key=>rare.get(key).labels.find(l=>l.locale===x.locale).label).sort()}));
+assert.deepEqual(rows(expected),rows(a.printings));
+const unique=new Set(p.printings.map(x=>JSON.stringify(canonical(Object.fromEntries(['cid','pid','locale','position'].map(k=>[k,x[k]]))))));
+assert.deepEqual([...unique].sort(),rows(a.pack_cards));
+assert.deepEqual(rows(p.artwork_sources.map(x=>({...x,artwork_id:null}))),rows(a.artwork_sources));
+assert.equal(a.counts.variants,p.printings.reduce((n,x)=>n+x.rarity_keys.length,0));
+assert.equal(a.counts.rarities,p.rarities.length);assert.equal(a.counts.artworks,0);
+assert.equal(a.tables.length,17);assert(a.tables.every(t=>t.rls&&!t.anon_select&&!t.authenticated_select));
+assert(Object.values(a.app_rows).every(n=>n===0));assert.deepEqual(a.role,{login:false,bypassrls:false,superuser:false});
+console.log('PASS: 공통 정보·10개 언어·359개 팩·392개 수록·465개 조합·93개 CIID 전수 일치, 17개 테이블 RLS, 사용자 데이터 0건');

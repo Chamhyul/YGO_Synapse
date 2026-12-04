@@ -71,6 +71,10 @@ test('서명된 세션으로 여섯 페이지를 바로 제공하고 owner 상�
   const f = fixture(); await f.signIn(); const before = f.calls.filter(c => c[0] === 'token').length;
   for (const route of PAGES.keys()) {
     const res = await f.request(route + '/', { cookie: f.cookie });
+    if (route === '/admin/overframes') {
+      assert.equal(res.code, 404);
+      continue;
+    }
     assert.equal(res.code, 200); assert.match(res.body, /id="admin-login"[^>]*hidden/);
     assert.doesNotMatch(res.body, /id="admin-content"[^>]*hidden/); assert.match(res.body, /data-admin-role="owner"/);
     assert.doesNotMatch(res.body, /id="admin-settings"[^>]*hidden/);
@@ -78,7 +82,8 @@ test('서명된 세션으로 여섯 페이지를 바로 제공하고 owner 상�
     assert.equal(res.headers['X-Robots-Tag'], 'noindex, nofollow');
   }
   assert.equal(f.calls.filter(c => c[0] === 'token').length, before);
-  assert.equal(f.calls.filter(c => c[0] === 'cookie').length, 6);
+  // 홈·공지·작업 기록 문서는 외부 자료를 포함하므로 조회 전과 응답 직전에 세션을 검사한다.
+  assert.equal(f.calls.filter(c => c[0] === 'cookie').length, 10);
   assert.ok(f.calls.filter(c => c[0] === 'cookie').every(c => c[1] === false));
 });
 test('일반 관리자는 다섯 화면만 접근하고 설정 HTML과 owner 링크를 받지 않는다', async () => {
@@ -277,10 +282,10 @@ for (const [label,change] of [
  await change(f);release();const result=await pending;
  assert.equal(result.code,401);assert.doesNotMatch(JSON.stringify(result.body),/synthetic-private-result/);
 });
-test('페이지와 로그인은 최신 계정 한 번으로 철회·역할을 검사하고 이전 요청 값을 재사용하지 않는다',async()=>{
+test('정적 페이지와 로그인은 최신 계정 한 번으로 철회·역할을 검사하고 이전 요청 값을 재사용하지 않는다',async()=>{
  const f=fixture();await f.signIn();assert.equal(f.calls.filter(c=>c[0]==='claims').length,1);
- f.calls.length=0;await f.request('/admin',{cookie:f.cookie});assert.equal(f.calls.filter(c=>c[0]==='claims').length,1);
- f.role('user');assert.doesNotMatch((await f.request('/admin',{cookie:f.cookie})).body,/id="admin-content"/);
+ f.calls.length=0;await f.request('/admin/cards',{cookie:f.cookie});assert.equal(f.calls.filter(c=>c[0]==='claims').length,1);
+ f.role('user');assert.doesNotMatch((await f.request('/admin/cards',{cookie:f.cookie})).body,/id="admin-content"/);
 });
 
 test('읽기 응답의 마지막 잠금 종료가 실패하면 수집한 데이터와 성공 상태를 전달하지 않는다',async()=>{

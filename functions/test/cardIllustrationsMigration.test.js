@@ -9,7 +9,7 @@ function load(fetchImpl = async () => { throw new Error('unexpected fetch'); }) 
   const filename = path.join(__dirname, '..', 'services/cardIllustrationsMigrationService.js');
   const module = { exports: {} };
   vm.runInNewContext(readSourceFile(filename, 'utf8'), {
-    module, exports: module.exports, console, Date, URL, encodeURIComponent,
+    module, exports: module.exports, console, Date, URL, encodeURIComponent, process: {env:{}},
     fetch: fetchImpl,
     AbortSignal: { timeout: () => ({}) },
     require(name) {

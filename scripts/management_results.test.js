@@ -24,7 +24,7 @@ function fixture(operation, callApi) {
   const context = vm.createContext({requireInventoryReady:()=>true, AppManagementResults: results,
     document: { documentElement: { classList: { contains: () => false } },
       getElementById: id => id.includes('cards-list') ? container : id.includes('submit') ? main : { dataset: { hasSuccess: 'true' } } },
-    UserStore: { user: { uid: 'synthetic-a' } }, UIStore: { chipState: { add: 'general' } }, addSubMode: 'general', syncCounter: 0,
+    UserStore: { user: { uid: 'synthetic-a' } }, UIStore: {}, syncCounter: 0,
     getDesktopCardData: node => node.data, findCidByNameOrNo: () => '42', buildAuthPayload: () => ({}),
     callApi, showLoading() {}, updateLocalInventory() { calls.push('cache'); }, updateTotals() {},
     cardCacheInstance: { setSummary() {} }, showToast: text => calls.push(['toast', text]),
@@ -171,4 +171,38 @@ test('공통 결과 표시는 원본·식별자를 보존하고 실패 열과 �
   assert.equal(modal.querySelector('[data-result-detail] table').dataset.hasFailures, 'false');
   assert.equal(modal.querySelector('th[data-column="quantity"]').textContent, '수량');
   assert.deepEqual(logs, before);
+});
+
+test('가져오기 상세 표는 처음 열 때만 만들고 다음 결과의 상세와 섞이지 않는다', () => {
+  const nodes = new Map();
+  const element = id => {
+    if (!nodes.has(id)) nodes.set(id, { dataset: {}, innerHTML: '', textContent: '', hidden: false });
+    return nodes.get(id);
+  };
+  const modal = attachResultModal(element, 'migration-result-modal');
+  const tbody = element('migration-detail-body');
+  let html = '', builds = 0;
+  Object.defineProperties(tbody, {
+    innerHTML: { get: () => html, set: value => { html = value; builds++; } },
+    textContent: { set: () => { html = ''; } }
+  });
+  const first = { status: 'success', name: '<첫 카드>', qty: 2, illustration: '1' };
+  results.render(modal, [first]);
+  results.setView(modal, 'summary');
+  assert.equal(builds, 0);
+  assert.match(element('migration-summary-body').innerHTML, /&lt;첫 카드&gt;/);
+  results.setView(modal, 'detail');
+  assert.equal(builds, 1);
+  assert.match(html, /&lt;첫 카드&gt;/);
+  results.setView(modal, 'summary');
+  results.setView(modal, 'detail');
+  assert.equal(builds, 1);
+  results.render(modal, [{ ...first, name: '다음 카드' }]);
+  results.setView(modal, 'summary');
+  assert.equal(html, '');
+  assert.equal(builds, 1);
+  results.setView(modal, 'detail');
+  assert.equal(builds, 2);
+  assert.match(html, /다음 카드/);
+  assert.doesNotMatch(html, /첫 카드/);
 });

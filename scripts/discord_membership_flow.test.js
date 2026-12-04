@@ -65,6 +65,33 @@ test('Discord 계정 변경·동의 취소는 완료 후 재조회를 실행하�
 });
 
 function deferred(){let resolve;const promise=new Promise(r=>resolve=r);return{promise,resolve};}
+test('Supabase 복귀는 저장된 등급만 먼저 알리고 복원 실패나 계정 변경에서는 적용하지 않는다',async()=>{
+ for(const outcome of ['ready','failed','switched']){
+  const f=fixture({query:'?code=c&state='+state,waiting:true}),gate=deferred();
+  const user=f.ctx.firebase.auth().currentUser,resultNode={hidden:true,textContent:''};
+  f.ctx.UserStore.inventorySyncStatus='loading';
+  f.ctx.document.getElementById=id=>id==='discord-restore-membership-result'?resultNode:null;
+  f.ctx.AppBackend={discordReturnSession:()=>({
+   user,isRestoring:()=>true,
+   verify:async()=>({success:true,uid:user.uid,membership:{status:'active',levelName:'합성 회원'}}),
+   async waitForInventory(){if(!await gate.promise)throw Object.assign(Error(),{code:'DISCORD_RESTORE_FAILED'});},
+   apply:result=>f.ctx.applyMembershipStatus(result.membership),
+  })};
+  const work=f.ctx.handleDiscordOAuthCallback();
+  for(let i=0;i<10;i++)await Promise.resolve();
+  assert.equal(resultNode.hidden,false);
+  assert.equal(resultNode.textContent,'멤버십 인증 완료 · 합성 회원');
+  assert.equal(f.applied(),0);
+  assert.equal(f.ctx.UserStore.inventorySyncStatus,'loading');
+  f.ctx.UserStore.user=outcome==='switched'?{uid:'another'}:user;
+  if(outcome==='ready')f.ctx.UserStore.inventorySyncStatus='ready';
+  gate.resolve(outcome!=='failed');
+  await work;
+  assert.equal(f.applied(),outcome==='ready'?1:0);
+  assert.equal(resultNode.hidden,true);
+  assert.equal(resultNode.textContent,'');
+ }
+});
 test('완료 도중 필요한 동기화는 끝까지 기다린 뒤 토스트와 ready 계측을 남긴다',async()=>{
  const f=fixture({query:'?code=c&state='+state}),gate=deferred(),events=[];
  f.ctx.callApi=async()=>{f.ctx.UserStore.inventorySyncStatus='loading';return{success:true,uid:'user-a',membership:{status:'active'}};};

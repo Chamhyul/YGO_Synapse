@@ -1,0 +1,48 @@
+name: ygo-synapse-cutover-check
+services:
+  emulators:
+    extends: { file: ../integration/user-migration/compose.yaml, service: emulators }
+    networks: !override [isolated, signup]
+
+  database-test:
+    extends: { file: compose.yaml, service: database-test }
+    profiles: !reset []
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -h 127.0.0.1 -U postgres -d demo_synapse_transition_test]
+
+  database-signup:
+    extends: { service: database-test }
+    networks: !override
+      signup: { aliases: [database-test] }
+
+  tests:
+    extends: { file: ../integration/user-migration/compose.yaml, service: tests }
+    depends_on:
+      emulators: { condition: service_healthy }
+      database-test: { condition: service_healthy }
+    command:
+      - node
+      - --test
+      - --test-concurrency=1
+      - transition/test/prepare-production.test.cjs
+      - functions/test/coordinatedCutover.integration.js
+    environment:
+      NODE_PATH: /app/functions/node_modules:/opt/browser-tools/node_modules
+      TEST_ADMIN_DATABASE_URL: postgres://postgres:local_test_only@database-test:5432/demo_synapse_transition_test
+    volumes:
+      - ./api:/app/transition/api:ro
+      - ./production.example.json:/app/transition/production.example.json:ro
+      - ./test/prepare-production.test.cjs:/app/transition/test/prepare-production.test.cjs:ro
+
+  signup-tests:
+    extends: { service: tests }
+    depends_on: !override
+      emulators: { condition: service_healthy }
+      database-signup: { condition: service_healthy }
+    command: [node, --test, functions/test/supabaseSignup.integration.js]
+    networks: !override [signup]
+    shm_size: 1gb
+
+networks:
+  isolated: { internal: true }
+  signup: { internal: true }

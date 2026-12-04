@@ -10,6 +10,7 @@ const { db, admin } = require("../../config/firebase");
 const { setCors, verifyAdmin } = require("../../utils/auth");
 const { createNoticeService, createStorageNoticeStore } = require('../../services/noticeService');
 const { forwardAdminRequest } = require('../../services/adminActionTransport');
+const { auditAdminAction, noticeAction } = require('../../services/adminActionLog');
 const { safeErrorSummary } = require('../../utils/safeError');
 let noticeService;
 function notices() {
@@ -25,8 +26,8 @@ exports.manageNotice = onRequest(
     if(await forwardAdminRequest(req,res,'manageNotice'))return;
     if(req.method!=='POST')return res.status(405).json({success:false});
     try {
-      if(!(await verifyAdmin(req,res)))return;
-      return res.json({success:true,...await notices().mutate(req.body,{requireRevision:false})});
+      const caller = await verifyAdmin(req,res); if(!caller)return;
+      return res.json({success:true,...await auditAdminAction({uid:caller.uid,role:caller.role==='owner'?'owner':'admin',action:noticeAction(req.body)}, () => notices().mutate(req.body,{requireRevision:false}))});
     }catch(error){
       if([400,404,409].includes(error.status))return res.status(error.status).json({success:false,message:error.message});
       return res.status(503).json({success:false,message:'공지 작업을 완료할 수 없습니다.'});
@@ -36,7 +37,9 @@ exports.manageNotice = onRequest(
 
 // ─── 2. 시스템 관리자 권한 및 DB 연동 API (manageAdminRole) ─────
 exports.manageAdminRole = onRequest(
-  { invoker: "public", timeoutSeconds: 30, memory: "256MiB" },
+  { invoker: "public", timeoutSeconds: 30, memory: "256MiB",
+    ...(process.env.MEMBERSHIP_DRIVE_ROSTER_BACKEND==='supabase'
+      ? {secrets:[require('firebase-functions/params').defineSecret('MEMBERSHIP_DRIVE_SUPABASE_URL')]} : {}) },
   async (req, res) => {
     setCors(res, req);
     if (req.method === "OPTIONS") return res.status(204).send("");
@@ -101,14 +104,13 @@ exports.manageAdminRole = onRequest(
         const newRole = targetIsOwner ? "owner" : (targetIsAdmin ? "admin" : "none");
 
         // 1. Firebase Auth Custom Claims 부여/해제
-        await require('../../services/membershipClaims').updateAccountClaims(targetUid, {
+        await auditAdminAction({uid:caller.uid,role:'owner',action:action === 'setOwner' ? 'role.owner' : targetIsAdmin ? 'role.grant' : 'role.revoke',targetUid}, () => require('../../services/membershipClaims').updateAccountClaims(targetUid, {
           role: newRole,
           admin: targetIsAdmin
-        }, { auth: admin.auth(), env: process.env });
+        }, { auth: admin.auth(), env: process.env }));
 
         // 회원 혜택은 현재 Auth 권한에서 계산하며 외부 회원 기록은 덮어쓰지 않는다.
 
-        console.log(`[ManageAdminRole] ${action}: targetUid=${targetUid}, role=${newRole}`);
         return res.json({
           success: true,
           action,

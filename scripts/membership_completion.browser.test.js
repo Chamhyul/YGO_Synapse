@@ -17,7 +17,7 @@ for(const provider of ['youtube','discord'])for(const status of ['none','active'
     <div id="membership-auth-modal" role="dialog">인증 중</div><div id="toasts"></div><output id="reloaded">0</output><output id="done"></output>
     <script>
     const user={uid:'synthetic'},UserStore={user,settings:{},inventorySyncStatus:'ready'},authStateRevision=1,registrationCheckPending=false;
-    const firebase={auth:()=>({currentUser:user})};window.isAuthInitialized=true;
+    const firebase={auth:()=>({currentUser:user})};window.firebase=firebase;window.isAuthInitialized=true;
     function followMembershipClaims(){}function requireInventoryReady(){return true;}function syncMembershipHeader(){}function setInventorySyncStatus(status){UserStore.inventorySyncStatus=status;}
     function showToast(message){const el=document.createElement('p');el.textContent=message;document.getElementById('toasts').append(el);}
     function loadUserData(){document.getElementById('reloaded').value=String(Number(document.getElementById('reloaded').value)+1);}

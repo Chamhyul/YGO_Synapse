@@ -47,6 +47,78 @@ function authenticationProbe(target, extraEnv = {}) {
   return JSON.parse(output.trim().split('\n').at(-1));
 }
 
+test('전환 설정은 관리형 직접 HTTP 진입점과 배포 Secret을 함께 차단한다', () => {
+  for (const [target,settings,needsSecret] of [
+    ['getUserData',{},false],
+    ['adminBackend',{ADMIN_SESSION_BACKEND:'supabase',MEMBERSHIP_DRIVE_ROSTER_BACKEND:'supabase'},true],
+    ['uploadMembershipCsv',{MEMBERSHIP_DRIVE_ROSTER_BACKEND:'supabase'},true],
+  ]) {
+    const probe = authenticationProbe(target,{K_SERVICE:'synthetic',K_REVISION:'test',USER_CUTOVER_WRITE_GATE:'required',...settings});
+    assert.equal(probe.options,503);
+    assert.equal(probe.denied,503);
+    assert.equal(JSON.parse(probe.body).code,'CUTOVER_WRITE_UNAVAILABLE');
+    assert.equal(Boolean(probe.endpoint.secretEnvironmentVariables?.some(item=>item.key==='USER_CUTOVER_GATE_SUPABASE_URL')),needsSecret);
+  }
+});
+
+test('같은 핸들러를 공유하는 함수에는 전환 시크릿을 한 번만 등록한다', () => {
+  const { registerCutoverGuards } = require('../services/cutoverWriteGate');
+  const handler = Object.assign(() => {}, { __endpoint: { secretEnvironmentVariables: [] } });
+  const routes = { getCardMetadata: handler, getCardFullMetaByCid: handler };
+  registerCutoverGuards(routes, { env: { USER_CUTOVER_WRITE_GATE: 'required' } });
+  for (const route of Object.values(routes)) {
+    assert.deepEqual(route.__endpoint.secretEnvironmentVariables, [{ key: 'USER_CUTOVER_GATE_SUPABASE_URL' }]);
+  }
+});
+test('Supabase 운영 설정의 전체 SDK 진입점은 폐기 DB 없이 기동하고 DB 접근을 거부한다', () => {
+  const output = execFileSync(process.execPath, ['-e', `
+    const functions=require('./index'),config=require('./config/firebase');
+    let code;try{config.db.collection('synthetic');}catch(error){code=error.code;}
+    console.log(JSON.stringify({names:Object.keys(functions).sort(),code}));
+  `], {cwd:path.resolve(__dirname,'..'),timeout:20000,encoding:'utf8',env:{PATH:process.env.PATH,
+    NODE_ENV:'test',GCLOUD_PROJECT:'demo-startup',K_SERVICE:'synthetic',K_REVISION:'synthetic-1',
+    CARD_CATALOG_BACKEND:'supabase',CARD_API_ACCESS_BACKEND:'supabase',ADMIN_SESSION_BACKEND:'supabase',
+    MEMBERSHIP_DRIVE_ROSTER_BACKEND:'supabase',USER_CUTOVER_WRITE_GATE:'required'}});
+  const result=JSON.parse(output.trim().split('\n').at(-1));
+  assert.deepEqual(result.names,fixture);assert.equal(result.code,'LEGACY_DATABASE_RETIRED');
+});
+
+test('멤버십 갱신 작업은 운영 검증 계정만 호출할 수 있고 전환 게이트를 거친다', () => {
+  const output = execFileSync(process.execPath, ['-e', `
+    const functions = require('./index');
+    const task = functions.processMembershipClaimsTask;
+    task.run({data:{uid:'synthetic-uid'}}).then(() => { process.exitCode = 1; }, error => {
+      console.log(JSON.stringify({names:Object.keys(functions),endpoint:task.__endpoint,code:error.code}));
+    });
+  `], {cwd:path.resolve(__dirname,'..'),timeout:20000,encoding:'utf8',env:{PATH:process.env.PATH,
+    NODE_ENV:'test',GCLOUD_PROJECT:'ygo-synapse',FUNCTION_TARGET:'processMembershipClaimsTask',
+    K_SERVICE:'synthetic',K_REVISION:'synthetic',CARD_CATALOG_BACKEND:'supabase',
+    MEMBERSHIP_DRIVE_ROSTER_BACKEND:'supabase',USER_CUTOVER_WRITE_GATE:'required'}});
+  const { names, endpoint, code } = JSON.parse(output.trim().split('\n').at(-1));
+  assert.deepEqual(names,['processMembershipClaimsTask']);
+  assert.equal(code,'CUTOVER_WRITE_UNAVAILABLE');
+  assert.equal(endpoint.serviceAccountEmail,'user-storage-writer@ygo-synapse.iam.gserviceaccount.com');
+  assert.deepEqual(endpoint.taskQueueTrigger.invoker,[
+    'synapse-transition-prod@ygo-synapse.iam.gserviceaccount.com',
+    '271248187848-compute@developer.gserviceaccount.com',
+  ]);
+  assert.equal(endpoint.taskQueueTrigger.retryConfig.maxAttempts,1);
+  assert.deepEqual(endpoint.secretEnvironmentVariables.map(secret=>secret.key).sort(),[
+    'MEMBERSHIP_DRIVE_SUPABASE_URL','USER_CUTOVER_GATE_SUPABASE_URL',
+  ]);
+});
+
+test('운영 함수 탐색은 dotenv를 적용하기 전에도 멤버십 작업의 전환 게이트 시크릿을 선언한다', () => {
+  const output = execFileSync(process.execPath, ['-e', `
+    const { processMembershipClaimsTask } = require('./tasks/supabaseMembershipClaims');
+    console.log(JSON.stringify(processMembershipClaimsTask.__endpoint.secretEnvironmentVariables.map(secret => secret.key).sort()));
+  `], {cwd:path.resolve(__dirname,'..'),timeout:20000,encoding:'utf8',env:{PATH:process.env.PATH,
+    NODE_ENV:'test',GCLOUD_PROJECT:'ygo-synapse'}});
+  assert.deepEqual(JSON.parse(output.trim()),[
+    'MEMBERSHIP_DRIVE_SUPABASE_URL','USER_CUTOVER_GATE_SUPABASE_URL',
+  ]);
+});
+
 for (const target of Object.keys(authenticationTargets)) {
   test(`${target} 관리형 기동은 자체 라우트만 로드하고 인증 거부·배포 옵션을 유지한다`, () => {
     const full = authenticationProbe(target);
@@ -132,40 +204,18 @@ for (const target of ['addCards', 'discardCards']) {
   });
 }
 
-test('claims worker 관리형 기동은 전용 모듈만 로드하고 배포·에뮬레이터 메타정보를 유지한다', () => {
-  const script = `
-    let selections = 0;
-    if (process.env.K_SERVICE && !process.env.FUNCTIONS_EMULATOR) {
-      const id = require.resolve('./services/membershipProviderRuntime');
-      require.cache[id] = { id, filename: id, loaded: true, exports: {
-        resolveMembershipProviderRuntime: () => {
-          selections++;
-          return { config: { mode: 'production' }, storage: { writerTransition: {
-            route() { throw Error('startup must not read a route'); }
-          } } };
-        }
-      } };
-    }
-    const functions = require('./index');
-    const fn = functions.syncMembershipClaimsAfterProfile;
-    console.log(JSON.stringify({ selections, names: Object.keys(functions).sort(), endpoint: fn.__endpoint,
-      unrelated: Object.keys(require.cache).filter(p => ['routes/cardCatalog.js', 'routes/inventory.js',
-        'routes/deck.js', 'routes/admin/pages.js', 'services/userInventoryWriterRepository.js']
-        .some(name => p.endsWith('/' + name))) }));
-  `;
-  const run = env => JSON.parse(execFileSync(process.execPath, ['-e', script], {
-    cwd: path.resolve(__dirname, '..'), timeout: 20000, encoding: 'utf8',
-    env: { PATH: process.env.PATH, NODE_ENV: 'test', GCLOUD_PROJECT: 'demo-startup',
-      FUNCTION_TARGET: 'syncMembershipClaimsAfterProfile', ...env },
-  }).trim().split('\n').at(-1));
-  const full = run({});
-  const scoped = run({ K_SERVICE: 'synthetic-worker', K_REVISION: 'synthetic' });
-  assert.deepEqual(full.names, fixture);
-  assert.deepEqual(scoped.names, ['syncMembershipClaimsAfterProfile']);
-  assert.deepEqual(scoped.unrelated, []);
-  assert.equal(scoped.selections, 1);
-  assert.equal(full.selections, 0);
-  assert.deepEqual(scoped.endpoint, full.endpoint);
-  assert.deepEqual(run({ K_SERVICE: 'synthetic-worker', K_REVISION: 'synthetic',
-    FUNCTIONS_EMULATOR: 'true' }).names, fixture);
+test('폐기한 DB 이벤트·큐·예약 함수는 export와 기동 의존성에서 제외한다', () => {
+  const retired = ["syncMembershipClaimsAfterProfile", "refreshInventoryReadSnapshot", "prepareInventoryReadSnapshot", "autoCrawlFull", "autoCrawlQuick", "compactUserWriterHistory", "processCardIndexTask", "autoCrawlTask", "migrateCardNumbersTask", "migrateCardIllustrationsTask"];
+  for (const name of retired) assert.ok(!fixture.includes(name));
+  const output = execFileSync(process.execPath, ['-e', `
+    const functions=require('./index');
+    console.log(JSON.stringify({names:Object.keys(functions),loaded:Object.keys(require.cache)
+      .filter(p=>['tasks/membershipClaims.js','tasks/inventoryReadSnapshot.js',
+        'schedules/autoCrawler.js','schedules/userWriterHistory.js','tasks/cardIndexes.js',
+        'tasks/autoCrawler.js','tasks/cardNumbers.js','tasks/cardIllustrations.js'].some(n=>p.endsWith('/'+n)))}));
+  `],{cwd:path.resolve(__dirname,'..'),encoding:'utf8',timeout:20000,
+    env:{PATH:process.env.PATH,NODE_ENV:'test',GCLOUD_PROJECT:'demo-startup'}});
+  const result=JSON.parse(output.trim().split('\n').at(-1));
+  for (const name of retired) assert.ok(!result.names.includes(name));
+  assert.deepEqual(result.loaded,[]);
 });

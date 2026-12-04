@@ -21,7 +21,7 @@ function roleGuard(expectedRole, granting) {
     if(current!==expectedRole && current!==(granting?'admin':'none'))throw fail(409,'CONFLICT','권한이 변경되었습니다. 계정을 다시 조회해 주세요.');
   };
 }
-function createAdminAccounts({auth, updateClaims}) {
+function createAdminAccounts({auth, updateClaims, audit = require('./adminActionLog').auditAdminAction}) {
   return async (body, callerUid) => {
     const caller=await auth.getUser(callerUid);
     if(caller.disabled || roleOf(caller.customClaims)!=='owner')throw fail(403,'OWNER_REQUIRED','소유자 계정만 관리자 설정을 사용할 수 있습니다.');
@@ -34,14 +34,16 @@ function createAdminAccounts({auth, updateClaims}) {
     try { account=body.action==='settingsLookup' && body.kind==='email' ? await auth.getUserByEmail(body.value.trim()) : await auth.getUser(body.action==='settingsLookup'?body.value.trim():body.targetUid); }
     catch(error){if(error.code==='auth/user-not-found')throw fail(404,'NOT_FOUND','등록된 계정이 없습니다. 봇 계정으로 서비스에 먼저 로그인해 주세요.');throw error;}
     if(body.action==='settingsLookup')return {account:summary(account)};
-    if(account.uid===callerUid)throw fail(403,'SELF_PROTECTED','현재 로그인한 계정의 권한은 이 화면에서 변경할 수 없습니다.');
-    const guard=roleGuard(body.expectedRole,body.isAdmin);guard(account.customClaims || {}, account);
-    if(account.disabled && body.isAdmin)throw fail(400,'DISABLED','사용 중지된 계정에는 관리자 권한을 부여할 수 없습니다.');
-    await updateClaims(account.uid,{role:body.isAdmin?'admin':'none',admin:body.isAdmin},guard);
-    // 응답이 끊기거나 실제 반영을 읽지 못하면 성공으로 표시하지 않는다.
-    const actual=await auth.getUser(account.uid);
-    if(roleOf(actual.customClaims)!==(body.isAdmin?'admin':'none'))throw fail(409,'CONFLICT','반영 결과가 변경되었습니다. 계정을 다시 조회해 주세요.');
-    return {account:summary(actual)};
+    return audit({uid:callerUid,role:'owner',action:require('./adminActionLog').roleAction(body),targetUid:account.uid}, async () => {
+      if(account.uid===callerUid)throw fail(403,'SELF_PROTECTED','현재 로그인한 계정의 권한은 이 화면에서 변경할 수 없습니다.');
+      const guard=roleGuard(body.expectedRole,body.isAdmin);guard(account.customClaims || {}, account);
+      if(account.disabled && body.isAdmin)throw fail(400,'DISABLED','사용 중지된 계정에는 관리자 권한을 부여할 수 없습니다.');
+      await updateClaims(account.uid,{role:body.isAdmin?'admin':'none',admin:body.isAdmin},guard);
+      // 응답이 끊기거나 실제 반영을 읽지 못하면 성공으로 표시하지 않는다.
+      const actual=await auth.getUser(account.uid);
+      if(roleOf(actual.customClaims)!==(body.isAdmin?'admin':'none'))throw fail(409,'CONFLICT','반영 결과가 변경되었습니다. 계정을 다시 조회해 주세요.');
+      return {account:summary(actual)};
+    });
   };
 }
 module.exports={ACTIONS,createAdminAccounts,validateRequest,roleGuard,roleOf};

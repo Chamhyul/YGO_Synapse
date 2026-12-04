@@ -3,6 +3,11 @@ const assert = require('node:assert/strict');
 const api = require('../public/data-transfer');
 const headers = ['카드 이름', '카드 번호', '레어도', '수량', '보관 위치', '일러스트'];
 const row = ['쉼표, "따옴표"\n이름', 'AB-KR001', '레어', 7, '서랍, A', '2'];
+test('SQL 식별자가 붙은 내부 행도 CSV에는 기존 여섯 표시 열만 기록한다',()=>{
+ const native=[...row,'4007','item-id','printing-id','variant-id','location-id'];
+ assert.equal(api.toCsv([native]),api.toCsv([row]));
+ assert.equal(api.parseCsv(api.toCsv([native]))[1].length,6);
+});
 test('UTF-8 BOM CSV 내보내기를 재입력해 수량·쉼표·인용·개행·일러스트를 보존한다', () => {
   const csv = api.toCsv([row]);
   for (const text of [csv, csv.replace(/^\uFEFF/, '')]) {

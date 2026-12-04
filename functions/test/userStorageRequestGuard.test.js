@@ -70,7 +70,7 @@ test('user 실제 export는 저장소 guard를 publicRead wrapper 바깥에 적�
     '../services/inventoryMigrationService': { ensureInventoryV2: forbidden, inventoryMigrationStatus: forbidden },
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../routes/user.js'), 'utf8'), {
-    exports, require(name) { if (['../services/inventoryRequestTiming', './inventoryRequestTiming'].includes(name)) return require('../services/inventoryRequestTiming');  assert.ok(Object.hasOwn(mocks, name), name); return mocks[name]; },
+    exports, process: { env: {} }, require(name) { if (['../services/inventoryRequestTiming', './inventoryRequestTiming'].includes(name)) return require('../services/inventoryRequestTiming');  assert.ok(Object.hasOwn(mocks, name), name); return mocks[name]; },
   });
   for (const name of ['getUserData', 'clearUserData', 'updateUserSettings', 'updateNickname']) {
     for (const method of ['GET', 'POST']) {

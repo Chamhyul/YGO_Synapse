@@ -8,16 +8,25 @@ const { createMembershipCsvService, membershipCsvParseMembers } = require('../fu
 
 function parseArgs(args) {
     const flags = new Set(args.filter(value => value.startsWith('--')));
-    if ([...flags].some(value => !['--rtdb-emulator', '--writer-emulator', '--writer-production', '--dry-run'].includes(value)) || flags.size !== args.filter(value => value.startsWith('--')).length) {
+    if ([...flags].some(value => !['--rtdb-emulator', '--writer-emulator', '--writer-production', '--supabase', '--dry-run'].includes(value)) || flags.size !== args.filter(value => value.startsWith('--')).length) {
         throw Error('지원하지 않는 실행 옵션입니다. 운영 RTDB 업로드는 아직 열려 있지 않습니다.');
     }
-    if (['--rtdb-emulator', '--writer-emulator', '--writer-production'].filter(flag => flags.has(flag)).length > 1) throw Error('실행 대상을 하나만 지정해 주세요.');
+    if (['--rtdb-emulator', '--writer-emulator', '--writer-production', '--supabase'].filter(flag => flags.has(flag)).length > 1) throw Error('실행 대상을 하나만 지정해 주세요.');
     const files = args.filter(value => !value.startsWith('--'));
     if (files.length !== 1) throw Error('CSV 파일 경로를 하나 지정해 주세요.');
     return { csvFilePath: files[0], emulator: flags.has('--rtdb-emulator'), ...(flags.has('--writer-emulator') ? { writerEmulator: true } : {}),
-        ...(flags.has('--writer-production') ? { writerProduction: true } : {}), dryRun: flags.has('--dry-run') };
+        ...(flags.has('--writer-production') ? { writerProduction: true } : {}),
+        ...(flags.has('--supabase') ? { supabase: true } : {}), dryRun: flags.has('--dry-run') };
 }
 function validateTarget(options, env = process.env) {
+  if (options.supabase) {
+    const config=require('../functions/config/membershipDriveSync').resolveSupabaseRosterConfig(env,{job:true});
+    const projectId=env.GCLOUD_PROJECT || env.GOOGLE_CLOUD_PROJECT;
+    if(!config || projectId!=='ygo-synapse')throw Error('등록된 Supabase 관리 Job이 필요합니다.');
+    return { ...config, projectId };
+  }
+  if (env.MEMBERSHIP_DRIVE_ROSTER_BACKEND && env.MEMBERSHIP_DRIVE_ROSTER_BACKEND !== 'legacy'
+      || env.MEMBERSHIP_DRIVE_SUPABASE_URL || env.MEMBERSHIP_VERIFICATION_SUPABASE_URL) throw Error('Supabase 대상을 명시해 주세요.');
   if (options.writerProduction) {
     const config = require('../functions/config/userProfileWriter').resolveProfileWriterConfig(env);
     if (config.mode !== 'production') throw Error('등록된 운영 공통 writer가 필요합니다.'); return config;
@@ -62,16 +71,32 @@ function formatCsvFileName(originalName) {
 const TARGET_DEST_DIR = "/Users/ch97/Library/CloudStorage/GoogleDrive-yshun0219@gmail.com/내 드라이브/Google Drive/Youtube/0. Games/Yu-Gi-Oh! Master Duel/05. source/00. membership/00. CSV list";
 
 
-async function main(args = process.argv.slice(2)) {
+async function main(args = process.argv.slice(2), { env=process.env, createCsv, auth } = {}) {
     const options = parseArgs(args);
     // 실행 대상은 실제 프로세스 설정으로 검증한다. 순수 검사용 env를 런타임 선택과 섞지 않는다.
-    validateTarget(options, process.env);
+    const config=validateTarget(options, env);
     const { csvFilePath } = options;
     const csvContent = new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(csvFilePath));
     const members = membershipCsvParseMembers(csvContent);
     if (options.dryRun) {
         console.log(`검사 완료: ${members.length}명. DB와 원본 파일은 변경하지 않았습니다.`);
         return;
+    }
+    await require('../functions/services/cutoverWriteGate').requireCutoverWrite({env,allowed:options.supabase});
+    if(options.supabase) {
+        let app, deleteApp;
+        try {
+            if(!auth){
+                const sdk=require('../functions/node_modules/firebase-admin/app');
+                deleteApp=sdk.deleteApp;
+                app=sdk.initializeApp({projectId:config.projectId,credential:sdk.applicationDefault()},'membership-csv-job');
+                auth=require('../functions/node_modules/firebase-admin/auth').getAuth(app);
+            }
+            const csv=(createCsv || require('../functions/services/adminMembershipCsv').createAdminSupabaseMembershipCsv)({config,auth});
+            const result=await csv.applyLatest({members},'adc-cli',async()=>{});
+            console.log(`총 ${result.count}명의 멤버십 회원 갱신 완료.${result.claimsPending?' 계정 권한 갱신 대기 중.':''}`);
+            return;
+        } finally { if(app)await deleteApp(app); }
     }
     let close;
     try {

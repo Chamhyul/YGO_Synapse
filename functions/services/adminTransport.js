@@ -3,7 +3,7 @@ const { PAGES, cookieOf, originOf, localHttp, renderAdminDocument } = require('.
 const cheerio = require('cheerio');
 const BACKEND_URL = 'https://asia-northeast3-ygo-synapse.cloudfunctions.net/adminBackend';
 const BACKEND_HEADER = 'X-YGO-Admin-Backend';
-const ROUTES = new Set([...PAGES.keys(), '/admin/api/errors', '/admin/api/traffic',
+const ROUTES = new Set([...PAGES.keys(), '/admin/api/errors', '/admin/api/traffic', '/admin/api/admin-logs', '/admin/api/server-logs',
   '/admin/api/notices', '/admin/api/notices/preview', '/admin/session',
   '/admin/api/membership-csv', '/admin/api/membership-csv/preview', '/admin/api/membership-csv/status',
   '/admin/session/activity', '/admin/session/logout']);
@@ -52,7 +52,10 @@ function createLocalAdminRenderer(template) {
       access = { uid, role };
     }
     // 운영에서 확인한 접근 결과로 로컬 템플릿을 렌더링한다. 데이터 권한은 계속 운영에서 검사한다.
-    return renderAdminDocument({ template, pathname, access, code, expired: $('body').attr('data-admin-expired') === 'true' });
+    return renderAdminDocument({ template, pathname, access, code, expired: $('body').attr('data-admin-expired') === 'true',
+      noticeDocument: access && pathname === '/admin/notices' ? require('./adminNoticeDocument').readNoticeDocument($) : undefined,
+      logDocument: access && ['/admin/admin-logs','/admin/server-logs'].includes(pathname) ? require('./adminLogDocument').readLogDocument($, pathname) : undefined,
+      homeDocument: access && pathname === '/admin' ? require('./adminHomeDocument').readHomeDocument($) : undefined });
   };
 }
 function createAdminProxy({ fetchImpl = fetch, renderDocument, authenticationResultOnly = false } = {}) {

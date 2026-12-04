@@ -1,4 +1,5 @@
 'use strict';
+const { auditAdminAction, noticeAction, roleAction } = require('./adminActionLog');
 const { randomBytes } = require('node:crypto');
 const { accountResource } = require('./user-storage/accountResource');
 const { createMembershipCsvService } = require('./membershipCsvService');
@@ -64,10 +65,10 @@ function createWriterAdminOperations({ writerBinding, auth, env = process.env, s
       if (body.scope === 'settings' && caller.role !== 'owner') return res.status(403).json({ success: false });
       return res.json({ success: true, role: caller.role });
     }
-    if (operation === 'manageNotice') return res.json({ success: true, ...await writerBinding.notices.mutate(body, { requireRevision: false }) });
+    if (operation === 'manageNotice') return res.json({ success: true, ...await auditAdminAction({uid:caller.uid,role:caller.role,action:noticeAction(body)}, () => writerBinding.notices.mutate(body, { requireRevision: false })) });
     if (operation === 'uploadMembershipCsv') {
       const preview = await csv.preview(body);
-      return res.json({ success: true, ...await csv.apply({ ...body, ...preview, operationId: body.operationId || randomBytes(16).toString('hex') }, caller.uid) });
+      return res.json({ success: true, ...await auditAdminAction({uid:caller.uid,role:caller.role,action:'membership.replace'}, () => csv.apply({ ...body, ...preview, operationId: body.operationId || randomBytes(16).toString('hex') }, caller.uid)) });
     }
     if(settingsAction) {
       const manage=require('./adminAccounts').createAdminAccounts({auth,updateClaims:(uid,patch,validateCurrentClaims)=>updateAccountClaims(uid,patch,{auth,storage:writerBinding.claimsStorage,env,allowEmulator:true,timeoutMs,validateCurrentClaims})});
@@ -86,7 +87,7 @@ function createWriterAdminOperations({ writerBinding, auth, env = process.env, s
     if (caller.role !== 'owner') return res.status(403).json({ success: false, error: 'Forbidden: 관리자 권한 부여 및 박탈은 총책임자(owner) 권한만 가능합니다.' });
     if (!body.targetUid) return res.status(400).json({ error: 'targetUid 필드가 필요합니다.' });
     const isAdmin = body.action === 'setOwner' || Boolean(body.isAdmin), role = body.action === 'setOwner' ? 'owner' : isAdmin ? 'admin' : 'none';
-    await updateAccountClaims(body.targetUid, { role, admin: isAdmin }, { auth, storage: writerBinding.claimsStorage, env, allowEmulator: true, timeoutMs });
+    await auditAdminAction({uid:caller.uid,role:caller.role,action:roleAction(body),targetUid:body.targetUid}, () => updateAccountClaims(body.targetUid, { role, admin: isAdmin }, { auth, storage: writerBinding.claimsStorage, env, allowEmulator: true, timeoutMs }));
     return res.json({ success: true, action: body.action, targetUid: body.targetUid, role, isAdmin,
       message: isAdmin ? `UID ${body.targetUid}에 ${role} 권한 및 DB Administrator 멤버십이 적용되었습니다.` : `UID ${body.targetUid}의 관리자 권한이 해제되고 DB 멤버십이 일반으로 원복되었습니다.` });
   }

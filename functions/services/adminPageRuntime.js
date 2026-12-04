@@ -1,7 +1,7 @@
 'use strict';
 
 const { resolveUserStorageConfig } = require('../config/userStorage');
-const { createConfiguredAdminPageHandler, validateAdminSessionEnvironment } = require('./adminSessionRepository');
+const { createConfiguredAdminPageHandler, validateAdminSessionEnvironment, supabaseConfig } = require('./adminSessionRepository');
 const { createAdminBackendHandler, emulatorConfigured } = require('./adminTransport');
 const { measure, withAdminRequestTiming } = require('./adminRequestTiming');
 
@@ -21,11 +21,19 @@ function createAdminRouteHandlers({ env = process.env, productionDependencies, e
   let initialSelection, directHandler;
 
   function select() {
+    const sessions = env.ADMIN_SESSION_BACKEND || env.ADMIN_SESSION_SUPABASE_URL ? supabaseConfig(env) : null;
+    if (sessions && require('../config/membershipDriveSync').resolveSupabaseRosterConfig(env)) {
+      const selection = JSON.stringify(['supabase', sessions.databaseUrl]);
+      if (initialSelection !== undefined && initialSelection !== selection) throw invalid();
+      if (emulatorConfigured(env)) throw invalid();
+      initialSelection = selection;
+      return { backend: 'supabase', mode: 'production' };
+    }
     let writerConfig;
     if (env.USER_PROFILE_WRITER_MODE || env.USER_STORAGE_MODE === 'production') {
       writerConfig = require('../config/userProfileWriter').resolveProfileWriterConfig(env);
       if (writerConfig.mode === 'production') writerBinding = require('./userWriterSelection').selectProductionWriter({ env, writerBinding });
-      if (!writerBinding?.adminSessions || writerBinding.transition?.runId !== writerConfig.runId
+      if ((!sessions && !writerBinding?.adminSessions) || writerBinding?.transition?.runId !== writerConfig.runId
           || writerConfig.mode === 'emulator' && !emulatorDependencies) throw invalid();
     }
     const value = env.USER_STORAGE_BACKEND;
@@ -37,7 +45,8 @@ function createAdminRouteHandlers({ env = process.env, productionDependencies, e
     const mode = config ? config.mode : emulatorConfigured(env) ? 'proxy' : 'production';
     // 한 번 선택한 실행 환경을 캐시된 인증/데이터 의존성으로 바꿔 쓰지 않는다.
     const selection = JSON.stringify([backend, mode, config?.projectId, config?.databaseURL,
-      config?.namespace, config?.instanceId, config?.location, config?.targetId, config?.emulatorHost, config?.runId]);
+      config?.namespace, config?.instanceId, config?.location, config?.targetId, config?.emulatorHost, config?.runId,
+      sessions?.databaseUrl]);
     if (initialSelection !== undefined && initialSelection !== selection) throw invalid();
     if (mode === 'emulator' && (!emulatorDependencies || typeof emulatorDependencies !== 'object')) throw invalid();
     if (mode === 'production' && emulatorConfigured(env)) throw invalid();

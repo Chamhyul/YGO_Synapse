@@ -49,6 +49,7 @@ for (const provider of ['discord', 'youtube']) {
       '../integrations/discordMembership': { getDiscordMembershipWithCode: forbidden },
       '../services/discordMembership': require('../services/discordMembership'),
       '../services/youtubeMembership': require('../services/youtubeMembership'),
+      '../config/membershipDriveSync': { rosterSwitch: () => false },
       '../services/membershipProviderRuntime': { guardMembershipProviderRoute: handler => runtime.guardMembershipProviderRoute(handler, { env }) },
       '../services/inventoryRequestTiming': { withMembershipRequestTiming: (name, handler) => require('../services/inventoryRequestTiming').withMembershipRequestTiming(name, handler, { emit() {} }) },
     };

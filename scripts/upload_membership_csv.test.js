@@ -37,12 +37,16 @@ test('독립 CSV CLI는 legacy SDK 열린 핸들과 무관하게 성공·실패 
       '../functions/node_modules/firebase-admin': { firestore: () => ({}) },
       './cloud_credentials': { initializeDataToolFirebaseApp: () => { calls.push('init'); } },
       '../functions/services/membershipCsvRepository': { getMembershipCsvStore: () => ({}) },
+      '../functions/services/cutoverWriteGate': { async requireCutoverWrite({ allowed }) {
+        assert.equal(allowed, undefined);
+        calls.push('write gate');
+      } },
     };
     const requireMock = name => { assert.ok(Object.hasOwn(dependencies, name), name); return dependencies[name]; };
     requireMock.main = loaded;
     vm.runInNewContext(source, { module: loaded, require: requireMock, TextDecoder,
       console: { log() {}, warn() {}, error() {} }, process: { env: {}, argv: ['node', 'cli', '/synthetic.csv'], exit: exited } });
     assert.equal(await finished, failing ? 1 : 0);
-    assert.deepEqual(calls, failing ? ['init','apply'] : ['init','apply','copy','unlink']);
+    assert.deepEqual(calls, failing ? ['write gate','init','apply'] : ['write gate','init','apply','copy','unlink']);
   }
 });

@@ -41,7 +41,7 @@ function setup(text = csv(), data = memory()) {
   const run = createMembershipDriveSync({ store: data.store, drive, folderId, now: () => Date.parse('2026-10-27T00:10:00Z') });
   return { ...data, drive, run, file: () => file, replace: value => { file = value; }, downloads: () => downloads };
 }
-test('기본 비활성은 Drive·DB·로그·SDK를 만들지 않는다', async () => {
+test('기본 비활성은 Drive·DB·외부 SDK를 만들지 않는다', async () => {
   const forbidden = () => { throw Error('호출 금지'); };
   assert.deepEqual(await createMembershipDriveSyncHandler({ env: {}, createRuntime: forbidden, createDrive: forbidden, log: forbidden })(), { status: 'disabled' });
 });
@@ -122,16 +122,36 @@ test('연결 준비·종료 오류는 원문 없이 고정 코드로 전달한�
     await assert.rejects(run(), error => error.code === code && error.message === code); assert.equal(closed, 1);
   }
 });
-test('예약 함수는 매시 정각·한국 시간·단일 인스턴스와 기존 writer 계정을 사용한다', () => {
+test('정각 작업과 수동 호출은 권한만 재처리하고 지정된 CSV 작업만 Drive를 확인한다', async () => {
   const fs = require('node:fs'), vm = require('node:vm'), exports = {};
   vm.runInNewContext(fs.readFileSync(require.resolve('../schedules/membershipDriveSync'), 'utf8'), {
     exports, process: { env: { GCLOUD_PROJECT: 'ygo-synapse' } }, require: name => name === 'firebase-functions/v2/scheduler'
-      ? { onSchedule: (options, handler) => ({ options, handler }) } : { createMembershipDriveSyncHandler: () => () => {} },
+      ? { onSchedule: (options, handler) => ({ options, handler }) } : { createMembershipDriveSyncHandler: () => ({ checkDrive }) => checkDrive },
   });
-  const options = exports.syncYoutubeMembershipCsvFromDrive.options;
+  const { options, handler } = exports.syncYoutubeMembershipCsvFromDrive;
   assert.equal(options.schedule, '0 * * * *'); assert.equal(options.timeZone, 'Asia/Seoul');
   assert.equal(options.maxInstances, 1); assert.equal(options.concurrency, 1);
   assert.equal(options.serviceAccount, 'user-storage-writer@ygo-synapse.iam.gserviceaccount.com');
+  assert.equal(handler({ jobName: 'sync-youtube-membership-csv' }), true);
+  assert.equal(handler({ jobName: 'projects/ygo-synapse/locations/asia-northeast3/jobs/sync-youtube-membership-csv' }), true);
+  assert.equal(handler({ jobName: 'firebase-schedule-syncYoutubeMembershipCsvFromDrive-asia-northeast3' }), false);
+  assert.equal(handler({}), false);
+
+  const ref = 'a'.repeat(20);
+  const supabaseEnv = { ...env, MEMBERSHIP_DRIVE_ROSTER_BACKEND: 'supabase', SUPABASE_PROJECT_REF: ref,
+    MEMBERSHIP_DRIVE_SUPABASE_URL: `postgresql://synapse_roster_api@db.${ref}.supabase.co/postgres?sslmode=verify-full` };
+  let syncs = 0, closes = 0;
+  const run = createMembershipDriveSyncHandler({ env: supabaseEnv,
+    createDrive: () => assert.fail('정각 작업은 Drive를 열지 않는다'),
+    createSupabase: () => ({ async syncClaims() { syncs++; return 0; }, async close() { closes++; } }),
+    async report(_context, work, summarize) {
+      const result = await work();
+      assert.equal(summarize(result).outcome, 'completed');
+      return result;
+    },
+  });
+  assert.deepEqual(await run({ checkDrive: false }), { status: 'claims_drained' });
+  assert.equal(syncs, 1); assert.equal(closes, 1);
 });
 function clientFixture({ text = csv(), pages, getMeta, media, timeoutMs = 1000, getAccessToken } = {}) {
   const file = raw(text), calls = [], items = pages ? [...pages] : [{ files: [file] }];

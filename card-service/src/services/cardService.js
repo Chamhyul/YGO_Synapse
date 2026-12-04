@@ -161,6 +161,19 @@ async function updateRarityMapping(newRarities) {
  */
 async function saveCardToFirestore(result, { deferIndexFlush = false } = {}) {
   if (!result || !result.cid || result.isError) return;
+  if (process.env.CARD_CATALOG_BACKEND === 'supabase') {
+    await require('./supabaseCatalogJobs').getCatalogJobs().crawlCard(result.cid);
+    invalidateCardQueries(result.cid);
+    if(!deferIndexFlush)await requestCardIndexWork();
+    let rarity = null;
+    try {
+      if (result.newRarities?.length) rarity = await updateRarityMapping(result.newRarities);
+    } catch (error) {
+      console.error('[RarityMapping] 카드 원본은 저장되었으나 레어도 매핑 갱신에 실패했습니다:', error);
+    }
+    return {rarityChanged:rarity?.changed || false,updatedLangs:rarity?.langs || null,
+      names:result.names,numbers:result.numbers,validLocales:result.validLocales || []};
+  }
 
   // 크롤링 데이터 내 JP -> KR 번호 자동 보정 로직
   if (result.mergedInfo && result.mergedInfo[0] && result.mergedInfo[0][0]) {

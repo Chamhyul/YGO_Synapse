@@ -17,11 +17,11 @@
     </script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css">
     <link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons">
-    <link rel="stylesheet" href="/styles/tokens.css?v=171-service-signup">
-    <link rel="stylesheet" href="/styles/base.css?v=142-common-ui">
-    <link rel="stylesheet" href="/styles/components.css?v=172-text-links">
-    <link rel="stylesheet" href="/styles/layout.css?v=154-ui-structure">
-    <link rel="stylesheet" href="/styles/admin.css?v=4">
+    <link rel="stylesheet" href="/styles/tokens.css?v=20261125-shared-css">
+    <link rel="stylesheet" href="/styles/base.css?v=20261125-shared-css">
+    <link rel="stylesheet" href="/styles/components.css?v=20261125-shared-css">
+    <link rel="stylesheet" href="/styles/layout.css?v=20261125-shared-css">
+    <link rel="stylesheet" href="/styles/admin.css?v=20261125-style-audit">
     <script defer src="/__/firebase/13.0.0/firebase-app-compat.js"></script>
     <script defer src="/__/firebase/13.0.0/firebase-auth-compat.js"></script>
     <script defer src="/__/firebase/init.js"></script>
@@ -29,9 +29,9 @@
     <script defer src="/authentication-result.js?v=2"></script>
     <script defer src="/admin-session.js?v=5"></script>
     <script defer src="/admin.js?v=7"></script>
-    <link rel="stylesheet" href="/styles/admin-home.css?v=3">
-    <script defer src="/admin-home.js?v=3"></script>
-    <script defer src="/admin-membership-csv.js?v=1"></script>
+    <link rel="stylesheet" href="/styles/admin-home.css?v=20261125-shared-css">
+    <script defer src="/admin-home.js?v=4"></script>
+    <script defer src="/admin-membership-csv.js?v=2"></script>
 </head>
 <body>
         <section id="admin-login" class="admin-login" aria-labelledby="admin-title">
@@ -84,7 +84,7 @@
                         <details class="admin-home-table-details"><summary>날짜별 데이터 보기</summary><div class="admin-home-table-scroll"><table class="admin-home-table"><caption class="color-text-001">일별 활성 방문자 · 한국 시간</caption><thead><tr><th scope="col">날짜</th><th scope="col">활성 방문자</th></tr></thead><tbody id="admin-traffic-rows"></tbody></table></div></details>
                         <p id="admin-traffic-status" class="admin-home-note color-text-001" role="status" aria-live="polite">방문 통계를 조회하고 있습니다.</p>
                         <p id="admin-traffic-source" class="admin-home-note color-text-001"></p>
-                        <noscript><p class="color-text-001">방문 통계를 조회하려면 JavaScript를 사용해 주세요.</p></noscript>
+                        <noscript><p class="color-text-001">통계 새로고침과 기간 전환에는 JavaScript가 필요합니다.</p></noscript>
                     </section>
                     <section class="admin-home-section" aria-labelledby="errors-title">
                         <div class="admin-home-section-heading"><h2 id="errors-title">오류 요약</h2><button id="admin-errors-refresh" type="button" class="ui-button color-type000 shape-capsule admin-home-record-link">오류 새로고침</button></div>
@@ -99,8 +99,8 @@
                         <p id="admin-errors-status" class="admin-home-note color-text-001" role="status" aria-live="polite">오류 데이터를 조회하고 있습니다.</p>
                         <ol id="admin-errors-list" class="admin-home-errors" aria-busy="true"></ol>
                         <p id="admin-errors-source" class="admin-home-note color-text-001"></p>
-                        <noscript><p class="color-text-001">오류 데이터를 조회하려면 JavaScript를 사용해 주세요.</p></noscript>
-                        <p class="admin-home-note color-text-001">연결된 서버 작업 기록 페이지는 아직 준비 화면입니다.</p>
+                        <noscript><p class="color-text-001">오류 통계를 새로고침하려면 JavaScript가 필요합니다.</p></noscript>
+                        <p class="admin-home-note color-text-001">서버 작업 기록에서 자동·예약 작업의 실행 회차별 결과를 확인할 수 있습니다.</p>
                     </section>
                     </div>
                     <section id="membership-csv-panel" class="admin-home-panel color-surface-001 shape-rounded-lg" aria-labelledby="membership-csv-title">

@@ -24,12 +24,29 @@ function validateAdminSessionEnvironment(env = process.env) {
   return backend;
 }
 
-function getAdminSessionStore({ env = process.env, writerBinding } = {}) {
+function supabaseConfig(env) {
+  if (!env.ADMIN_SESSION_BACKEND && !env.ADMIN_SESSION_SUPABASE_URL) return null;
+  return require('../config/adminSessionStorage').resolveSupabaseAdminSessionConfig(env);
+}
+
+function getAdminSessionStore({ env = process.env, writerBinding, createSupabase } = {}) {
+  const supabase = supabaseConfig(env);
+  if (supabase) {
+    const store = (createSupabase || require('./supabaseAdminSessions').createSupabaseAdminSessionStore)(supabase);
+    return { requireRoleOnActivity: true,
+      ...Object.fromEntries(['get', 'set', 'replace', 'remove', 'touch'].map(method =>
+        [method, async (...args) => {
+          if (supabaseConfig(env)?.databaseUrl !== supabase.databaseUrl) throw invalid();
+          return store[method](...args);
+        }])),
+    };
+  }
   if (env.USER_PROFILE_WRITER_MODE === 'production' || env.USER_STORAGE_MODE === 'production') {
     writerBinding = require('./userWriterSelection').selectProductionWriter({ env, writerBinding });
   }
   if (env.USER_PROFILE_WRITER_MODE && writerBinding) {
     const check = () => {
+      if (supabaseConfig(env)) throw invalid();
       const config = require('../config/userProfileWriter').resolveProfileWriterConfig(env);
       if (writerBinding.transition?.runId !== config.runId || !writerBinding.adminSessions) throw invalid();
       return writerBinding.adminSessions;
@@ -41,6 +58,7 @@ function getAdminSessionStore({ env = process.env, writerBinding } = {}) {
   const backend = validateAdminSessionEnvironment(env);
   let firestore;
   function selected() {
+    if (supabaseConfig(env)) throw invalid();
     if (validateAdminSessionEnvironment(env) !== backend) throw invalid();
     if (backend === 'rtdb') {
       const store = require('./userStorageRuntime').getRtdbUserStorage().adminSessions;
@@ -56,16 +74,27 @@ function getAdminSessionStore({ env = process.env, writerBinding } = {}) {
     [method, async (...args) => selected()[method](...args)]));
 }
 
-function createConfiguredAdminPageHandler(options, { env = process.env, writerBinding } = {}) {
-  if (env.USER_PROFILE_WRITER_MODE === 'production' || env.USER_STORAGE_MODE === 'production') {
+function createConfiguredAdminPageHandler(options, { env = process.env, writerBinding, sessionStore=getAdminSessionStore } = {}) {
+  const sessions = supabaseConfig(env);
+  const rosterConfig = require('../config/membershipDriveSync').resolveSupabaseRosterConfig(env);
+  if (!(sessions && rosterConfig) && (env.USER_PROFILE_WRITER_MODE === 'production' || env.USER_STORAGE_MODE === 'production')) {
     writerBinding = require('./userWriterSelection').selectProductionWriter({ env, writerBinding });
   }
-  const store = getAdminSessionStore({ env, writerBinding });
+  const store = sessionStore({ env, writerBinding, createSupabase: options.createSupabaseSessionStore });
   // CSV를 포함한 관리 기능은 검증된 실행 환경에서 명시적으로 주입한다.
-  const membershipCsv = env.USER_PROFILE_WRITER_MODE && writerBinding
-    ? require('./membershipCsvService').createMembershipCsvService({ store: require('./membershipCsvRepository').getMembershipCsvStore({ env, writerBinding }), now: options.now }) : options.membershipCsv;
+  let membershipCsv = options.membershipCsv;
+  if (rosterConfig) {
+    membershipCsv = require('./adminMembershipCsv').createAdminSupabaseMembershipCsv({
+      config:rosterConfig,auth:options.auth,now:options.now,createPublisher:options.createRosterPublisher,
+    });
+  } else if (env.USER_PROFILE_WRITER_MODE && writerBinding) {
+    membershipCsv = require('./membershipCsvService').createMembershipCsvService({
+      store:require('./membershipCsvRepository').getMembershipCsvStore({env,writerBinding}),now:options.now,
+    });
+  }
   return createAdminPageHandler({ ...options, store, membershipCsv,
-    ...(env.USER_PROFILE_WRITER_MODE && writerBinding?.notices ? { notices: writerBinding.notices } : {}) });
+    ...(env.USER_PROFILE_WRITER_MODE && writerBinding?.notices && !supabaseConfig(env)
+      ? { notices: writerBinding.notices } : {}) });
 }
 
-module.exports = { getAdminSessionStore, createConfiguredAdminPageHandler, validateAdminSessionEnvironment };
+module.exports = { getAdminSessionStore, createConfiguredAdminPageHandler, validateAdminSessionEnvironment, supabaseConfig };

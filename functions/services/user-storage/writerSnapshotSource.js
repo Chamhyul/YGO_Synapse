@@ -7,7 +7,7 @@ const fail = () => Object.assign(new Error('원본 수집 위치와 자료를 �
 
 // 조회 위치에는 고정된 source 번호와 마지막 문서 ID/페이지 토큰만 둔다.
 // 조회 경로·프로젝트·버킷을 저장된 cursor로 선택하지 않는다.
-function createWriterSnapshotSource({ db, database, bucket, backend, adapters, timeoutMs, onAmbiguousWrite, audit = async () => {} }) {
+function createWriterSnapshotSource({ db, database, bucket, backend, adapters, timeoutMs, onAmbiguousWrite, audit = async () => {}, readEntry }) {
   const access = createStorageAccess({ database, timeoutMs, onAmbiguousWrite }), sources = [];
   const fs = (path, keys) => sources.push({ type: 'fs', path, keys });
   const rt = (path, keys) => sources.push({ type: 'rt', path, keys });
@@ -83,7 +83,7 @@ function createWriterSnapshotSource({ db, database, bucket, backend, adapters, t
     const uniqueKeys = [...new Set(keys)];
     async function* entries() {
       for (const key of uniqueKeys) {
-        const adapter = selected(key), entry = await (adapter.capture ? adapter.capture(key) : adapter.read(key));
+        const adapter = selected(key), entry = await (readEntry ? readEntry(adapter,key) : adapter.capture ? adapter.capture(key) : adapter.read(key));
         if (key.startsWith('verification/') && entry.exists && entry.value.profileGeneration !== 0) throw Object.assign(fail(), { code: 'MEMBERSHIP_WRITER_GENERATION_MIGRATION_REQUIRED' });
         if (!(backend === 'legacy' && key.startsWith('csv/') && !entry.exists && entry.token === '0')) yield entry;
       }

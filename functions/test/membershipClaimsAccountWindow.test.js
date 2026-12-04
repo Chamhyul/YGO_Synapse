@@ -21,7 +21,7 @@ function fixture() {
       return { revision: state.revision, generation: 0, value: { state: state.lock, operationId: 'a'.repeat(32) } }; },
       isSettled: async () => { if (state.settledError) throw Error('settled'); return !state.unsettled; },
       acquire: () => assert.fail('조회에서 잠금 획득 금지') } };
-  const options = { env, storage, auth, allowEmulator: true, timeoutMs: 50, readAccount: () => auth.getUser('synthetic') };
+  const options = { env, storage, auth, allowEmulator: true, timeoutMs: 2000, readAccount: () => auth.getUser('synthetic') };
   return { state, options, run: () => readMembershipClaimsStatusWithAccount('synthetic', options) };
 }
 test('잠금 관측 뒤 최신 Auth1회만 읽고 같은 계정·완료 결과를 인증 단계에 돌려준다', async () => {

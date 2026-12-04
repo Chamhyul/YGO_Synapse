@@ -21,6 +21,9 @@ function fixture(t) {
   for (const name of ['functions/package.json', 'functions/package-lock.json', 'firestore.indexes.json']) put(name, {});
   for (const name of ['functions/index.js', 'functions/server.js', 'firestore.rules', 'storage.rules', 'LICENSE',
     'scripts/user_writer_job.cjs', 'scripts/manage_user_writer.cjs', 'scripts/reconcile_membership_claims.cjs', 'scripts/recover_admin_session.cjs',
+    'scripts/inherit_import_receipts.cjs', 'scripts/inherit_user_inventory.cjs',
+    'scripts/inherit_membership.cjs', 'scripts/inherit_admin_sessions.cjs', 'scripts/inherit_card_api_access.cjs',
+    'scripts/finalize_user_cutover.cjs',
     'operations/user-storage/Dockerfile', 'operations/user-storage/Dockerfile.dockerignore']) put(name, '// synthetic\n');
   put('operations/user-storage/database.rules.json', { rules: { '.read': false, '.write': false } });
   put('public/index.html', '<p>UI 원본</p>'); put('public/models/example.onnx', Buffer.from([0, 1, 255])); put('public/legal/source.tar.gz', Buffer.from([31, 139, 8]));
@@ -30,7 +33,10 @@ function fixture(t) {
 }
 test('묶음은 UI·모델·고지·카드 패키지/관리 HTML을 보존하고 시크릿·개발 자료를 복사하지 않는다', t => {
   const f = fixture(t), result = stage(f.args), manifest = f.read('bundle-manifest.json');
-  for (const name of ['public/index.html', 'public/models/example.onnx', 'public/legal/source.tar.gz', 'functions/services/card-service/release.json', 'functions/templates/admin/test.html']) {
+  for (const name of ['public/index.html', 'public/models/example.onnx', 'public/legal/source.tar.gz',
+    'functions/services/card-service/release.json', 'functions/templates/admin/test.html',
+    'scripts/inherit_import_receipts.cjs', 'scripts/inherit_user_inventory.cjs',
+    'scripts/inherit_membership.cjs', 'scripts/inherit_admin_sessions.cjs', 'scripts/inherit_card_api_access.cjs']) {
     assert.deepEqual(fs.readFileSync(path.join(f.root, f.output, name)), fs.readFileSync(path.join(f.root, name)));
   }
   for (const name of ['functions/.secret.local', 'functions/.env', 'functions/serviceAccountKey.json', 'functions/config/synthetic-service-account.json', 'functions/node_modules', 'functions/test', 'public/.env', 'public/private', 'private']) {

@@ -1,0 +1,6 @@
+**
+!transition/
+!transition/api/
+!transition/api/crawler/
+!transition/api/crawler/*.cjs
+!transition/Dockerfile.crawler

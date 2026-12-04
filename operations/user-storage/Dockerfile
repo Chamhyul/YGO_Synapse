@@ -12,7 +12,9 @@ COPY --chown=node:node functions/package.json ./functions/package.json
 COPY --chown=node:node functions/config ./functions/config
 COPY --chown=node:node functions/services ./functions/services
 COPY --chown=node:node functions/utils ./functions/utils
-COPY --chown=node:node scripts/user_writer_job.cjs scripts/manage_user_writer.cjs scripts/reconcile_membership_claims.cjs scripts/recover_admin_session.cjs ./scripts/
+COPY --chown=node:node scripts/user_writer_job.cjs scripts/manage_user_writer.cjs scripts/reconcile_membership_claims.cjs scripts/recover_admin_session.cjs scripts/inherit_import_receipts.cjs scripts/inherit_user_inventory.cjs ./scripts/
+COPY --chown=node:node scripts/inherit_membership.cjs scripts/inherit_admin_sessions.cjs scripts/inherit_card_api_access.cjs ./scripts/
+COPY --chown=node:node scripts/finalize_user_cutover.cjs ./scripts/
 USER node
 ENTRYPOINT ["node", "scripts/user_writer_job.cjs"]
 CMD ["writer", "--help"]

@@ -41,6 +41,10 @@
         root.tabIndex = -1;
         root.setAttribute('role', 'dialog');
         root.setAttribute('aria-label', '일러스트 선택');
+        if (mobile) {
+            root.dataset.sheetDisplay = 'css';
+            root.hidden = true;
+        }
         const panel = document.createElement('section');
         panel.className = 'illustration-picker-panel ui-overlay__panel color-surface-001 color-text-001 ' + (mobile ? 'ui-overlay--sheet shape-rounded-lg shadow-mobile-sheet' : 'ui-overlay--popup shape-rounded003 shadow-medium');
         panel.setAttribute('role', 'dialog');
@@ -66,6 +70,7 @@
             backdrop = document.createElement('div');
             backdrop.className = 'ui-overlay__backdrop color-surface-black';
             backdrop.setAttribute('aria-hidden', 'true');
+            backdrop.hidden = true;
             backdrop.onclick = () => close();
             root.append(backdrop);
         }
@@ -75,12 +80,13 @@
         const buttons = options.map(opt => {
             const button = document.createElement('button');
             button.type = 'button';
-            button.className = 'illustration-picker-option';
+            const selected = IllustrationImages.ciidValue(opt.val) === IllustrationImages.ciidValue(value);
+            button.className = 'illustration-picker-option ui-button shape-rounded003 ' + (selected ? 'color-tint-theme' : 'color-type001');
             const label = IllustrationImages.label(opt.val) || opt.text;
             button.setAttribute('aria-label', label);
-            button.setAttribute('aria-pressed', String(IllustrationImages.ciidValue(opt.val) === IllustrationImages.ciidValue(value)));
+            button.setAttribute('aria-pressed', String(selected));
             const preview = document.createElement('span');
-            preview.className = 'illustration-picker-preview';
+            preview.className = 'illustration-picker-preview shape-rounded002 color-text-001';
             preview.textContent = '불러오는 중…';
             const caption = document.createElement('span');
             caption.className = 'illustration-picker-caption';

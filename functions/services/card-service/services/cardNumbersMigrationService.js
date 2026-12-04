@@ -4,7 +4,7 @@ const { requestCardIndexWork } = require("./cardIndexDispatchService");
 const { stageCardWrite } = require("./cardWriteService");
 
 const CARD_NUMBERS_MIGRATION_BATCH_SIZE = 100;
-const CARD_NUMBERS_MIGRATION_DOC = db.collection("system").doc("cardNumbersMigration");
+const CARD_NUMBERS_MIGRATION_DOC = process.env.CARD_CATALOG_BACKEND==='supabase'?null:db.collection("system").doc("cardNumbersMigration");
 
 function getNumbersFromCardInfo(info) {
   info = require('../utils/cardSchema').toRuntimeInfo(info);
@@ -36,6 +36,8 @@ async function enqueueCardNumbersMigration(runId) {
 
 
 async function startCardNumbersMigration() {
+  if(process.env.CARD_CATALOG_BACKEND==='supabase')return {httpStatus:200,
+    ...await require('./supabaseCatalogJobs').getCatalogJobs().run('ygo-supabase-maintenance',['crawler/maintenance.cjs','numbers'])};
   const runId = String(Date.now());
   try {
     await db.runTransaction(async (transaction) => {

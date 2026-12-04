@@ -15,6 +15,13 @@ const handlers = createDiscordMembershipHandlers({ db, auth: {
   clientId: DISCORD_CLIENT_ID, guildId: DISCORD_GUILD_ID,
   getMembership: getDiscordMembershipWithCode, getClientSecret: () => DISCORD_CLIENT_SECRET.value() });
 const options = { invoker: 'public', timeoutSeconds: 60, memory: '256MiB', maxInstances: 5 };
-exports.startDiscordMembershipVerification = onRequest(options, withMembershipRequestTiming('startDiscordMembershipVerification', guardMembershipProviderRoute(handlers.startDiscordMembershipVerification)));
+const supabase = require('../config/membershipDriveSync').rosterSwitch();
+const supabaseHandler = action => require('../services/supabaseMembershipHttp').managedMembershipHandler({
+  provider:'discord',action,auth:()=>admin.auth(),verifyAppCheck,setCors,
+  discord:()=>({clientId:DISCORD_CLIENT_ID,guildId:DISCORD_GUILD_ID,clientSecret:DISCORD_CLIENT_SECRET.value(),
+    redirectUri:'https://ygo-synapse.web.app/'}),
+});
+const configured = supabase ? { ...options, secrets:[DISCORD_CLIENT_SECRET, require('firebase-functions/params').defineSecret('MEMBERSHIP_VERIFICATION_SUPABASE_URL')] } : options;
+exports.startDiscordMembershipVerification = onRequest(configured, withMembershipRequestTiming('startDiscordMembershipVerification', supabase ? supabaseHandler('start') : guardMembershipProviderRoute(handlers.startDiscordMembershipVerification)));
 // 로컬 라우트는 비밀정보를 읽지 않으며 운영 라우트만 Secret Manager를 사용한다.
-exports.verifyDiscordMembership = onRequest({ ...options, ...(isLocal() ? {} : { secrets: [DISCORD_CLIENT_SECRET] }) }, withMembershipRequestTiming('verifyDiscordMembership', guardMembershipProviderRoute(handlers.verifyDiscordMembership)));
+exports.verifyDiscordMembership = onRequest(supabase ? configured : { ...options, ...(isLocal() ? {} : { secrets: [DISCORD_CLIENT_SECRET] }) }, withMembershipRequestTiming('verifyDiscordMembership', supabase ? supabaseHandler('verify') : guardMembershipProviderRoute(handlers.verifyDiscordMembership)));

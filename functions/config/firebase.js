@@ -7,7 +7,18 @@ if (!admin.apps.length) {
     storageBucket: process.env.STORAGE_BUCKET || "ygo-synapse.firebasestorage.app"
   });
 }
-const db = admin.firestore();
+// 운영 데이터는 SQL만 사용한다. 공통 Auth·Storage 초기화가 폐기한 DB를
+// 생성하지 않도록 하고, 남은 호환 코드의 운영 접근도 요청 전에 거부한다.
+const managedRuntime = Boolean((process.env.K_SERVICE && process.env.K_REVISION)
+  || (process.env.CLOUD_RUN_JOB && process.env.CLOUD_RUN_EXECUTION));
+const emulator = Object.entries(process.env).some(([key, value]) => key.includes('EMULATOR') && value);
+const sqlRuntime = process.env.CARD_CATALOG_BACKEND === 'supabase'
+  || Boolean(process.env.CLOUD_RUN_JOB && process.env.CARD_API_ACCESS_BACKEND === 'supabase');
+const db = managedRuntime && !emulator && sqlRuntime ? new Proxy({}, {
+  get() {
+    throw Object.assign(new Error('폐기한 Firebase DB에는 접근할 수 없습니다.'), { code: 'LEGACY_DATABASE_RETIRED' });
+  },
+}) : admin.firestore();
 
 // Secrets 정의
 const DISCORD_CLIENT_SECRET = defineSecret("DISCORD_CLIENT_SECRET");

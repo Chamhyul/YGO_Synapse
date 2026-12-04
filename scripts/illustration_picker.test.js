@@ -70,7 +70,7 @@ for (const mode of ['move', 'discard']) {
 
 test('행의 CID 확정은 번호나 팝업 없이 즉시 미리 로딩을 시작한다', () => {
   const calls = [];
-  const row = { dataset: {} };
+  const row = { dataset: {}, closest: () => null };
   const container = { dataset: {} };
   const ctx = context({
     IllustrationImages: { ...images, preloadCard(cid, ids) { calls.push({ cid, ids }); } },

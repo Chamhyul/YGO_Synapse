@@ -9,6 +9,23 @@ test('CID와 ciid로 표시용 인덱스 키를 만든다', () => {
   assert.equal(images.normalizeKey('4007', 0), null);
 });
 
+test('HD Arts는 공식 CID·CIID·locale이 모두 일치할 때만 연결한다', () => {
+  const bindings = {
+    '4842:ja:1': { id: '83764718', kind: 'art' },
+    '4842:en:1': { id: '83764719', kind: 'art' },
+    '7445:ja:2': { id: '48130398', kind: 'overframe' },
+  };
+  const source = { cid: '4842', ciid: 1, locale: 'ja', imageCiid: 2 };
+  assert.equal(images.resolveHdArts(source, bindings)?.id, '83764718');
+  assert.equal(images.resolveHdArts({ ...source, locale: 'en' }, bindings)?.id, '83764719');
+  assert.equal(images.resolveHdArts({ ...source, locale: 'ko' }, bindings), null);
+  assert.equal(images.resolveHdArts({ ...source, ciid: 2 }, bindings), null);
+  assert.equal(images.resolveHdArts({ ...source, cid: '7445' }, bindings), null);
+  assert.deepEqual(images.resolveHdArts({ cid: '7445', ciid: 2, locale: 'ja' }, bindings), {
+    id: '48130398', kind: 'overframe', url: '/_review/hd-arts/48130398.jpg',
+  });
+});
+
 test('Momobako 일반·펜듈럼 URL과 Storage 대체 URL을 만든다', () => {
   assert.equal(images.momobakoUrl({ sourceImageId: '89631139', transform: 'art', cdnAvailable: true }),
     'https://cdn.233.momobako.com/ygopro/pics/89631139.jpg!art');

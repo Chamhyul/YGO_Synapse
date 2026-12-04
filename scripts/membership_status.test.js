@@ -1,8 +1,15 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const source=fs.readFileSync(require('node:path').join(__dirname,'../public/script.js'),'utf8');
 function extract(name,next) {return source.slice(source.indexOf(name),source.indexOf(next,source.indexOf(name)));}
-function fixture({fail=false,switchUser=false,errorCode='ACCOUNT_ROLE_UNAVAILABLE'}={}) {
+function fixture({fail=false,switchUser=false,errorCode}={}) {
  const applied=[],toasts=[],elements=new Map();
+ for(const id of ['inv-location-stats','inv-rarity-stats']) {
+  const children=new Map([
+   ['.loading-spinner-small',{hidden:false}],
+   ['[data-stat-content]',{hidden:true,classList:{toggle(){}},textContent:''}],
+  ]);
+  elements.set(id,{querySelector:selector=>children.get(selector)||null});
+ }
  const ctx={authStateRevision:1,UserStore:{user:{uid:'user-a'},settings:{membership:{status:'active',type:'account',levelName:'관리자'}}},UIStore:{},
   callApi:async()=>{if(switchUser)ctx.UserStore.user={uid:'user-b'};if(fail)throw Object.assign(Error('현재 권한 확인 실패'),{code:errorCode});return{success:true,settings:{membership:{status:'active',type:'account',levelName:'소유자'}},sourceMembership:{status:'none',type:'discord'}};},
   applyMembershipStatus:mem=>applied.push(mem),showToast:msg=>toasts.push(msg),
@@ -20,7 +27,7 @@ test('로그인 조회에서 추가 인증 없이 소유자 혜택을 적용하�
  f.ctx.UserStore.sourceMembership={status:'active',type:'discord'};f.ctx.openMembershipAuthModal();assert.equal(f.elements.get('badge-discord-linked').hidden,false);
 });
 test('역할 조회 실패는 이전 관리자 표시를 해제하며 로그인 계정은 유지한다',async()=>{
- const f=fixture({fail:true});await f.ctx.loadUserData();assert.equal(f.applied[0].status,'unknown');assert.equal(f.ctx.UserStore.user.uid,'user-a');assert.equal(f.ctx.UserStore.sourceMembership,null);assert.equal(f.toasts.length,1);
+ const f=fixture({fail:true,errorCode:'ACCOUNT_ROLE_UNAVAILABLE'});await f.ctx.loadUserData();assert.equal(f.applied[0].status,'unknown');assert.equal(f.ctx.UserStore.user.uid,'user-a');assert.equal(f.ctx.UserStore.sourceMembership,null);assert.equal(f.toasts.length,1);
 });
 test('사용자가 바뀐 뒤 도착한 이전 역할 응답은 새 사용자 표시를 변경하지 않는다',async()=>{
  const f=fixture({switchUser:true});await f.ctx.loadUserData();assert.equal(f.applied.length,0);

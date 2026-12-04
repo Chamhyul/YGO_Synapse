@@ -19,7 +19,8 @@ test('카드 패키지의 상대 의존성은 카드 모듈 또는 명시된 호
     }
   }
   assert.deepEqual(manifest.hostBindings, ['config/cardPaths.js', 'config/firebase.js',
-    'services/adminActionTransport.js', 'services/cardApiAccessRepository.js', 'services/cardReadClient.js', 'services/publicReadTransport.js', 'utils/auth.js']);
+    'services/adminActionTransport.js', 'services/cardApiAccessRepository.js', 'services/cardReadClient.js',
+    'services/supabaseCardCatalog.js', 'services/supabaseCatalogJobs.js', 'services/publicReadTransport.js', 'utils/auth.js']);
 });
 
 test('기존 Functions import와 카드 패키지 import는 같은 모듈 인스턴스를 반환한다', () => {

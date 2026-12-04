@@ -6,6 +6,11 @@ const fixture = () => ({ projectId: 'synthetic-project', targets: [{ id: 'user-d
   instanceId: 'synthetic-project-default-rtdb', location: 'asia-southeast1',
   databaseURL: 'https://synthetic-project-default-rtdb.asia-southeast1.firebasedatabase.app/', writerRunId: 'a'.repeat(32) }] });
 
+test('Supabase 전환 후에는 운영 RTDB 등록을 비워야 하며 재등록을 거부한다', () => {
+  assert.deepEqual(validate({...fixture(),targets:[],backend:'supabase'}),{targets:0,backend:'supabase',valid:true});
+  assert.throws(()=>validate({...fixture(),backend:'supabase'}));
+});
+
 test('고정 운영 대상 검사는 입력을 변경하지 않고 비밀값·프로젝트 값을 출력하지 않는다', () => {
   const input = fixture(), before = structuredClone(input);
   assert.deepEqual(validate(input), { targets: 1, valid: true });

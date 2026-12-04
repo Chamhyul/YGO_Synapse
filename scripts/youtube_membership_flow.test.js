@@ -23,6 +23,17 @@ test('팝업 임시 토큰을 서버로 전달하고 채널 ID·토큰을 로컬
   assert.equal(f.calls[1].name,'verifyYoutubeMembership');assert.equal(f.calls[1].body.accessToken,'temporary-token');
   assert.equal('userChannelId' in f.calls[1].body,false);
 });
+test('Supabase의 YouTube 선택은 팝업 동의를 기다리는 동안 YouTube 시작 요청만 보낸다',async()=>{
+  const f=fixture();
+  f.ctx.AppBackend={membershipEnabled:()=>true};
+  let approve;
+  f.ctx.getYoutubeAccessTokenViaSecondaryApp=()=>new Promise(resolve=>{approve=resolve;});
+  const verification=f.run();
+  assert.deepEqual(f.calls.map(call=>call.name),['startYoutubeMembershipVerification']);
+  approve('temporary-token');
+  await verification;
+  assert.deepEqual(f.calls.map(call=>call.name),['startYoutubeMembershipVerification','verifyYoutubeMembership']);
+});
 test('인증 시작 후 서비스 계정이 바뀌면 완료 요청과 화면 갱신을 중단한다',async()=>{
   const f=fixture({switchAt:'startYoutubeMembershipVerification'});await f.run();assert.equal(f.calls.length,1);assert.equal(f.applied(),0);
 });

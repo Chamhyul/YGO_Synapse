@@ -1,0 +1,86 @@
+name: ygo-synapse-local-demo
+
+services:
+  database:
+    extends: { file: compose.yaml, service: database-test }
+    profiles: !reset []
+    tmpfs: !reset []
+    environment: { POSTGRES_DB: demo_synapse_transition_local }
+    volumes:
+      - demo-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -h 127.0.0.1 -U postgres -d demo_synapse_transition_local]
+
+  api:
+    image: ygo-synapse:local-synthetic-demo
+    build: { context: .., dockerfile: transition/Dockerfile }
+    command: [node, local-demo.cjs]
+    volumes:
+      - ./test/local-demo.cjs:/app/api/local-demo.cjs:ro
+    environment:
+      TRANSITION_ENV: local
+      TRANSITION_AUTH_MODE: demo
+      DATABASE_URL: postgres://synapse_transition_api:local_test_only@database:5432/demo_synapse_transition_local
+      TRANSITION_ALLOWED_ORIGINS: http://127.0.0.1:5021,http://localhost:5021
+    networks: [isolated]
+    depends_on: { database: { condition: service_healthy } }
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/healthz').then(response => { if (!response.ok) process.exitCode = 1; }).catch(() => { process.exitCode = 1; })"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  gateway:
+    image: ygo-synapse:local-synthetic-demo
+    command:
+      - node
+      - -e
+      - |
+        const net = require('node:net');
+        net.createServer(client => {
+          const upstream = net.connect(8080, 'api');
+          client.on('error', () => upstream.destroy());
+          upstream.on('error', () => client.destroy());
+          client.on('close', () => upstream.destroy());
+          upstream.on('close', () => client.destroy());
+          client.pipe(upstream).pipe(client);
+        }).listen(8080, '0.0.0.0');
+    ports: ["127.0.0.1:5021:8080"]
+    networks: [isolated, web]
+    depends_on: { api: { condition: service_healthy } }
+
+  database-test:
+    extends: { file: compose.yaml, service: database-test }
+    profiles: [restore]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -h 127.0.0.1 -U postgres -d demo_synapse_transition_test]
+
+  database-restore:
+    image: postgres:17-alpine
+    profiles: [restore]
+    environment:
+      POSTGRES_DB: demo_synapse_transition_restore
+      POSTGRES_PASSWORD: local_test_only
+    tmpfs: [/var/lib/postgresql/data]
+    networks: [restore]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -h 127.0.0.1 -U postgres -d demo_synapse_transition_restore]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  restore-tests:
+    image: ygo-synapse:local-synthetic-demo
+    profiles: [restore]
+    command: [node, --test, backup-restore.test.cjs]
+    volumes:
+      - ./test/backup-restore.test.cjs:/app/api/backup-restore.test.cjs:ro
+    networks: [restore]
+
+networks:
+  isolated: { internal: true }
+  restore: { internal: true }
+  web: {}
+
+volumes:
+  demo-data:

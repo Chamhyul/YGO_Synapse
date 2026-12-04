@@ -60,6 +60,7 @@ async function ensureCardIndexWorker({ direct = false } = {}) {
 // 카드 변경 직후 첫 처리는 호출한 함수에서 직접 실행합니다. 그 사이 새 대기분이
 // 생긴 경우에만 finishCardIndexTask가 후속 Tasks를 이어가며, 0이 되는 순간 멈춥니다.
 async function requestCardIndexWork() {
+  if(process.env.CARD_CATALOG_BACKEND==='supabase')return require('./cardIndexService').rebuildCardNames();
   return ensureCardIndexWorker({ direct: true });
 }
 

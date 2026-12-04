@@ -8,7 +8,7 @@ const copy = value => JSON.parse(JSON.stringify(value));
 function load(file, mocks) {
   const filename = path.join(__dirname, '..', file), module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { module, exports: module.exports,
-    console: { error() {} }, require(name) {
+    process: { env: {} }, console: { error() {} }, require(name) {
       if (name === '../services/userStorageRequestGuard') return { withUserStorageRequestGuard: handler => handler };
       if (name === '../services/publicReadTransport' || name === './publicReadTransport') return { isLocal: () => false, withPublicReadRequest: handler => handler };
       if (!(name in mocks)) throw Error(`격리되지 않은 의존성: ${name}`);

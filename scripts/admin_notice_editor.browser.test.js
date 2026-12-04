@@ -77,18 +77,41 @@ test('서식·링크·실행 취소·기존 공지·표시 확인·저장·모�
         await page.getByRole('button',{name:'저장',exact:true}).click();
         await page.waitForFunction(()=>document.getElementById('notice-status').textContent==='로컬 테스트 공지를 저장했습니다.');
         assert.match(calls.find(call=>call.body?.action).body.content,/<h2>.*<strong>/);
-        await page.locator('.notice-more summary').click();
+        const more = page.locator('.notice-more');
+        const toggle = more.locator('summary');
+        await toggle.click();
+        assert.equal(await more.evaluate(el=>el.open),true);
         assert.equal(await page.locator('[data-command="undo"]').isDisabled(),true);
-        await page.locator('.notice-more summary').click();
+        await toggle.click();
+        assert.equal(await more.evaluate(el=>el.open),false);
         fs.mkdirSync(artifactDir,{recursive:true});
         await page.screenshot({path:path.join(artifactDir,'공지편집기_데스크톱.png'),fullPage:true});
         await page.setViewportSize({width:390,height:844});
         await page.evaluate(()=>document.documentElement.classList.add('is-mobile-device','dark-mode'));
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-        await page.locator('.notice-more summary').click();
+        await toggle.click();
         assert.equal(await page.locator('.notice-mobile-command[data-command="italic"]').isVisible(),true);
-        await page.locator('.notice-more summary').click();
+        await toggle.click();
+        assert.equal(await more.evaluate(el=>el.open),false);
         await page.screenshot({path:path.join(artifactDir,'공지편집기_모바일다크.png'),fullPage:true});
+
+        // 아이콘 CSS를 읽지 못해도 메뉴가 열기·닫기 버튼과 겹치지 않는다.
+        await page.locator('link[href^="https://fonts.googleapis.com/icon"]').evaluate(el=>el.remove());
+        await toggle.click();
+        assert.equal(await more.evaluate(el=>{
+            const button = el.querySelector('summary').getBoundingClientRect();
+            const menu = el.querySelector('.notice-more-menu').getBoundingClientRect();
+            return menu.top - button.bottom;
+        }),4);
+        await toggle.click();
+        assert.equal(await more.evaluate(el=>el.open),false);
+        await toggle.press('Enter');
+        assert.equal(await more.evaluate(el=>el.open),true);
+        await page.keyboard.press('Tab');
+        assert.equal(await more.evaluate(el=>el.querySelector('.notice-more-menu').contains(document.activeElement)),true);
+        await toggle.press('Space');
+        assert.equal(await more.evaluate(el=>el.open),false);
+        assert.equal(await toggle.evaluate(el=>el===document.activeElement),true);
         await page.evaluate(()=>document.getElementById('admin-content').hidden=true);
         await page.waitForFunction(()=>document.querySelector('.tiptap').getAttribute('contenteditable')==='false');
         assert.deepEqual(errors,[]);

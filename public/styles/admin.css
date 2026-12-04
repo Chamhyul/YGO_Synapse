@@ -1,13 +1,14 @@
 /* 관리자 독립 문서. 공통 색상·형태·내비게이션을 소비하고 배치만 한정한다. */
 html.admin-document,
 html.admin-document *,
+html.admin-document input[type],
 html.admin-document *::before,
 html.admin-document *::after {
-    transition: none !important;
-    animation: none !important;
-    scroll-behavior: auto !important;
+    transition: none;
+    animation: none;
+    scroll-behavior: auto;
 }
-.admin-document [hidden] { display: none !important; }
+.admin-document [hidden] { display: none; }
 .admin-login { width: min(100%, 440px); box-sizing: border-box; margin: auto; padding: 64px 24px; }
 .admin-login h1, .admin-main h1 { margin: 0 0 16px; font-size: 1.65rem; font-weight: 700; line-height: 1.4; letter-spacing: -.025em; }
 .admin-login p { margin: 0 0 24px; line-height: 1.7; }
@@ -30,9 +31,6 @@ html.admin-document *::after {
 .admin-header #admin-settings[aria-current="page"] { background-color: var(--color-highlight-bg); color: var(--theme-000); }
 .admin-main { padding-block: 28px 48px; min-width: 0; }
 .admin-main:focus { outline: none; }
-.admin-placeholder { margin: 0; line-height: 1.7; }
-.admin-empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 280px; margin-top: 28px; padding: 32px; text-align: center; box-sizing: border-box; }
-.admin-empty-state > .material-icons { font-size: 32px; }
 .admin-document :is(.ui-button, input, select, textarea, summary, .admin-brand):focus-visible { outline: 2px solid var(--theme-000); outline-offset: 3px; }
 .admin-document :is(input, select, textarea) { min-width: 0; max-width: 100%; }
 .admin-bottom-nav { display: none; }

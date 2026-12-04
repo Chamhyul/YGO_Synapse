@@ -6,7 +6,7 @@ const BATCH_SIZE = 1;
 const STALE_AFTER_MS = 10 * 60 * 1000;
 const LOCALES = ['ko', 'ja', 'ae', 'cn', 'en', 'de', 'fr', 'it', 'es', 'pt'];
 const LANGUAGE_NAMES = ['한국어', '일본어', '아시아 영어', '중국어', '영어', '독일어', '프랑스어', '이탈리아어', '스페인어', '포르투갈어'];
-const STATE_DOC = db.collection('system').doc('cardIllustrationsMigration');
+const STATE_DOC = process.env.CARD_CATALOG_BACKEND==='supabase'?null:db.collection('system').doc('cardIllustrationsMigration');
 
 function logProgress(event, details = {}) {
   const counts = `누적 ${details.processedCount || 0}장 처리 / 저장 ${details.updatedCount || 0}장 / 실패 ${details.failedCount || 0}장`;
@@ -73,6 +73,8 @@ async function enqueue(runId) {
 }
 
 async function startCardIllustrationsMigration() {
+  if(process.env.CARD_CATALOG_BACKEND==='supabase')return {httpStatus:200,
+    ...await require('./supabaseCatalogJobs').getCatalogJobs().run('ygo-supabase-maintenance',['crawler/maintenance.cjs','illustrations'])};
   const runId = String(Date.now());
   let activeRunId = runId;
   let resumed = false;

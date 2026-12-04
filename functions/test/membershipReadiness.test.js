@@ -63,7 +63,7 @@ for (const workerPrepare of [false, true]) for (const denied of ['app', 'account
         prepareWorker: async () => { events.push('worker'); return { status: 'delivered' }; } }) },
   };
   vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname, '../routes/user.js'), 'utf8'), {
-    exports, require(name) { assert(Object.hasOwn(mocks, name), name); return mocks[name]; },
+    exports, process: { env: {} }, require(name) { assert(Object.hasOwn(mocks, name), name); return mocks[name]; },
   });
   const res = response(); await exports.getUserData({ method: 'POST', body: { ...body,
     ...(workerPrepare ? { workerPrepare: true } : {}) }, query: { warmup: 'true' } }, res);

@@ -5,6 +5,7 @@ const cardIndexService = require('../../services/cardIndexService');
 
 exports.rebuildCardNames = onRequest({
   invoker: 'public', memory: '512MiB', timeoutSeconds: 540,
+  ...(process.env.CARD_CATALOG_BACKEND==='supabase'?{secrets:[require('firebase-functions/params').defineSecret('CARD_CATALOG_SUPABASE_URL')]}:{}),
 }, async (req, res) => {
   setCors(res, req);
   if (req.method === 'OPTIONS') return res.status(204).send('');

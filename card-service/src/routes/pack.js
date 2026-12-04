@@ -5,7 +5,9 @@ const { setCors, verifyAppCheck } = require("../utils/auth");
 const packService = require("../services/packService");
 
 function packRoute(options, handler) {
-  return onRequest({ invoker: "public", ...options }, async (req, res) => {
+  return onRequest({ invoker: "public", ...options,
+    ...(process.env.CARD_CATALOG_BACKEND==='supabase'?{secrets:[require('firebase-functions/params').defineSecret('CARD_CATALOG_SUPABASE_URL')]}:{})
+  }, async (req, res) => {
     setCors(res, req);
     if (req.method === "OPTIONS") return res.status(204).send("");
     if (!(await verifyAppCheck(req, res))) return;

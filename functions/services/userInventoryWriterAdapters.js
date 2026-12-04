@@ -44,6 +44,13 @@ function validateBundle(value) {
 function verifyInventoryBlob(value, token) {
   if (fingerprint(value).slice(0, 32) !== token) throw fail('INVENTORY_WRITER_CARD_VERSION_MISMATCH');
 }
+async function cutoverInventory(entry, revision, generation, loadBlob) {
+  if (!entry.exists) return { ...entry, revision, generation };
+  const { manifest, exists } = entry.value, blobs = {};
+  for (const [hash,ref] of refs(manifest)) blobs[hash] = await loadBlob(hash,ref.v);
+  return { key:entry.key, exists:true, revision, generation, active:exists,
+    ...hydrateInventory(manifest,blobs,{uid:checkInventoryKey(entry.key)}) };
+}
 const absent = key => ({ key, exists: false, token: '0' });
 function createInventoryWriterAdapters({ db, FieldValue, database, bucket, timeoutMs = 10000, onAmbiguousWrite } = {}) {
   if (!bucket?.file || !bucket?.getFiles) throw fail('INVENTORY_WRITER_INVALID_DEPENDENCIES');
@@ -163,6 +170,13 @@ function createInventoryWriterAdapters({ db, FieldValue, database, bucket, timeo
       } else await native.commit(command(op, { key: fsKey(change.key), exists: false, token: current.native.token }));
     }
     return { native, stage, blob, read: async key => (await observed(key)).entry,
+      async cutoverRead(key) {
+        const {entry,reset,inventory} = await observed(key);
+        const revision = entry.token.startsWith('m:') ? Number(entry.token.slice(2)) : entry.exists ? 1 : 0;
+        const uid = checkInventoryKey(key);
+        const original = inventory && new Map(splitStable(inventory).blobs.map(value => [value.hash,value.value]));
+        return cutoverInventory(entry,revision,reset,(hash,token) => original ? original.get(hash) : blob(uid,hash,token));
+      },
       async capture(key) {
         const current = await observed(key), uid = checkInventoryKey(key);
         if (current.inventory) await stage(uid, splitStable(current.inventory).blobs);
@@ -281,6 +295,12 @@ function createInventoryWriterAdapters({ db, FieldValue, database, bucket, timeo
       }
     }
     return { native, stage, blob, exists: async uid => (await require('./user-storage/partitionedInventoryStore').createPartitionedInventoryStore({ database, timeoutMs, onAmbiguousWrite }).readMetadata(uid)).exists, read: async key => entry(key, await native(checkInventoryKey(key))),
+      async cutoverRead(key) {
+        const uid = checkInventoryKey(key), record = await native(uid), current = entry(key,record);
+        const original = record.value?.legacy && new Map(splitStable(record.value.legacy.inventory,record.value.legacy.locationState)
+          .blobs.map(value => [value.hash,value.value]));
+        return cutoverInventory(current,record.revision,record.generation,(hash,token) => original ? original.get(hash) : blob(uid,hash,token));
+      },
       async capture(key) {
         const current = await this.read(key), uid = checkInventoryKey(key);
         if (current.exists) for (const [hash, ref] of refs(current.value.manifest)) await blob(uid, hash, ref.v);
