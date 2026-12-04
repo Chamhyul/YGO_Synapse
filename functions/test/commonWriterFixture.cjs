@@ -34,7 +34,10 @@ async function fixture({ realAuthHelpers = false, deferOptionalServices = proces
     verifyRegisteredUser: async (req, res) => { const uid = (await auth.verifyIdToken((req.headers.authorization || '').slice(7))).uid;
       if (!await binding.repository.isRegistered(uid)) { res.status(403).json({ success: false }); return; } return uid; },
     getVerifiedAccountRole: async (_req, uid) => { const user = await auth.getUser(uid); return user.customClaims?.role || 'none'; } });
-  mock('functions/integrations/discordMembership.js', { getDiscordMembershipWithCode: async () => ({ roles: [], discordId: '123456789012345678' }) });
+  mock('functions/integrations/discordMembership.js', {
+    ...require('../integrations/discordMembership'),
+    getDiscordMembershipWithCode: async () => ({ roles: [], discordId: '123456789012345678' }),
+  });
   function load(relative) {
     const filename = path.resolve(root, relative);
     if (overrides.has(filename)) return overrides.get(filename);

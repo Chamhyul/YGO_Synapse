@@ -138,13 +138,20 @@ test('마지막 세션 서버 조회 장애는 보호 데이터 없는503이며 
  finally{await f.close();}
 });
 
-test('정적 문서는 최종 현재 Auth 1회만 확인하며 다음 문서/API는 별도 단계로 재조회한다',async()=>{
- let accounts=0;const f=await fixture({getUserHook:async()=>{accounts++;}});
- try{
-  assert.equal((await f.call('/admin/cards')).res.statusCode,200);assert.equal(accounts,1);
-  await f.call('/admin');assert.equal(accounts,2);
-  await f.call('/admin/api/errors');assert.equal(accounts,4);
- }finally{await f.close();}
+test('정적 카드 문서는 최종 Auth만, 홈과 오류 API는 데이터 조회 전후에 Auth를 확인한다', async () => {
+  const checks = [];
+  const f = await fixture({
+    getUserHook: async () => { checks.push('auth'); },
+    summaryHook: async () => { checks.push('summary'); },
+  });
+  try {
+    assert.equal((await f.call('/admin/cards')).res.statusCode, 200);
+    assert.deepEqual(checks.splice(0), ['auth']);
+    assert.equal((await f.call('/admin')).res.statusCode, 200);
+    assert.deepEqual(checks.splice(0), ['auth', 'summary', 'auth']);
+    assert.equal((await f.call('/admin/api/errors')).res.statusCode, 200);
+    assert.deepEqual(checks, ['auth', 'summary', 'auth']);
+  } finally { await f.close(); }
 });
 for(const kind of ['role','disabled','revoked'])test(`정적 template 준비 중 ${kind}가 바뀌면 최종 현재 Auth로 문서 제공을 차단한다`,async()=>{
  let changed=false,accounts=0;const f=await fixture({templateHook:async()=>{changed=true;},getUserHook:async()=>{

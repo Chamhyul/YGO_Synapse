@@ -13,6 +13,14 @@ function response() {
     write(value) { const frame = JSON.parse(value); frames.push(frame); first.resolve(frame); },
     end(value) { if (value) frames.push(JSON.parse(value)); this.writableEnded = true; } };
 }
+function waitForBlockedResult(res, reached, request) {
+  return Promise.race([
+    Promise.all([res.first, reached.promise]).then(([first]) => first),
+    request.then(() => {
+      assert.fail(`첫 결과와 journal 대기 확인 전에 요청 종료 (HTTP ${res.statusCode}, 응답 코드 ${res.body?.code ?? '없음'})`);
+    }),
+  ]);
+}
 async function setup(backend) {
   const f = await fixture(); f.mock('functions/services/authenticationResult.js', resultProtocol);
   await f.binding.transition.initialize();
@@ -58,7 +66,7 @@ for (const backend of ['legacy', 'rtdb']) for (const provider of ['youtube', 'di
     const write = res.write; res.write = function (value) { f.block(); return write.call(this, value); };
     request = handlers[provider === 'youtube' ? 'verifyYoutubeMembership' : 'verifyDiscordMembership']({ method: 'POST', headers: {},
       body: { authenticationResultStream: true, verificationId, accessToken: 'synthetic', code: 'synthetic' } }, res);
-    const first = await res.first; await f.reached.promise;
+    const first = await waitForBlockedResult(res, f.reached, request);
     assert.equal(first.result.sourceMembership.status, 'active'); assert.equal(first.result.uid, f.uid);
     assert.equal(res.writableEnded, undefined);
     assert.equal((await f.binding.membership.read(f.uid)).membership.verificationProvider, provider);
@@ -77,7 +85,7 @@ for (const backend of ['legacy', 'rtdb']) test(`${backend}/관리자: 결과 전
     const headers = { host: 'synthetic.invalid', origin: 'https://synthetic.invalid', authorization: 'Bearer owner', 'content-type': 'application/json' };
     const write = res.write; res.write = function (value) { f.block(); return write.call(this, value); };
     request = handler({ method: 'POST', url: '/admin/session', protocol: 'https', headers, body: { authenticationResultStream: true } }, res);
-    assert.equal((await res.first).result.role, 'owner'); await f.reached.promise;
+    assert.equal((await waitForBlockedResult(res, f.reached, request)).result.role, 'owner');
     assert.match(res.headers['Set-Cookie'], /HttpOnly; SameSite=Strict; Secure/);
     const page = async () => { const output = response(); await handler({ method: 'GET', url: '/admin', protocol: 'https',
       headers: { ...headers, cookie: '__session=synthetic-session' } }, output); return output; };
@@ -101,7 +109,7 @@ for (const backend of ['legacy', 'rtdb']) test(`${backend}/관리자 Hosting 중
       template: async () => '<html></html>' }, { env: f.env, writerBinding: f.binding });
     const headers = { host: 'synthetic.invalid', origin: 'https://synthetic.invalid', authorization: 'Bearer owner', 'content-type': 'application/json' };
     request = handler({ method: 'POST', url: '/admin/session', protocol: 'https', headers, body: { authenticationResultStream: true } }, inner);
-    await inner.first; await f.reached.promise;
+    await waitForBlockedResult(inner, f.reached, request);
     const { createAdminProxy } = require('../services/adminTransport');
     const relay = createAdminProxy({ authenticationResultOnly: true, fetchImpl: async () => new Response(body, { headers: {
       'X-YGO-Admin-Backend': '1', 'Content-Type': 'application/x-ndjson', 'Set-Cookie': inner.headers['Set-Cookie'] } }) });
