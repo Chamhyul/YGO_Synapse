@@ -1611,14 +1611,19 @@ async function initApp() {
             }
         });
 
-        searchInput.addEventListener('blur', () => {
+        searchInput.addEventListener('blur', ({ relatedTarget }) => {
             if (debouncedFilter.cancel) debouncedFilter.cancel();
             searchEditPending = false;
+            if (dropdown.contains(relatedTarget)) return;
             if (globalThis.AppBackend) clearCatalogDropdownCandidates(dropdown);
             setTimeout(() => {
-                if (document.activeElement === searchInput) return;
+                const active = document.activeElement;
+                if (active === searchInput || dropdown.contains(active)) return;
                 toggleSearchWrapper(false);
             }, 75);
+        });
+        dropdown.addEventListener('focusout', ({ relatedTarget }) => {
+            if (!relatedTarget?.closest('#search-wrapper')) toggleSearchWrapper(false);
         });
     }
 
@@ -8235,7 +8240,65 @@ function setupIllustrationField(wrapper, changeCallback) {
     wrapper._arrowObserver.observe(wrapper, { attributes: true, attributeFilter: ['data-options'] });
 }
 
+const mobileAutoLocationOverlay = 'registration-auto-location';
+
+function setupMobileAutoLocation(wrapper) {
+    if (wrapper.dataset.dropdownInit === 'true') return;
+    wrapper.dataset.dropdownInit = 'true';
+    const input = wrapper.querySelector('input');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'auto-location-trigger';
+    button.className = 'auto-location__input shape-capsule color-text-000';
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.setAttribute('aria-controls', 'mobile-sheet-input-overlay');
+    input.type = 'hidden';
+    input.classList.remove('auto-location__input');
+    input.removeAttribute('oninput');
+    input.after(button);
+    updateMobileAutoLocationLabel(input, button);
+
+    button.addEventListener('click', () => {
+        if (input.disabled) return;
+        openSheetInputOverlay(mobileAutoLocationOverlay, button, input.placeholder, input.value);
+    });
+    wrapper.querySelector('.auto-location__clear')?.addEventListener('click', () => {
+        if (input.disabled) return;
+        setMobileAutoLocation(input, '');
+        focusModalReturnTarget(button);
+    });
+}
+
+function updateMobileAutoLocationLabel(input, button) {
+    button.textContent = input.value || input.placeholder;
+    button.setAttribute('aria-label', input.value ? input.placeholder + ', ' + input.value : input.placeholder);
+}
+
+function setMobileAutoLocation(input, value) {
+    input.value = value;
+    handleAutoLocInput(input);
+    updateMobileAutoLocationLabel(input, document.getElementById('auto-location-trigger'));
+    if (value) {
+        input.dataset.raw = value;
+        input.dataset.confirmed = 'true';
+        input.parentElement.classList.add('active-highlight');
+        applyAutoLocationToTable(value);
+    } else {
+        delete input.dataset.raw;
+    }
+}
+
+function getMobileAutoLocationOptions(query) {
+    const normalized = normalizeStr(query);
+    return cardCacheInstance.getAllLocations().filter(value =>
+        !normalized || Hangul.search(normalizeStr(value), normalized) !== -1);
+}
+
 function setupCustomDropdown(wrapper, changeCallback) {
+    if (wrapper.id === 'wrap-auto-loc' && document.documentElement.classList.contains('is-mobile-device')) {
+        setupMobileAutoLocation(wrapper);
+        return;
+    }
     if (globalThis.AppBackend) {
         const original = changeCallback;
         changeCallback = input => { original?.(input); globalThis.AppBackend.onSelectionChange(input); };
@@ -10373,6 +10436,7 @@ function updateProviderUI(providerKey, isLinked, totalLinked) {
         btnElem.classList.remove('red', 'darken-1');
         btnElem.classList.remove('disabled');
     }
+    btnElem.disabled = globalThis.AppBackend?.capabilities?.accountLinking === false;
 }
 
 function getProviderInstance(providerName) {
@@ -10886,7 +10950,8 @@ function resetMembershipVerifyModal() {
 function toggleProviderLink(providerName) {
     const user = UserStore.user;
     if (!user) return;
-    if (globalThis.AppBackend && user !== globalThis.firebase?.auth?.().currentUser) {
+    if (globalThis.AppBackend && (globalThis.AppBackend.capabilities?.accountLinking === false
+        || user !== globalThis.firebase?.auth?.().currentUser)) {
         return globalThis.AppBackend.notifyUnavailable();
     }
 
@@ -11894,220 +11959,31 @@ function handleManageUI(mode, preserveInputNodes = false) {
 
 
 
-function measureManageActionWidth(button, label) {
-    const measure = document.createElement('span');
-    const buttonStyle = getComputedStyle(button);
-    measure.className = 'manage-footer-text-measure';
-    measure.style.fontSize = buttonStyle.fontSize;
-    measure.style.fontWeight = buttonStyle.fontWeight;
-    measure.innerText = label;
-    document.body.appendChild(measure);
-    const textWidth = measure.offsetWidth;
-    measure.remove();
-    return textWidth + 28;
-}
-
 function updateManageFooter(mode) {
     const footer = document.getElementById('manage-common-footer');
     const leftEl = document.getElementById('manage-footer-left');
     const rightEl = document.getElementById('manage-footer-right');
     if (!footer || !leftEl || !rightEl) return;
 
-    if (mode !== 'move') {
-        isRenameMode = false;
-    }
-    if (mode !== 'discard') {
-        isDeleteLocationMode = false;
-        isDeleteLocationConfirmPending = false;
-    }
-
-
-    // 1. 좌측 버튼 설정 정의 (버튼 2개 기준)
-    let leftButtons = [];
-    if (mode === 'move') {
-        if (isRenameMode) {
-            leftButtons = [
-                { text: '일괄 이동', onclick: "submitBulkMoveEntries()", type: 'primary' },
-                { text: '취소', onclick: "toggleRenameMode()", type: 'flat' }
-            ];
-        } else {
-            leftButtons = [
-                { text: '일괄 이동', onclick: "toggleRenameMode()" },
-                { text: null, hide: true } // 두 번째 버튼 숨김
-            ];
-        }
-    } else if (mode === 'discard') {
-        if (isDeleteLocationMode) {
-            leftButtons = [
-                { text: isDeleteLocationConfirmPending ? '복구 불가 확인' : '위치 삭제', onclick: "submitDeleteLocation()", type: 'danger' },
-                { text: '취소', onclick: "toggleDeleteLocationMode()", type: 'flat' }
-            ];
-        } else {
-            leftButtons = [
-                { text: '위치 삭제', onclick: "toggleDeleteLocationMode()" },
-                { text: null, hide: true } // 두 번째 버튼 숨김
-            ];
-        }
-    }
-
-    // 2. 내용물 업데이트 전 상태 표시 (클릭 방지 및 텍스트 페이드아웃)
+    isRenameMode = false;
+    isDeleteLocationMode = false;
+    isDeleteLocationConfirmPending = false;
+    const label = { move: '일괄 이동', discard: '위치 삭제' }[mode];
     footer.classList.add('is-updating');
 
-    // 지연 제거: 즉시 내용물 교체 및 너비 애니메이션 시작하여 상단 콘텐츠와 동기화
-    const updateContent = () => {
-        // [좌측 버튼 처리] 버튼 그룹 wrapper를 확보하여 버튼이 커져도 외부 레이아웃이 영향받지 않게 고정폭 부여
-        let btnWrapper = leftEl.querySelector('.manage-footer-btn-group');
-        if (!btnWrapper) {
-            btnWrapper = document.createElement('div');
-            btnWrapper.className = 'manage-footer-btn-group';
-            // leftEl의 맨 앞에 삽입
-            leftEl.insertBefore(btnWrapper, leftEl.firstChild);
-        }
-
-        let currentBtns = btnWrapper.querySelectorAll('.btn-manage-action');
-
-        // 버튼이 없으면 초기 생성
-        if (currentBtns.length === 0) {
-            btnWrapper.innerHTML = Array.from({ length: 3 }, () => '<button class="btn-manage-action waves-effect"><span class="btn-text-content"></span></button>').join('');
-            currentBtns = btnWrapper.querySelectorAll('.btn-manage-action');
-        }
-
-        currentBtns.forEach((btn, idx) => {
-            if (idx >= leftButtons.length) {
-                btn.classList.add('btn-hidden');
-                btn.setAttribute('aria-hidden', 'true');
-                btn.setAttribute('tabindex', '-1');
-            }
-        });
-
-        leftButtons.forEach((btnInfo, idx) => {
-            const btn = currentBtns[idx];
-            if (!btn) return;
-
-            if (btnInfo.hide) {
-                btn.classList.add('btn-hidden');
-                btn.setAttribute('aria-hidden', 'true');
-                btn.setAttribute('tabindex', '-1');
-            } else {
-                btn.classList.remove('btn-hidden');
-                btn.setAttribute('aria-hidden', 'false');
-                btn.setAttribute('tabindex', '0');
-
-                const allSpans = Array.from(btn.querySelectorAll('.btn-text-content'));
-                const oldTextSpan = allSpans.find(s => s.classList.contains('active')) || allSpans[allSpans.length - 1];
-                const newText = btnInfo.text;
-
-                // 텍스트가 바뀔 때만 크로스페이드 수행
-                if (oldTextSpan && oldTextSpan.innerText !== newText) {
-                    // [중요] 이미 진행 중인 다른 모든 span들을 즉시 제거하여 쌓임 방지
-                    allSpans.forEach(s => {
-                        if (s !== oldTextSpan) s.remove();
-                    });
-
-                    btn.style.width = `${measureManageActionWidth(btn, newText)}px`;
-
-                    oldTextSpan.classList.remove('active');
-                    oldTextSpan.classList.add('outgoing');
-
-                    const newTextSpan = document.createElement('span');
-                    newTextSpan.className = 'btn-text-content incoming';
-                    newTextSpan.innerText = newText;
-                    btn.appendChild(newTextSpan);
-
-                    // 강제 리플로우 후 활성화
-                    void newTextSpan.offsetWidth;
-                    newTextSpan.classList.remove('incoming');
-                    newTextSpan.classList.add('active');
-
-                    // 애니메이션 후 정리 (속도 개선에 맞춰 0.3s로 조정 가능)
-                    setTimeout(() => {
-                        if (oldTextSpan.parentNode === btn) btn.removeChild(oldTextSpan);
-                    }, 400);
-                } else if (allSpans.length === 0) {
-                    // 초기 상태 처리
-                    btn.innerHTML = `<span class="btn-text-content active">${newText}</span>`;
-                    btn.style.width = `${measureManageActionWidth(btn, newText)}px`;
-                }
-
-                btn.setAttribute('onclick', btnInfo.onclick);
-
-                const isPrimary = btnInfo.type === 'primary';
-                const isDanger = btnInfo.type === 'danger';
-                btn.classList.toggle('is-action-primary', isPrimary);
-                btn.classList.toggle('is-action-danger', isDanger);
-                btn.classList.toggle('btn', isPrimary || isDanger);
-                btn.classList.toggle('waves-light', isPrimary || isDanger);
-                btn.classList.toggle('btn-flat', btnInfo.type === 'flat');
-            }
-        });
-
-        // 일괄 이동 모드 또는 제거(위치 삭제) 모드 시 입력란을 좌측 영역 끝에 추가 (캡슐형 스타일)
-        if ((mode === 'move' && isRenameMode) || (mode === 'discard' && isDeleteLocationMode)) {
-            const inputContainerId = 'rename-inputs-container';
-            let inputContainer = document.getElementById(inputContainerId);
-            if (!inputContainer) {
-                inputContainer = document.createElement('div');
-                inputContainer.id = inputContainerId;
-                inputContainer.className = 'manage-footer__location-fields';
-                leftEl.appendChild(inputContainer);
-            }
-
-            if (mode === 'move') {
-                inputContainer.innerHTML = `
-                    <div class="custom-select-wrapper no-arrow rename-capsule-wrap" id="wrap-rename-from" data-type="strict">
-                        <input type="text" id="rename-from-input" class="manage-footer__location-input browser-default" placeholder="대상 위치" autocomplete="off">
-                    </div>
-                    <div class="custom-select-wrapper no-arrow rename-capsule-wrap" id="wrap-rename-to" data-type="free">
-                        <input type="text" id="rename-to-input" class="manage-footer__location-input browser-default" placeholder="이동할 위치" autocomplete="off" disabled>
-                    </div>
-                `;
-
-                const fromWrap = document.getElementById('wrap-rename-from');
-                const toWrap = document.getElementById('wrap-rename-to');
-
-                if (typeof cardCacheInstance !== 'undefined') {
-                    const locations = cardCacheInstance.getAllLocations().map(l => ({ val: l, text: l }));
-                    fromWrap.dataset.options = JSON.stringify(locations);
-                    toWrap.dataset.options = JSON.stringify(locations);
-                }
-
-                setupCustomDropdown(fromWrap, handleRenameFromChange);
-                setupCustomDropdown(toWrap, null);
-            } else if (mode === 'discard') {
-                let deleteWrap = document.getElementById('wrap-delete-location');
-                if (!deleteWrap) {
-                    inputContainer.innerHTML = `
-                        <div class="custom-select-wrapper no-arrow rename-capsule-wrap" id="wrap-delete-location" data-type="strict">
-                            <input type="text" id="delete-location-input" class="manage-footer__location-input browser-default" placeholder="삭제할 위치" autocomplete="off">
-                        </div>
-                    `;
-
-                    deleteWrap = document.getElementById('wrap-delete-location');
-                    setupCustomDropdown(deleteWrap, handleDeleteLocationChange);
-
-                    const deleteInput = document.getElementById('delete-location-input');
-                    if (deleteInput && !deleteInput._isInputBound) {
-                        deleteInput._isInputBound = true;
-                        deleteInput.addEventListener('input', () => {
-                            if (isDeleteLocationConfirmPending) {
-                                isDeleteLocationConfirmPending = false;
-                                updateManageFooter('discard');
-                            }
-                        });
-                    }
-                }
-
-                if (deleteWrap && typeof cardCacheInstance !== 'undefined') {
-                    const locations = getDeletableLocations().map(l => ({ val: l, text: l }));
-                    deleteWrap.dataset.options = JSON.stringify(locations);
-                }
-            }
+    requestAnimationFrame(() => {
+        const locationAction = leftEl.querySelector('.manage-location-action');
+        if (label) {
+            const button = locationAction || document.createElement('button');
+            button.type = 'button';
+            button.disabled = true;
+            button.className = 'ui-button ui-button--text ui-control--disabled color-disabled shape-rounded002 manage-location-action';
+            button.textContent = label;
+            if (!locationAction) leftEl.append(button);
         } else {
-            const inputContainer = document.getElementById('rename-inputs-container');
-            if (inputContainer) inputContainer.remove();
+            locationAction?.remove();
         }
 
-        // [우측 영역 처리] 
         rightEl.innerHTML = '';
         if (mode === 'add') {
             rightEl.innerHTML = `<button type="button" id="manage-primary-btn" class="ui-button color-theme manage-footer__primary" onclick="submitPageEntries()" tabindex="0">등록</button>`;
@@ -12120,10 +11996,7 @@ function updateManageFooter(mode) {
         requestAnimationFrame(() => {
             footer.classList.remove('is-updating');
         });
-    };
-
-    // 브라우저 렌더링 주기에 맞춰 지연 없이 실행
-    requestAnimationFrame(updateContent);
+    });
 }
 
 function toggleRenameMode() {
@@ -13272,15 +13145,15 @@ function openSheetInputOverlay(type, trigger, label, value, onSelect = null) {
     input.setAttribute('aria-label', label);
     openManagedSheet(overlay, { trigger, initialFocus: input, onDismiss: closeSheetOverlay });
     // 검색 오버레이는 탭을 누른 사용자 제스처 안에서 모바일 키보드를 연다.
-    if (type === 'pack' || type === 'photo-name') focusModalReturnTarget(input);
-    showOverlaySuggestions(type === 'loc' || type === 'to' ? '' : value);
+    if (type === 'pack' || type === 'photo-name' || type === mobileAutoLocationOverlay) focusModalReturnTarget(input);
+    showOverlaySuggestions(type === 'loc' || type === 'to' || type === mobileAutoLocationOverlay ? '' : value);
 }
 
-function closeSheetOverlay() {
+function closeSheetOverlay(onClose) {
     document.getElementById('overlay-search-input')?._cancelSuggestions?.();
     const list = document.getElementById('overlay-suggestions-list');
     if (list) list.style.height = '';
-    closeManagedSheet(document.getElementById('mobile-sheet-input-overlay'));
+    closeManagedSheet(document.getElementById('mobile-sheet-input-overlay'), { onClose });
     activeOverlayType = '';
     packOverlaySelect = null;
     packOverlayLastSuggestions = [];
@@ -13356,6 +13229,22 @@ function showOverlaySuggestions(query) {
     const list = document.getElementById('overlay-suggestions-list');
     if (!list) return;
     const field = activeOverlayType;
+    if (field === mobileAutoLocationOverlay) {
+        const matches = getMobileAutoLocationOptions(query);
+        const value = query.trim();
+        const add = value && !matches.some(option => normalizeStr(option) === normalizeStr(value));
+        if (add) matches.push(value);
+        renderCardOverlaySuggestions(list, matches.map(value => ({ value })), { remember: false });
+        if (add) list.lastElementChild.textContent = '새 위치 ‘' + value + '’';
+        if (!matches.length) {
+            const status = document.createElement('li');
+            status.className = 'item-no-match color-text-001 no-result-item';
+            status.setAttribute('role', 'status');
+            status.textContent = '선택 가능한 보관 위치가 없습니다.';
+            list.append(status);
+        }
+        return;
+    }
     if (field === 'photo-name') {
         if (query.trim() && globalThis.AppBackend?.registrationSuggestions) {
             void showRegistrationCatalogSuggestions(list, field, query.trim());
@@ -13650,12 +13539,25 @@ async function showPackOverlaySuggestions(query, list) {
 
 // 오버레이 아이템 선택 핸들러
 function selectOverlayItem(value, candidate) {
-    if (!isManagedSheetOpen(document.getElementById('mobile-sheet-input-overlay'))) return;
+    const overlay = document.getElementById('mobile-sheet-input-overlay');
+    if (!isManagedSheetOpen(overlay)) return;
+    if (activeOverlayType === mobileAutoLocationOverlay) {
+        const input = document.getElementById('auto-location-input');
+        if (!input || input.disabled) return;
+        const existing = getMobileAutoLocationOptions(value).find(option => normalizeStr(option) === normalizeStr(value));
+        setMobileAutoLocation(input, existing ?? value);
+        closeSheetOverlay();
+        return;
+    }
     if (activeOverlayType === 'pack' || activeOverlayType === 'photo-name') {
         if (!value) return;
         const select = packOverlaySelect;
         if (!candidate && activeOverlayType === 'photo-name') {
             candidate = registrationOverlayLastSuggestions.find(item => item.value === value);
+        }
+        if (activeOverlayType === 'photo-name') {
+            closeSheetOverlay(() => select?.(value, candidate));
+            return;
         }
         closeSheetOverlay();
         select?.(value, candidate);
@@ -13843,6 +13745,7 @@ function openQtyOverlay(currentVal) {
             focusModalReturnTarget(picker.querySelector(`.qty-picker-item[data-val="${next}"]`));
         };
         item.onclick = () => {
+            finishQtyInlineInput(document.getElementById('qty-inline-input'));
             if (item.classList.contains('selected')) {
                 startQtyInlineInput(item);
             } else {
@@ -13877,7 +13780,7 @@ function selectQtyFromPicker(i) {
     const picker = document.getElementById('qty-picker-scroll-area');
     picker.querySelectorAll('.qty-picker-item').forEach(item => {
         const selected = parseInt(item.dataset.val) === i;
-        item.tabIndex = selected ? 0 : -1;
+        item.tabIndex = selected && !picker.classList.contains('is-direct-entry') ? 0 : -1;
         setQtyPickerItemSelected(item, selected);
     });
 
@@ -13898,6 +13801,7 @@ function startQtyInlineInput(selectedItem) {
 
     // 입력 중에는 스크롤 방지
     picker.classList.add('is-direct-entry');
+    selectedItem.tabIndex = -1;
 
     input.value = selectedItem.dataset.val;
     input.hidden = false;
@@ -13909,6 +13813,18 @@ function startQtyInlineInput(selectedItem) {
     const checkBtn = document.getElementById('qty-check-btn');
     if (resetBtn) resetBtn.hidden = true;
     if (checkBtn) checkBtn.hidden = false;
+}
+
+function handleQtyInlineBlur({ currentTarget, relatedTarget }) {
+    const overlay = currentTarget.closest('#mobile-sheet-qty-overlay');
+    if (relatedTarget?.id === 'qty-check-btn'
+        || (overlay?.contains(relatedTarget) && !document.documentElement.hasAttribute('data-pointer-focus'))) return;
+    finishQtyInlineInput(currentTarget);
+}
+
+function confirmQtyInlineInput() {
+    finishQtyInlineInput(document.getElementById('qty-inline-input'));
+    focusModalReturnTarget(document.querySelector('#qty-picker-scroll-area .qty-picker-item.selected'));
 }
 
 function finishQtyInlineInput(input) {

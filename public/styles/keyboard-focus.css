@@ -1,0 +1,558 @@
+/* 공통 키보드 포커스와 요소별 표시 범위 */
+:root {
+  --color-photo-candidate-focus: var(--text-000);
+  --mobile-card-copy-focus: var(--theme-002);
+  --mobile-card-delete-focus: var(--red-highlighted);
+}
+html.dark-mode:root {
+  --mobile-card-copy-focus: var(--theme-001);
+  --mobile-card-delete-focus: color-mix(in srgb, var(--red), var(--surface-000) 44%);
+}
+:root #manage-footer-left > .manage-location-action {
+  min-block-size: 36px;
+  padding-inline: 16px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 실제 포커스는 유지하되 포인터 입력 뒤 원본·브라우저의 키보드 표시를 걷는다. */
+:root[data-pointer-focus] :is(
+  :focus-visible, .ui-segment__input:focus-visible + .ui-segment__option,
+  .theme-switch input:focus-visible + .theme-switch__track, .membership-csv-file:focus-within
+) {
+  outline: none;
+}
+
+/* 선택 상태가 같은 색상 변수를 쓰는 버튼·옵션은 선택 배경을 유지한다. */
+:root :where(.ui-button, .ui-card--interactive, .ui-chip, .ui-link,
+  .ui-input--filled, .region-dropdown-list > li):focus:not(:where(
+  .photo-ui-region-overview[aria-pressed="true"],
+  .catalog-search-size .region-dropdown-list > li[aria-selected="true"]
+)):is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+),
+:root :where(.filter-option-item label, .ui-chip--interactive):focus-within:is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) {
+  --color-highlight-bg: var(--color-bg, transparent);
+  --color-highlight-text: var(--color-text, inherit);
+}
+:root .app-navi-item.active:is(:focus-visible, :hover):is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) {
+  --color-selected-highlight-bg: var(--color-selected-bg, transparent);
+  --color-selected-highlight-text: var(--color-selected-text, inherit);
+}
+:root .app-navi-item--mobile.active:is(:focus-visible, :hover):is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) {
+  --color-selected-highlight-bg: var(--color-bg, transparent);
+}
+
+/* 모바일 고정 바의 화면 아래 연장은 레이아웃에 유지하고, 선만 표시 영역에 맞춘다. */
+:root:where(:not([data-pointer-focus])) .app-mobile-dock .app-navi-item--mobile:focus-visible {
+  outline: none;
+}
+:root:where(:not([data-pointer-focus])) .app-mobile-dock .app-navi-item--mobile:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 var(--navi-mobile-overdraw);
+  border: 2px solid var(--color-focus-ring);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+:root .theme-switch input:focus-visible:is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) + .theme-switch__track {
+  --color-highlight-bg: var(--color-bg);
+  --color-selected-highlight-bg: var(--color-selected-bg);
+}
+
+:root[data-pointer-focus] #mobile-entry-bottom-sheet
+  .sheet-input-box:not(.is-unavailable):has(> input:focus-visible) {
+  --card-info-field-border: var(--border-001);
+}
+
+:root .border-basic.border-highlight:is(:focus, :focus-within):is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) {
+  --border-highlight: var(--border-000);
+}
+:root .border-cardinput:is(:focus, :focus-within):is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) {
+  --border-highlight: transparent;
+}
+
+/* 이전 키보드 강조와 탭이 남긴 브라우저 호버를 기본 색으로 되돌린다. */
+:root :is(.ui-segment__input:focus-visible + .ui-segment__option, .ui-segment__option:hover):is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) {
+  --color-highlight-text: var(--color-text);
+  --color-selected-highlight-text: var(--color-selected-text);
+}
+:root :is(.ui-disclosure__summary, .noti-item):is(:focus-visible, :hover):is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) :is(.ui-disclosure__icon, .noti-item-date),
+:root .agree-row:is(:focus-within, :hover):is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) .ui-link {
+  --color-highlight-text: var(--color-text);
+}
+:root :is(.landing-nav, .landing-footer) a:is(:focus-visible, :hover):is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) {
+  color: inherit;
+}
+:root .search-art-thumb:is(:focus-visible, :hover):not([aria-pressed="true"]):is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) img {
+  opacity: 0.5;
+}
+
+/* 계정 연결 버튼은 포인터 조작 뒤 기본 색으로 복귀한다. */
+:root .link-state-box.is-unlinked .settings-provider-link:is(:focus, :hover):is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) {
+  box-shadow: 0 2px 2px 0 rgb(0 0 0 / 14%), 0 3px 1px -2px rgb(0 0 0 / 12%), 0 1px 5px 0 rgb(0 0 0 / 20%);
+}
+:root :is(.photo-region-navigation button, .photo-region-heading-nav):is(:focus, :hover):is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) {
+  background-color: transparent;
+  color: var(--text-001);
+}
+:root .photo-ui-navigation .photo-region-heading-nav:is(:focus, :hover):is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) {
+  color: inherit;
+}
+:root .photo-ui-desktop-options .photo-manual-candidate.selected [data-manual-name]:focus:is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) {
+  --color-highlight-bg: var(--color-bg);
+}
+:root :is(.desktop-add-dashed-card-container .manage-registration-add__input-row > .add-page-row-btn,
+  :is(#manage-move-wrapper, #manage-discard-wrapper) .add-page-row-btn.border-dashed):focus:is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) {
+  background-color: transparent;
+  color: var(--text-001);
+}
+:root .desktop-info-card--editable .btn-card-action.ui-button:enabled:focus:is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) {
+  background-color: transparent;
+  color: var(--text-table);
+}
+:root .desktop-add-dashed-card-container .manage-registration-options > .ui-button:focus:is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+) {
+  --color-highlight-bg: var(--color-bg);
+  --color-highlight-text: var(--color-text);
+  --color-selected-highlight-text: var(--color-selected-text);
+}
+:root .desktop-add-dashed-card-container:not(.is-expanded) .manage-registration-options:is(
+  [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:has(> .ui-button:hover))
+) > .ui-button + .ui-button::before {
+  content: "";
+}
+
+/* 자체 포커스 표시가 있는 입력란과 버튼은 공통 포커스 선에서 제외한다. */
+:root:where(:not([data-pointer-focus])) :focus-visible:not(body, iframe, [tabindex="-1"], :where(
+  #card-search, #auto-location-input, #auto-location-trigger,
+  .desktop-info-card--editable input[data-field], .desktop-info-card--editable .btn-card-action,
+  .mobile-info-card .btn-card-action:is(.copy, .delete)
+)),
+:root:where(:not([data-pointer-focus])) :is(a[href], button, input:not(:where(#card-search)), select, textarea, summary,
+  [role="option"], [role="tab"], [role="menuitem"], [role="button"])[tabindex="-1"]:focus-visible,
+html.is-mobile-device:root:not([data-pointer-focus])
+  #app-page-manage .mobile-info-card:has(> .card-row-top > .card-title-text:focus-visible),
+:root:where(:not([data-pointer-focus])) :is(.ui-segment__input:focus-visible + .ui-segment__option,
+  .theme-switch input:focus-visible + .theme-switch__track,
+  .mobile-search__input-wrap:where(:not(#mobile-sheet-input-overlay[data-sheet-input-type="registration-auto-location"] *)):has(> input:focus-visible)
+    > .mobile-search__surface,
+  .search-input-wrapper:not(.active):has(> input:not(:where(#card-search)):focus-visible) > .dropdown-capsule__surface),
+:root:where(:not([data-pointer-focus])) :has(> input:focus-visible) > :is(
+  .dropdown-capsule__surface, .custom-dropdown, .mobile-search__suggestions, .auto-location__options
+) :is(.text-suggest, .recent-item-row, .auto-location__option, [role="option"]).selected,
+:root:where(:not([data-pointer-focus])) body:has(input:is(.search-input, .custom-input, [aria-activedescendant]):focus-visible)
+  .global-dropdown .custom-option.selected,
+:root:where(:not([data-pointer-focus])) .mobile-search__panel:has(#mobile-card-search:focus-visible)
+  #mobile-custom-dropdown > .selected,
+:root:where(:not([data-pointer-focus])) :is(.registration-lookup__body, .manage-registration-inline__content):has(input:focus-visible)
+  ~ .registration-lookup__footer .ui-chip.selected,
+:root:where(:not([data-pointer-focus])) .manage-registration-inline__content:has(input:focus-visible)
+  .registration-lookup__suggestions .ui-chip.selected,
+:root:where(:not([data-pointer-focus])) :is(.agree-row, .filter-option-item) label:has(> input[type="checkbox"]:focus-visible),
+:root:where(:not([data-pointer-focus])) .agree-row > input[type="checkbox"]:focus-visible + label {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+:root :is(.ui-segment__input, .theme-switch input, .sheet-input-box > input,
+  .mobile-search__input-wrap > input, #wrap-auto-loc > :where(#auto-location-input, #auto-location-trigger),
+  .search-input-wrapper:not(.active) > input, .agree-row > input[type="checkbox"],
+  .filter-option-item label > input[type="checkbox"]):focus-visible {
+  outline: none;
+}
+
+:root .search-input-wrapper.active > input:not(:where(#card-search)):focus-visible {
+  border-radius: 999px;
+}
+:root #card-search:focus {
+  outline: none;
+}
+
+/* 보관 위치 자동 입력은 Tab으로 이동했을 때 배경의 현재 모양을 따라 선을 그린다. */
+:root[data-tab-navigation] #wrap-auto-loc:has(> :is(#auto-location-input, #auto-location-trigger):focus-visible)
+  > .dropdown-capsule__surface,
+:root[data-tab-navigation] #mobile-sheet-input-overlay[data-sheet-input-type="registration-auto-location"]
+  .mobile-search__input-wrap:has(> input:focus-visible) > .mobile-search__surface {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+:root .photo-card-ui [data-manual-name]:focus-visible,
+:root #mobile-sheet-input-overlay[data-sheet-input-type="photo-name"]
+  .mobile-search__input-wrap:has(> input:focus-visible) > .mobile-search__surface {
+  outline: none;
+}
+
+html.is-mobile-device:root:not(.modal-open, .nav-hidden):has(.app-mobile-dock, .admin-bottom-nav) {
+  scroll-padding-block-end: calc(var(--navi-mobile-height) + env(safe-area-inset-bottom) + 4px);
+}
+
+/* 등록 탭은 보관 위치 입력란의 최대 폭을 유지하고 좁은 폭에서는 남은 공간을 쓴다. */
+html.is-mobile-device:root .manage-top-controls > #manage-auto-loc-container {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  max-inline-size: 180px;
+}
+html.is-mobile-device:root #auto-location-trigger {
+  font-family: inherit;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.is-mobile-device:root #auto-location-trigger:focus {
+  background-color: transparent;
+}
+html.is-mobile-device:root #wrap-auto-loc:not(.has-value) > #auto-location-trigger {
+  color: var(--text-002);
+}
+html.is-mobile-device:root #wrap-auto-loc.has-value > #auto-location-trigger {
+  inline-size: calc(100% - var(--capsule-height) - 2px);
+  padding-inline: 8px;
+}
+
+/* 기존 모바일 입력란 추가의 외형을 키보드로도 실행할 수 있는 버튼에 사용한다. */
+html.is-mobile-device:root :is(#manage-move-wrapper, #manage-discard-wrapper) button.mobile-add-dashed-card {
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  font-family: inherit;
+  line-height: inherit;
+}
+html.is-mobile-device:root :is(#manage-move-wrapper, #manage-discard-wrapper)
+  button.mobile-add-dashed-card:focus:not(:active) {
+  background-color: transparent;
+}
+html.is-mobile-device:root:not([data-pointer-focus]) :is(#manage-move-wrapper, #manage-discard-wrapper)
+  button.mobile-add-dashed-card:focus-visible {
+  border-style: solid;
+  border-color: var(--color-focus-ring);
+  outline: none;
+}
+
+:root [data-palette-tabs] { scroll-padding-inline: 3px; }
+
+/* 좁은 팔레트에서도 데스크톱 필터 칩의 기준 너비를 기존 가로 스크롤 안에 유지한다. */
+:root:not(.is-mobile-device) [data-palette-stage="catalog"] > .catalog-search-toolbar {
+  min-inline-size: 324px;
+}
+
+:root .search-art-thumbs {
+  scroll-padding-inline: var(--strip-fade-start) var(--strip-fade-end);
+}
+
+:root #mobile-custom-dropdown .recent-search-button {
+  display: block;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-height: 600px) {
+  :root:not(.is-mobile-device) .ui-overlay--modal:has(> .document-view) {
+    overflow-y: auto;
+  }
+  :root:not(.is-mobile-device) .ui-overlay--modal > .document-view {
+    min-block-size: 0;
+    flex-basis: 360px;
+  }
+}
+
+/* 제목에 초점이 있으면 아코디언의 표시된 배경을 따라 선을 그린다. */
+:root:where(:not([data-pointer-focus]))
+  #app-page-home .ui-disclosure.shape-rounded-lg:has(> .ui-disclosure__summary:focus-visible) {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+:root #app-page-home .ui-disclosure.shape-rounded-lg > .ui-disclosure__summary:focus-visible {
+  outline: none;
+}
+:root #app-page-home [data-focus-disclosure-fit] > .ui-disclosure__body {
+  box-sizing: border-box;
+  max-block-size: var(--focus-disclosure-body-limit);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+:root #region-wrapper.active .region-expansion-bg {
+  max-block-size: calc(var(--measured-capsule-height, var(--capsule-height)) + var(--focus-region-list-limit, 100dvh) + 2px);
+}
+:root #region-dropdown {
+  box-sizing: border-box;
+  max-block-size: var(--focus-region-list-limit, none);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+:root :is(a.ui-link, a.document-page__back):focus-visible {
+  border-radius: 2px;
+  outline-offset: -1px;
+  box-decoration-break: clone;
+}
+:root :is(button, a, [role="button"]).color-theme:focus-visible:not(:where(
+  .desktop-info-card--editable .btn-card-action
+)) {
+  outline-width: 3px;
+  outline-offset: -3px;
+}
+
+/* 모바일 등록에서 복제 아이콘의 오른쪽 끝을 보관 위치 글자에 맞춘다. */
+:root #mobile-cards-list-general .mobile-info-card .card-actions {
+  column-gap: 7px;
+}
+/* 모바일 카드의 복제·제거는 키보드 포커스에서만 버튼 면을 채운다. */
+:root:where(:not([data-pointer-focus])) .mobile-info-card .btn-card-action:is(.copy, .delete):enabled:focus-visible {
+  border-radius: 4px;
+}
+:root:where(:not([data-pointer-focus])) .mobile-info-card .btn-card-action.copy:enabled:focus-visible {
+  background-color: var(--mobile-card-copy-focus);
+  color: var(--text-white);
+}
+:root:where(:not([data-pointer-focus])) .mobile-info-card .btn-card-action.delete:enabled:focus-visible {
+  background-color: var(--mobile-card-delete-focus);
+  color: var(--text-white);
+}
+
+/* 데스크톱 세 탭의 입력란 추가와 수량 칩은 각자의 호버 색을 사용한다. */
+:root:where(:not([data-pointer-focus])) #app-page-manage .desktop-cards-wrapper .add-page-row-btn:focus-visible {
+  background-color: var(--color-highlight-bg, #fafafa);
+  color: var(--theme-000);
+}
+html.dark-mode:root:where(:not([data-pointer-focus])) #app-page-manage .desktop-cards-wrapper .add-page-row-btn:focus-visible {
+  background-color: var(--color-highlight-bg, #252525);
+}
+:root:where(:not([data-pointer-focus])) #app-page-manage .desktop-cards-wrapper .add-page-row-btn:focus-visible .qty-control-box {
+  background-color: var(--color-highlight-bg);
+}
+
+/* 이동·제거는 버튼 자체의 점선 자리에 포커스 선을 그린다. */
+:root:where(:not([data-pointer-focus])) :is(#manage-move-wrapper, #manage-discard-wrapper) .add-page-row-btn.border-dashed:focus-visible {
+  border-style: solid;
+  border-color: var(--color-focus-ring);
+  outline: none;
+}
+
+html.is-mobile-device:root #app-page-manage .mobile-info-card .card-title-text:focus-visible {
+  outline: none;
+}
+:root:where(:not([data-pointer-focus])) .photo-card-ui .photo-candidate.selected:focus-visible {
+  border-color: var(--color-photo-candidate-focus);
+  outline-color: var(--color-photo-candidate-focus);
+}
+:root:where(:not([data-pointer-focus])) .mobile-photo-candidate-content .photo-candidate.selected:focus-visible::after {
+  border-color: var(--color-photo-candidate-focus);
+}
+
+/* 3px 선과 안쪽 면을 따로 그려 작은 곡률을 유지한다. */
+:root:where(:not([data-pointer-focus])) .manage-footer__primary.color-theme:focus-visible {
+  position: relative;
+  isolation: isolate;
+  outline: none;
+}
+:root:where(:not([data-pointer-focus])) .manage-footer__primary.color-theme:focus-visible::before,
+:root:where(:not([data-pointer-focus])) .manage-footer__primary.color-theme:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+:root:where(:not([data-pointer-focus])) .manage-footer__primary.color-theme:focus-visible::before {
+  z-index: -2;
+  background-color: var(--color-focus-ring);
+}
+:root:where(:not([data-pointer-focus])) .manage-footer__primary.color-theme:focus-visible::after {
+  z-index: -1;
+  inset: 3px;
+  background-color: inherit;
+}
+
+/* 데스크톱 등록의 실제 점선과 구분선 위치에 포커스 선을 겹친다. */
+:root .manage-registration-add__input-row > .add-page-row-btn:focus-visible,
+:root .desktop-add-dashed-card-container .manage-registration-options > .ui-button:focus-visible {
+  outline: none;
+}
+:root .manage-registration-add__input-row > .add-page-row-btn:focus-visible::after {
+  content: none;
+}
+:root:where(:not([data-pointer-focus])) .desktop-add-dashed-card-container:not(.is-expanded) .manage-registration-add__input-row:has(> .add-page-row-btn:focus-visible) {
+  overflow: visible;
+}
+:root:where(:not([data-pointer-focus])) .desktop-add-dashed-card-container:not(.is-expanded) .manage-registration-add__input-row:has(> .add-page-row-btn:focus-visible)::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  inset: calc(-1 * var(--registration-outline-width)) calc(-1 * var(--registration-outline-width)) 0;
+  border: var(--registration-outline-width) solid var(--color-focus-ring);
+  border-block-end: 0;
+  border-radius: var(--registration-outer-radius) var(--registration-outer-radius) 0 0;
+  pointer-events: none;
+}
+:root:where(:not([data-pointer-focus])) .desktop-add-dashed-card-container:not(.is-expanded) .manage-registration-add__input-row:has(> .add-page-row-btn:focus-visible)::after {
+  z-index: 2;
+  inset-inline: calc(-1 * var(--registration-outline-width));
+  inset-block-end: calc(-0.5 * var(--registration-outline-width));
+  border-block-start-width: var(--registration-outline-width);
+  border-block-start-color: var(--color-focus-ring);
+}
+:root:where(:not([data-pointer-focus])) .desktop-add-dashed-card-container.is-expanded:has(.add-page-row-btn:focus-visible) > .manage-registration-add__outline {
+  border-style: solid;
+  border-color: var(--color-focus-ring);
+}
+
+.manage-registration-options:has(> .ui-button:first-child:focus-visible) {
+  --option-focus-column: 1;
+  --option-focus-at-start: 1;
+}
+.manage-registration-options:has(> .ui-button:nth-child(2):focus-visible) {
+  --option-focus-column: 2;
+}
+.manage-registration-options:has(> .ui-button:last-child:focus-visible) {
+  --option-focus-column: 3;
+  --option-focus-at-end: 1;
+}
+:root:where(:not([data-pointer-focus])) .desktop-add-dashed-card-container .manage-registration-options:has(> .ui-button:focus-visible)::after {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  grid-column: var(--option-focus-column) / span 1;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inset-inline-end: calc(-1px * (1 - var(--option-focus-at-end, 0)));
+  border: 2px solid var(--color-focus-ring);
+  pointer-events: none;
+}
+:root:where(:not([data-pointer-focus])) .desktop-add-dashed-card-container.is-expanded .manage-registration-options:has(> .ui-button:focus-visible)::after {
+  border-start-start-radius: calc(var(--registration-inner-radius) * var(--option-focus-at-start, 0));
+  border-start-end-radius: calc(var(--registration-inner-radius) * var(--option-focus-at-end, 0));
+}
+:root:where(:not([data-pointer-focus])) .desktop-add-dashed-card-container:not(.is-expanded) .manage-registration-options:has(> .ui-button:focus-visible)::after {
+  inset-block: -1px calc(-1 * var(--registration-outline-width));
+  inset-inline-start: calc(-1 * var(--registration-outline-width) * var(--option-focus-at-start, 0));
+  inset-inline-end: calc(-1px - (var(--registration-outline-width) - 1px) * var(--option-focus-at-end, 0));
+  border-radius: 0 0
+    calc(var(--registration-outer-radius) * var(--option-focus-at-end, 0))
+    calc(var(--registration-outer-radius) * var(--option-focus-at-start, 0));
+}
+
+/* 모바일 등록은 점선이 컨테이너 자체에 있다. 포커스에서만 그 위로 선을 올린다. */
+:root:where(:not([data-pointer-focus])) .mobile-add-dashed-card.card-add-split:has(> button:focus-visible, > .manage-registration-options > button:focus-visible) {
+  --mobile-outline: 2px;
+  --mobile-radius: 12px;
+  overflow: visible;
+}
+:root .mobile-add-dashed-card.card-add-split > button:focus-visible,
+:root .mobile-add-dashed-card .manage-registration-options > button:focus-visible {
+  outline: none;
+}
+:root:where(:not([data-pointer-focus])) .mobile-add-dashed-card.card-add-split:has(> button:focus-visible) > button::after,
+:root:where(:not([data-pointer-focus])) .mobile-add-dashed-card .manage-registration-options:has(> button:focus-visible)::after {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  border: 2px solid var(--color-focus-ring);
+  pointer-events: none;
+}
+:root:where(:not([data-pointer-focus])) .mobile-add-dashed-card.card-add-split:has(> button:focus-visible) > button::after {
+  inset-block: calc(-1 * var(--mobile-outline)) auto;
+  inset-inline: calc(-1 * var(--mobile-outline));
+  height: calc(50% + var(--mobile-outline) + 1px);
+  border-radius: var(--mobile-radius) var(--mobile-radius) 0 0;
+}
+:root:where(:not([data-pointer-focus])) .mobile-add-dashed-card .manage-registration-options:has(> button:focus-visible)::after {
+  grid-column: var(--option-focus-column) / span 1;
+  inset-block: -1px calc(-1 * var(--mobile-outline));
+  inset-inline-start: calc(-1 * var(--mobile-outline) * var(--option-focus-at-start, 0));
+  inset-inline-end: calc(-1px - (var(--mobile-outline) - 1px) * var(--option-focus-at-end, 0));
+  border-radius: 0 0
+    calc(var(--mobile-radius) * var(--option-focus-at-end, 0))
+    calc(var(--mobile-radius) * var(--option-focus-at-start, 0));
+}
+
+@media (forced-colors: active) {
+  :root:where(:not([data-pointer-focus])) .mobile-info-card .btn-card-action:is(.copy, .delete):enabled:focus-visible {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+  :root,
+  :root .color-theme {
+    --color-focus-ring: Highlight;
+    --color-photo-candidate-focus: Highlight;
+  }
+  :root:where(:not([data-pointer-focus])) .manage-footer__primary.color-theme:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+  }
+  :root:where(:not([data-pointer-focus])) .manage-footer__primary.color-theme:focus-visible::before,
+  :root:where(:not([data-pointer-focus])) .manage-footer__primary.color-theme:focus-visible::after { content: none; }
+}
+
+/* 사진 후보는 고정 조작부 위의 보이는 영역으로 스크롤한다. */
+html.is-mobile-device:root:where(:not([data-pointer-focus]))
+  .photo-search-sheet-content:has(.mobile-photo-candidate-content .photo-candidate:focus-visible) {
+  scroll-padding-block-end: max(54px, calc(52px + env(safe-area-inset-bottom, 0px)));
+}
+
+/* 삼각형 손잡이의 포커스 표시는 잘리지 않는 프레임 안에 그린다. */
+html.is-mobile-device:root .photo-search-sheet .photo-ui-edit-frame {
+  --photo-corner-focus-radius: 12px;
+}
+html.is-mobile-device:root:where(:not([data-pointer-focus]))
+  .photo-search-sheet .photo-ui-edit-frame[data-photo-corner-focus]:has(.photo-region-handle:focus-visible)::after {
+  content: "";
+  position: absolute;
+  z-index: 5;
+  left: var(--photo-corner-focus-x);
+  top: var(--photo-corner-focus-y);
+  width: calc(2 * var(--photo-corner-focus-radius));
+  height: calc(2 * var(--photo-corner-focus-radius));
+  box-sizing: border-box;
+  border: 2px solid var(--color-focus-ring);
+  border-radius: 50%;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+html.is-mobile-device:root
+  .photo-search-sheet .photo-ui-edit-frame[data-photo-corner-focus] .photo-region-handle:focus-visible {
+  outline: none;
+}

@@ -34,7 +34,7 @@
             } catch (_) { /* 일반 페이지의 인증 초기화는 그대로 진행한다. */ }
         })();
     </script>
-    <link rel="preload" as="script" href="script.js?v=20261125-ui-standardization" fetchpriority="high">
+    <link rel="preload" as="script" href="script.js?v=20261203-666abd7ebf" fetchpriority="high">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
@@ -132,25 +132,25 @@
     <link rel="stylesheet" href="/vendor/ui/c8dc98a6aff552aa5348aade3e19a65c50d59873fb304b06aafb5fa64a825908.css">
     <link href="/vendor/ui/65db03ecf48e2c4b24c7020615d9d3c96dd1540536df57301ac7ea84eaed8b74.css" rel="stylesheet">
     <link rel="stylesheet" href="/vendor/ui/452b88e08deeba5cb9bb31c2cee114561c7120f4a9ccc2eb65c8b602cd4b63eb.css">
-    <link rel="stylesheet" href="styles/tokens.css?v=20261124-service-css-cleanup">
+    <link rel="stylesheet" href="styles/tokens.css?v=20261203-520a000464">
     <link rel="stylesheet" href="styles/base.css?v=20261124-css-structure">
-    <link rel="stylesheet" href="styles/components.css?v=20261125-card-input-border">
+    <link rel="stylesheet" href="styles/components.css?v=20261203-7c823570f6">
     <link rel="stylesheet" href="/styles/feedback.css?v=20261125-ui-standardization">
     <link rel="stylesheet" href="/styles/field-controls.css?v=20261125-search-text">
-    <link rel="stylesheet" href="/styles/management.css?v=20261125-form-actions">
+    <link rel="stylesheet" href="/styles/management.css?v=20261203-d8dc00c7ba">
     <link rel="stylesheet" href="/styles/inventory-list.css?v=20261125-unused-css">
-    <link rel="stylesheet" href="/styles/photo-analysis.css?v=20261124-css-structure">
+    <link rel="stylesheet" href="/styles/photo-analysis.css?v=20261203-4e810411f0">
     <link rel="stylesheet" href="styles/management-auto-location.css?v=20261114-auto-location">
     <link rel="stylesheet" href="styles/desktop-card-fields.css?v=20261125-form-actions">
     <link rel="stylesheet" href="styles/card-row-actions.css?v=20261125-form-actions">
-    <link rel="stylesheet" href="styles/settings.css?v=20261124-css-structure">
+    <link rel="stylesheet" href="styles/settings.css?v=20261203-2565f99a88">
     <link rel="stylesheet" href="styles/dashboard.css?v=20261122-dashboard">
     <link rel="stylesheet" href="styles/search.css?v=20261125-ui-standardization">
-    <link rel="stylesheet" href="styles/photo-card-ui.css?v=20261125-ui-standardization">
+    <link rel="stylesheet" href="styles/photo-card-ui.css?v=20261203-48929f35d0">
     <link rel="stylesheet" href="styles/search-results.css?v=20261124-service-css-cleanup">
     <link rel="stylesheet" href="styles/home.css?v=20261121-sign-in-button">
-    <link rel="stylesheet" href="styles/layout.css?v=20261124-css-structure">
-    <link rel="stylesheet" href="styles/overlays.css?v=20261125-ui-standardization">
+    <link rel="stylesheet" href="styles/layout.css?v=20261203-a7c86d3fe1">
+    <link rel="stylesheet" href="styles/overlays.css?v=20261203-30bbe4e5c2">
     <link rel="stylesheet" href="styles/card-info-sheet.css?v=20261124-service-css-cleanup">
     <link rel="stylesheet" href="styles/quantity-sheet.css?v=20261124-service-css-cleanup">
     <link rel="stylesheet" href="styles/rarity-sheet.css?v=20261111-rarity-sheet">
@@ -158,6 +158,8 @@
     <link rel="stylesheet" href="styles/illustration-picker.css?v=20261104-picker-ui">
     <link rel="stylesheet" href="styles/documents.css?v=10-document-cleanup">
     <link rel="stylesheet" href="styles/onboarding.css?v=20261124-service-css-cleanup">
+    <link rel="stylesheet" href="/styles/keyboard-focus.css?v=20261203-2aae9699a5">
+    <script src="/keyboard-focus.js?v=20261203-0fba9e2fdd" defer></script>
 </head>
 
 <body id="synapse-app" class="no-transition">
@@ -1679,9 +1681,9 @@
                                 </div>
                                 <div class="mobile-cards-wrapper">
                                     <div class="mobile-cards-list shadow-drop-small" id="mobile-cards-list-move"></div>
-                                    <div class="mobile-add-dashed-card shape-rounded003 border-dashed" onclick="handleMobileAddMoveCardClick()">
+                                    <button type="button" class="mobile-add-dashed-card shape-rounded003 border-dashed" aria-haspopup="dialog" aria-controls="mobile-entry-bottom-sheet" onclick="handleMobileAddMoveCardClick()">
                                         <span class="manage-add-row-label"><i class="material-icons" aria-hidden="true">add</i><span>입력란 추가</span></span>
-                                    </div>
+                                    </button>
                                 </div>
                             </div>
                         </div>
@@ -1706,9 +1708,9 @@
                                 </div>
                                 <div class="mobile-cards-wrapper">
                                     <div class="mobile-cards-list shadow-drop-small" id="mobile-cards-list-discard"></div>
-                                    <div class="mobile-add-dashed-card shape-rounded003 border-dashed" onclick="handleMobileAddDiscardCardClick()">
+                                    <button type="button" class="mobile-add-dashed-card shape-rounded003 border-dashed" aria-haspopup="dialog" aria-controls="mobile-entry-bottom-sheet" onclick="handleMobileAddDiscardCardClick()">
                                         <span class="manage-add-row-label"><i class="material-icons" aria-hidden="true">add</i><span>입력란 추가</span></span>
-                                    </div>
+                                    </button>
                                 </div>
                             </div>
                         </div>
@@ -1957,7 +1959,7 @@
                                 </div>
                                 <div id="google-link-container" class="link-state-box is-unlinked">
                                     <span class="link-status-label">연결됨</span>
-                                    <button id="google-link-btn" class="btn settings-provider-link waves-effect"
+                                    <button id="google-link-btn" class="btn ui-button color-theme settings-provider-link waves-effect"
                                         onclick="toggleProviderLink('google')">연결</button>
                                 </div>
                             </div>
@@ -1972,7 +1974,7 @@
                                 </div>
                                 <div id="twitter-link-container" class="link-state-box is-unlinked">
                                     <span class="link-status-label">연결됨</span>
-                                    <button id="twitter-link-btn" class="btn settings-provider-link waves-effect"
+                                    <button id="twitter-link-btn" class="btn ui-button color-theme settings-provider-link waves-effect"
                                         onclick="toggleProviderLink('twitter')">연결</button>
                                 </div>
                             </div>
@@ -2474,8 +2476,8 @@
     <script src="illustration-images.js?v=20261104-supabase" defer></script>
     <script src="illustration-picker.js?v=20261104-picker-ui" defer></script>
     <script src="photo-card-geometry.js?v=1" defer></script>
-    <script src="photo-card-ui.js?v=20261124-css-structure" defer></script>
-    <script src="photo-card-search.js?v=20261125-ui-standardization" defer></script>
+    <script src="photo-card-ui.js?v=20261203-606b988a8d" defer></script>
+    <script src="photo-card-search.js?v=20261203-79b4664c67" defer></script>
     <script src="search-illustrations.js?v=20261104-art-region-surface" defer></script>
     <script src="catalog-filters.js?v=3-type-labels" defer></script>
     <script src="filter-editor.js?v=5-type-labels" defer></script>
@@ -2484,7 +2486,7 @@
     <script src="data-transfer.js?v=178-data-dialogs" defer></script>
     <script src="import-attempt.js?v=2" defer></script>
     <script src="spreadsheet-loader.js?v=1" defer></script>
-    <script src="overlays.js?v=20261125-ui-standardization" defer></script>
+    <script src="overlays.js?v=20261203-782c169f01" defer></script>
     <script src="catalog-search.js?v=20261125-ui-standardization" defer></script>
     <script src="owned-cards.js?v=156-owned-detail-colors" defer></script>
     <script src="auth-session.js?v=2" defer></script>
@@ -2493,8 +2495,8 @@
     <script src="documents.js?v=3-document-list-overlay" defer></script>
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
-    <script src="registration-lookup.js?v=20261124-service-css-cleanup" defer></script>
-    <script src="script.js?v=20261125-ui-standardization" defer></script>
+    <script src="registration-lookup.js?v=20261203-0d13d830dc" defer></script>
+    <script src="script.js?v=20261203-666abd7ebf" defer></script>
     <!-- 인벤토리 필터 팝업 -->
     <section id="inventory-filter-popup" data-overlay-size="small" class="catalog-filter-editor ui-overlay ui-overlay__panel ui-overlay--popup color-surface-001 color-text-001 shape-rounded003 shadow-medium" role="dialog" tabindex="-1" hidden>
         <!-- JS에서 동적 렌더링 -->
@@ -2617,15 +2619,15 @@
                         <i class="material-icons" aria-hidden="true">refresh</i>
                     </button>
                     <button type="button" id="qty-check-btn" class="qty-round-btn ui-button color-theme shape-capsule shadow-medium"
-                        onclick="finishQtyInlineInput(document.getElementById('qty-inline-input'))" aria-label="직접 입력 확정" title="직접 입력 확정" hidden>
+                        onclick="confirmQtyInlineInput()" aria-label="직접 입력 확정" title="직접 입력 확정" hidden>
                         <i class="material-icons" aria-hidden="true">check</i>
                     </button>
                 </div>
 
                 <input type="number" id="qty-inline-input" class="qty-inline-input ui-input--filled color-surface-001 color-text-000 border-basic shape-rounded002"
                     min="1" max="99" aria-label="수량" hidden
-                    oninput="handleQtyInlineInput(this)" onblur="finishQtyInlineInput(this)"
-                    onkeydown="if(event.key==='Enter') this.blur();">
+                    oninput="handleQtyInlineInput(this)" onblur="handleQtyInlineBlur(event)"
+                    onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();confirmQtyInlineInput();}">
             </div>
             <footer class="ui-overlay__footer">
                 <button type="button" class="ui-button color-theme shape-capsule"

@@ -450,11 +450,17 @@
 
     function openPopup(panel, trigger, options = {}) {
         stopTransition(panel);
+        popups.delete(panel);
         popups.set(panel, { trigger, options });
         panel.hidden = false;
         panel.inert = false;
         placePopup(panel, trigger, options);
         animate(panel, null, true);
+    }
+
+    function getKeyboardPopup() {
+        return [...popups.keys()].findLast(panel =>
+            panel.isConnected && !panel.hidden && panel.matches('.ui-overlay--popup[role="dialog"]'));
     }
 
     function closePopup(panel, onClose) {
@@ -479,7 +485,7 @@
     }
 
     root.AppOverlays = {
-        duration, installModal, openPopup, closePopup, placePopup, updatePopup, waitForHeightTransition,
+        duration, installModal, openPopup, closePopup, placePopup, updatePopup, waitForHeightTransition, getKeyboardPopup,
         animateRowEntrance, animateRowExit, restoreRowExits,
     };
     root.addEventListener('resize', syncViewport);

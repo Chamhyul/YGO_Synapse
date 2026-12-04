@@ -166,6 +166,7 @@
 
 /* 버튼·입력·카드·칩·태그가 공유하는 색상 조합. */
 .color-theme {
+  --color-focus-ring: var(--theme-001);
   --color-bg: var(--theme-000);
   --color-text: var(--surface-000);
   --color-highlight-bg: var(--theme-002);

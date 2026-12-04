@@ -304,23 +304,15 @@ input.account-card__nickname-input.ui-input--filled {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  background-color: var(--theme-000);
-  color: #fff;
+  background-color: var(--color-bg);
+  color: var(--color-text);
   font-weight: 600;
   transition: transform 0.3s ease, var(--transition-colors);
 }
 
-.link-state-box.is-unlinked .settings-provider-link:focus {
-  background-color: #00796b;
+.link-state-box.is-unlinked .settings-provider-link:is(:hover, :focus-visible) {
+  background-color: var(--color-highlight-bg);
   box-shadow: none;
-}
-
-html.dark-mode .link-state-box.is-unlinked .settings-provider-link {
-  color: #282828;
-}
-
-html.dark-mode .link-state-box.is-unlinked .settings-provider-link:focus {
-  background-color: #26a69a;
 }
 
 /* 환경 설정 페이지 하단 여백 (전역 푸터와의 간격 확보) */

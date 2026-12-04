@@ -166,6 +166,31 @@
         getDesktopCardGeometry(backdrop).transform = transform;
     }
 
+    function bindCandidateLayout(options, mobile) {
+        const narrow = root.matchMedia('(max-width: 700px)');
+        const events = new AbortController();
+        const { signal } = events;
+        const sync = () => {
+            const tiles = mobile || narrow.matches;
+            options.classList.toggle('photo-ui-candidate-tiles', tiles);
+            const focused = document.activeElement;
+            if (tiles && options.contains(focused)) focused.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        };
+        sync();
+        if (!mobile) narrow.addEventListener('change', sync, { signal });
+        options.addEventListener('wheel', event => {
+            if (!options.classList.contains('photo-ui-candidate-tiles') || event.ctrlKey || event.metaKey || event.shiftKey
+                || !event.cancelable || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+            const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? options.clientWidth : 1;
+            const max = options.scrollWidth - options.clientWidth;
+            const next = Math.max(0, Math.min(max, options.scrollLeft + event.deltaY * unit));
+            if (next === options.scrollLeft) return;
+            event.preventDefault();
+            options.scrollLeft = next;
+        }, { passive: false, signal });
+        return () => events.abort();
+    }
+
     function afterRender(host, previous, { mobile, failed, busy, onFile }) {
         const upload = host.querySelector('.photo-upload-panel');
         if (upload && !mobile) {
@@ -205,6 +230,8 @@
         }
         const finish = footer?.querySelector('[data-finish]');
         if (finish) finish.textContent = '추가';
+        const options = host.querySelector('.photo-candidate-content .photo-editor-content');
+        const stopCandidateLayout = options ? bindCandidateLayout(options, mobile) : null;
         const stopBackdrop = mountBackdrop(host, previous);
         const preview = host.querySelector('.photo-analysis-left .photo-preview');
         const desktopSearch = host.id === 'desktop-photo-search-panel';
@@ -225,6 +252,7 @@
         measure();
         panels.set(host, { dispose() {
             resize.disconnect();
+            stopCandidateLayout?.();
             stopBackdrop?.();
         } });
         if (previous && !previous.backdrop.isConnected) releaseDesktopCardGeometry(previous.backdrop);
@@ -249,17 +277,6 @@
         const index = regions.indexOf(region);
         const last = index === regions.length - 1;
         const selected = region.selected;
-        const rows = [...panel.querySelectorAll('.photo-candidate[data-candidate]')];
-        for (const candidate of rows) {
-            const name = region.candidates[Number(candidate.dataset.candidate)].cardName;
-            candidate.setAttribute('aria-label', name);
-            candidate.querySelector('small')?.remove();
-            const score = candidate.querySelector('.photo-candidate-score');
-            if (score) {
-                score.className = 'photo-ui-candidate-name';
-                score.textContent = name;
-            }
-        }
         if (!mobile) {
             const heading = panel.querySelector('.photo-candidate-heading');
             const navigation = document.createElement('div');
@@ -297,7 +314,7 @@
             artwork.dataset.cid = selected.cid;
             if (selected.artworkSlot) artwork.dataset.ciid = selected.artworkSlot;
             const label = document.createElement('strong');
-            label.className = mobile ? 'photo-ui-candidate-name' : '';
+            label.className = 'photo-ui-candidate-name';
             label.textContent = selected.cardName;
             result.append(artwork, label);
             manual.replaceWith(result);

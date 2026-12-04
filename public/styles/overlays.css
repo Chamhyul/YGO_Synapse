@@ -279,17 +279,16 @@ html.is-mobile-device .registration-lookup__submit { display: none; }
 .registration-lookup__status:empty { display: none; }
 
 .registration-lookup__pack-summary:not([hidden]) {
-  --pack-region-control-size: 16px;
-  --pack-region-label-gap: 4px;
+  --pack-reset-slot: 16px;
   display: flex;
   align-items: center;
-  gap: var(--pack-region-label-gap);
+  gap: 4px;
   white-space: nowrap;
 }
 
 .registration-lookup__pack-editions:not([hidden]) {
   display: flex;
-  gap: 16px;
+  gap: 4px;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -297,25 +296,10 @@ html.is-mobile-device .registration-lookup__submit { display: none; }
   overflow-x: auto;
 }
 
-.registration-lookup__pack-editions > label {
-  display: inline-flex;
+.registration-lookup__pack-editions > .ui-button {
   flex: none;
-  align-items: center;
-  gap: var(--pack-region-label-gap);
   min-height: 28px;
-  color: inherit;
-  font-size: inherit;
-  cursor: pointer;
-}
-
-.registration-lookup__pack-editions input[type="radio"] {
-  position: static;
-  opacity: 1;
-  pointer-events: auto;
-  width: var(--pack-region-control-size);
-  height: var(--pack-region-control-size);
-  margin: 0;
-  accent-color: var(--theme-000);
+  padding-inline: 8px;
 }
 
 .registration-lookup__pack-detail:not([hidden]),
@@ -335,8 +319,8 @@ html.is-mobile-device .registration-lookup__submit { display: none; }
   width: var(--pack-reset-size);
   height: var(--pack-reset-size);
   min-height: var(--pack-reset-size);
-  /* 라디오와 같은 너비만 차지하면서 버튼의 클릭 영역을 유지한다. */
-  margin-inline: calc((var(--pack-region-control-size) - var(--pack-reset-size)) / 2);
+  /* 버튼의 클릭 영역을 유지하면서 요약 행에서 차지하는 너비를 줄인다. */
+  margin-inline: calc((var(--pack-reset-slot) - var(--pack-reset-size)) / 2);
   padding: 0;
 }
 
@@ -348,13 +332,12 @@ html.is-mobile-device .registration-lookup__submit { display: none; }
 }
 
 html.is-mobile-device .registration-lookup__pack-summary:not([hidden]) {
-  --pack-region-control-size: 12px;
-  --pack-region-label-gap: 3px;
+  --pack-reset-slot: 12px;
+  gap: 3px;
   font-size: .8rem;
 }
 
 html.is-mobile-device .registration-lookup__pack-detail { gap: 4px; }
-html.is-mobile-device .registration-lookup__pack-editions { gap: 12px; }
 
 @media (prefers-reduced-motion: reduce) {
   .ui-overlay__panel, .ui-overlay__backdrop, .mobile-sheet-qty-overlay.ui-overlay { transition: none; }

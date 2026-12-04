@@ -357,16 +357,6 @@ html.dark-mode .manage-footer-btn-group > .is-action-danger:focus {
 /* Animation Classes - Refactored into .mode-form states */
 /* Old classes removed to prevent conflict */
 
-/* --- 상위 탭 / 하위 칩 (Chip) 커스텀 레이아웃 --- */
-.chips-row-wrapper {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 0px;
-}
-
 /* 관리 페이지 폼 애니메이션 스위칭 공통 조정 */
 #manage-mode-forms .mode-form {
   width: 100%;
@@ -683,11 +673,6 @@ html.dark-mode .mobile-info-card .material-icons:where(:not(.btn-card-action.ui-
 .desktop-add-dashed-card-container {
   width: 100%;
   margin-top: 16px;
-  margin-bottom: 24px;
-}
-
-#general-mode-wrapper .desktop-add-dashed-card-container {
-  margin-bottom: 0;
 }
 
 .desktop-info-card .card-num-badge {

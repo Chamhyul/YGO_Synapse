@@ -15,6 +15,8 @@
     const title = sheet.querySelector('h2');
     const titles = { photo: '사진 등록', pack: '팩 검색', deck: '덱코드' };
     const paneOrder = Object.keys(titles);
+    const packRegionOrder = new Map(Array.from(document.querySelectorAll('#region-dropdown > [data-region]'),
+        (option, index) => [option.dataset.region, index]));
     const panes = new Map();
     let active = null;
     let inline = null;
@@ -201,20 +203,21 @@
     }
 
     function showPackResult(session, name, editions) {
-        session.result = { name, editions };
-        const choices = editions.length > 1 ? editions : [];
+        const regionOrder = locale => packRegionOrder.get(locale) ?? packRegionOrder.size;
+        const sortedEditions = [...editions].sort((a, b) => regionOrder(a.locale) - regionOrder(b.locale));
+        session.result = { name, editions: sortedEditions };
+        const choices = sortedEditions.length > 1 ? sortedEditions : [];
         session.view.packEditions.replaceChildren(...choices.map((edition, index) => {
-            const label = document.createElement('label');
-            const radio = document.createElement('input');
+            const button = document.createElement('button');
             const region = regionMap[edition.locale] || edition.locale;
             const sameRegion = editions.some(other => other !== edition && other.locale === edition.locale);
-            radio.type = 'radio';
-            radio.name = session.inline ? 'registration-pack-edition-inline' : 'registration-pack-edition-sheet';
-            radio.value = String(index);
-            label.append(radio, sameRegion ? `${region} (${edition.targetUrl})` : region);
-            return label;
+            button.type = 'button';
+            button.className = 'ui-button color-type004 shape-capsule';
+            button.value = String(index);
+            button.textContent = sameRegion ? `${region} (${edition.targetUrl})` : region;
+            return button;
         }));
-        setPackEdition(session, choices.length ? null : editions[0]);
+        setPackEdition(session, choices.length ? null : sortedEditions[0]);
     }
 
     function clearResult(session) {
@@ -277,10 +280,19 @@
                 if (active?.form === form) openMobilePackInput(active);
             });
         }
-        view.packEditions.addEventListener('change', event => {
+        view.packEditions.addEventListener('keydown', event => {
+            const { key, target } = event;
+            if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey
+                || (key !== 'ArrowLeft' && key !== 'ArrowRight') || !target.matches('button')) return;
+            event.preventDefault();
+            const next = key === 'ArrowLeft' ? target.previousElementSibling : target.nextElementSibling;
+            next?.focus();
+        });
+        view.packEditions.addEventListener('click', event => {
             const session = active;
-            if (session?.view !== view || session.kind !== 'pack' || session.adding) return;
-            const edition = session.result?.editions[Number(event.target.value)];
+            const button = event.target.closest('button');
+            if (!button || session?.view !== view || session.kind !== 'pack' || session.adding) return;
+            const edition = session.result?.editions[Number(button.value)];
             if (!edition) return;
             setPackEdition(session, edition);
             focusModalReturnTarget(view.packReset);
@@ -288,11 +300,9 @@
         view.packReset.addEventListener('click', () => {
             const session = active;
             if (session?.view !== view || session.kind !== 'pack' || session.adding || !session.edition) return;
-            const checked = view.packEditions.querySelector(':checked');
-            if (checked) checked.checked = false;
             setPackEdition(session, null);
             view.packEditions.scrollLeft = 0;
-            focusModalReturnTarget(view.packEditions.querySelector('input'));
+            focusModalReturnTarget(view.packEditions.firstElementChild);
         });
         view.addButton.addEventListener('click', addCards);
         host.append(content);
