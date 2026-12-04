@@ -1,142 +1,123 @@
-// 실제 script.js와 브라우저 fetch로 로컬 포트 선택을 검사한다. 인증·API 응답은 합성이다.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const http = require('node:http');
 const { chromium } = require('playwright');
 const yaml = require('../functions/node_modules/js-yaml');
+const { createLocalPreview, previewOrigin } = require('../transition/api/local-preview.cjs');
+
 const root = path.resolve(__dirname, '..');
-const compose = yaml.load(fs.readFileSync(path.join(root, 'compose.yaml'), 'utf8'));
-function exposedPort(internal) {
-    const bindings = compose.services.dev.ports.map(value => String(value).split(':'));
-    const binding = bindings.find(parts => parts.at(-1) === String(internal));
-    assert.ok(binding, `Docker의 ${internal} 포트 연결이 필요합니다.`);
-    return Number(binding.at(-2));
-}
-const emulatorConfig = JSON.parse(fs.readFileSync(path.join(root, 'firebase.json'), 'utf8')).emulators;
-const hostingPort = exposedPort(emulatorConfig.hosting.port);
-const functionsPort = exposedPort(emulatorConfig.functions.port);
-// 관리 화면이 알리는 포트도 호스트에서 그대로 접근할 수 있어야 한다.
-for (const name of ['hosting', 'functions', 'firestore', 'storage', 'ui']) {
-    assert.equal(exposedPort(emulatorConfig[name].port), emulatorConfig[name].port);
-}
-assert.equal(exposedPort(9150), 9150);
-const requests = [];
-function listen(server, port) {
-    return new Promise((resolve, reject) => {
-        server.once('error', reject);
-        server.listen(port, '127.0.0.1', () => { server.removeListener('error', reject); resolve(server); });
+const readCompose = file => yaml.load(fs.readFileSync(path.join(root, file), 'utf8'));
+
+test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요청을 각각 시험 서버로 전달한다', async t => {
+    const { api } = readCompose('transition/compose.yaml').services;
+    assert.deepEqual(api.command, ['node', 'local-preview.cjs']);
+    assert.ok(api.volumes.includes('../public:/app/web:ro'));
+    assert.deepEqual(api.ports, ['127.0.0.1:5005:8080']);
+    assert.ok(!readCompose('compose.yaml').services.dev.ports.some(port => String(port).split(':').at(-2) === '5005'));
+    const target = /^\$\{TRANSITION_REMOTE_API_ORIGIN:-(https:\/\/[^}]+)\}$/.exec(api.environment.TRANSITION_REMOTE_API_ORIGIN);
+    assert.ok(target, '5005의 기본 시험 API 주소가 필요합니다.');
+    const [, upstreamOrigin] = target;
+    assert.notEqual(upstreamOrigin, previewOrigin, '계정 요청은 Firebase 인증이 연결된 시험 API로 전달해야 합니다.');
+
+    // 실제 프로필·보유 데이터에 닿지 않도록 원격 응답만 합성한다.
+    const upstreamRequests = [];
+    const upstreamFetch = async (url, { method, headers, body }) => {
+        const payload = body ? JSON.parse(body) : null;
+        upstreamRequests.push({
+            origin: url.origin, endpoint: url.pathname + url.search, method, payload,
+            authorization: headers.Authorization ?? null, appCheck: headers['X-Firebase-AppCheck'] ?? null,
+        });
+        switch (url.pathname) {
+            case '/api/v2/packs':
+                return Response.json({ packs: [{ pid: 'sample', name: '시험 팩', totalCards: 2, locale: 'ko' }] });
+            case '/api/v2/searchDeck':
+                return Response.json({ success: true });
+            case '/api/v2/preferences':
+                return payload.theme === 'light'
+                    ? Response.json({ code: 'TEST_UNAVAILABLE' }, { status: 503 })
+                    : Response.json({ preferences: payload });
+            default:
+                return Response.json({ code: 'UNEXPECTED_TEST_REQUEST' }, { status: 404 });
+        }
+    };
+    const preview = createLocalPreview({
+        webRoot: path.join(root, 'public'), upstreamOrigin, fetchImpl: upstreamFetch, fetchEncodedImpl: upstreamFetch,
     });
-}
-function api(port) {
-    return http.createServer((req, res) => {
-        res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Firebase-AppCheck');
-        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-        if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
-        let body = '';
-        req.on('data', chunk => { body += chunk; });
-        req.on('end', () => {
-            const url = new URL(req.url, `http://127.0.0.1:${port}`);
-            requests.push({ port, method: req.method, pathname: url.pathname,
-                body: body ? JSON.parse(body) : null, authorization: req.headers.authorization,
-                appCheck: req.headers['x-firebase-appcheck'] });
-            res.setHeader('Content-Type', 'application/json');
-            if (url.searchParams.has('unavailable')) {
-                res.writeHead(503); res.end(JSON.stringify({ success: false, message: '합성 조회 장애' })); return;
+    await new Promise((resolve, reject) => {
+        preview.server.once('error', reject);
+        preview.server.listen(5005, '127.0.0.1', resolve);
+    });
+    t.after(() => preview.close());
+    const browser = await chromium.launch({ headless: true });
+    t.after(() => browser.close());
+
+    for (const host of ['127.0.0.1', 'localhost']) {
+        await t.test(host, async t => {
+            const context = await browser.newContext({ serviceWorkers: 'block' });
+            t.after(() => context.close());
+            const page = await context.newPage();
+            const origin = 'http://' + host + ':5005';
+            const browserRequests = [];
+            const errors = [];
+            page.on('pageerror', error => errors.push(error.message));
+            await page.route('**/*', route => {
+                const request = route.request();
+                const url = new URL(request.url());
+                if (request.isNavigationRequest() && url.href === origin + '/') return route.continue();
+                if (url.origin === origin && url.search === '?endpoint-check' && request.resourceType() === 'script') {
+                    return route.continue();
+                }
+                if (['fetch', 'xhr'].includes(request.resourceType())) {
+                    browserRequests.push([url.origin, request.method(), url.pathname]);
+                    if (url.origin === origin && url.pathname.startsWith('/api/v2/')) return route.continue();
+                }
+                return route.abort();
+            });
+            await context.addInitScript(() => {
+                sessionStorage.setItem('synapse-sql-ui-session', 'synthetic-user-token');
+            });
+            const response = await page.goto(origin);
+            assert.equal(response.status(), 200);
+            assert.equal(await page.locator('html').getAttribute('data-backend'), 'supabase');
+            // 원본 HTML을 사용하고 자동 시작은 제외해 API 요청만 분리해서 검사한다.
+            for (const file of ['auth-session.js', 'script.js', 'backend/inventory-state.js', 'backend/supabase.js']) {
+                await page.addScriptTag({ url: origin + '/' + file + '?endpoint-check' });
             }
-            res.end(JSON.stringify({ success: true, port }));
+            assert.deepEqual(errors, [], '제품 스크립트 로드 오류');
+            const start = upstreamRequests.length;
+            const results = await page.evaluate(async () => {
+                window.firebase = { appCheck: () => ({ getToken: async () => ({ token: 'synthetic-app-token' }) }) };
+                const pack = await requestApi('searchPack', { packName: '시험 팩' });
+                const deck = await requestApi('searchDeck', { deckCode: 'sample' });
+                const preferences = await requestApi('updateUserSettings', {}, { settings: { theme: 'dark' } });
+                const unavailable = await requestApi('updateUserSettings', {}, { settings: { theme: 'light' } })
+                    .catch(error => ({ status: error.status, code: error.code }));
+                return { pack, deck, preferences, unavailable };
+            });
+            assert.equal(results.pack.packId, 'sample');
+            assert.deepEqual(results.deck, { success: true });
+            assert.deepEqual(results.preferences, { success: true });
+            assert.deepEqual(results.unavailable, { status: 503, code: 'TEST_UNAVAILABLE' });
+            assert.deepEqual(browserRequests, [
+                [origin, 'GET', '/api/v2/packs'],
+                [origin, 'GET', '/api/v2/searchDeck'],
+                [origin, 'POST', '/api/v2/preferences'],
+                [origin, 'POST', '/api/v2/preferences'],
+            ]);
+            const authorization = 'Bearer synthetic-user-token';
+            assert.deepEqual(upstreamRequests.slice(start), [
+                { origin: previewOrigin, endpoint: '/api/v2/packs?' + new URLSearchParams({ name: '시험 팩' }),
+                    method: 'GET', payload: null, authorization: null, appCheck: null },
+                { origin: upstreamOrigin, endpoint: '/api/v2/searchDeck?deckCode=sample',
+                    method: 'GET', payload: null, authorization, appCheck: 'synthetic-app-token' },
+                ...['dark', 'light'].map(theme => ({
+                    origin: upstreamOrigin, endpoint: '/api/v2/preferences', method: 'POST',
+                    payload: { theme }, authorization, appCheck: null,
+                })),
+            ]);
+            assert.deepEqual(errors, []);
         });
-    });
-}
-function hosting() {
-    return http.createServer((req, res) => {
-        const file = new URL(req.url, 'http://fixture').pathname;
-        if (file === '/') {
-            res.setHeader('Content-Type', 'text/html; charset=utf-8');
-            const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8')
-                .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-                .replace(/<link\b[^>]*>/gi, '');
-            res.end(html.replace('</body>', '<button id="request" style="position:fixed;top:0;left:0;z-index:999999">요청</button></body>'));
-        } else if (['/script.js', '/auth-session.js'].includes(file)) {
-            res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
-            res.end(fs.readFileSync(path.join(root, 'public', file)));
-        } else { res.writeHead(404); res.end(); }
-    });
-}
-async function fixture(browser, origin) {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    await page.route('**/*', route => {
-        const url = new URL(route.request().url());
-        return ['127.0.0.1', 'localhost'].includes(url.hostname)
-            && [hostingPort, functionsPort, 5005, 5001, 5105, 5101].includes(Number(url.port))
-            ? route.continue() : route.abort();
-    });
-    await page.goto(origin);
-    // DOM 초기화와 실계정 SDK는 이 검사 범위 밖이다. 준비된 문서에 제품 스크립트 전체를 로드한다.
-    await page.addScriptTag({ url: origin + '/auth-session.js' });
-    await page.addScriptTag({ url: origin + '/script.js' });
-    assert.deepEqual(errors, [], '제품 스크립트 로드 오류');
-    await page.evaluate(() => {
-        const user = { getIdToken: async () => 'synthetic-user-token' };
-        window.firebase = { auth: () => ({ currentUser: user }),
-            appCheck: () => ({ getToken: async () => ({ token: 'synthetic-app-token' }) }) };
-        UserStore.user = user;
-        UserStore.inventorySyncStatus = 'ready';
-        UserStore.isUserDataSyncDone = true;
-        document.getElementById('request').onclick = async () => {
-            window.requestResult = null;
-            try { window.requestResult = await requestApi(window.action, window.params || {}, window.payload || null); }
-            catch (error) { window.requestResult = { error: true, status: error.status }; }
-        };
-    });
-    return { context, page, errors };
-}
-async function clickRequest(page, action, payload = null, params = {}) {
-    await page.evaluate(input => Object.assign(window, input), { action, payload, params, requestResult: null });
-    await page.locator('#request').click();
-    await page.waitForFunction(() => window.requestResult !== null);
-    return page.evaluate(() => window.requestResult);
-}
-test('브라우저는 기본 Docker 및 분리 개발 주소에 대응하는 서버로 요청한다', async t => {
-    const servers = [];
-    let browser;
-    try {
-        for (const port of new Set([functionsPort, 5001, 5101])) servers.push(await listen(api(port), port));
-        for (const port of new Set([hostingPort, 5005, 5105])) servers.push(await listen(hosting(), port));
-        browser = await chromium.launch({ headless: true });
-        for (const [host, port, expected] of [
-            ['127.0.0.1', hostingPort, functionsPort], ['localhost', hostingPort, functionsPort],
-            ['127.0.0.1', 5105, 5101], ['localhost', 5105, 5101],
-        ]) await t.test(`${host}:${port} → ${expected}`, async () => {
-            const start = requests.length;
-            const { context, page, errors } = await fixture(browser, `http://${host}:${port}`);
-            try {
-                assert.equal((await clickRequest(page, 'getRegistrationStatus')).port, expected);
-                assert.equal((await clickRequest(page, 'addCards', { cards: [{ cid: '42' }] })).port, expected);
-                const observed = requests.slice(start);
-                assert.deepEqual(observed.map(req => [req.port, req.method, req.pathname]), [
-                    [expected, 'GET', '/ygo-synapse/asia-northeast3/getRegistrationStatus'],
-                    [expected, 'POST', '/ygo-synapse/asia-northeast3/addCards'],
-                ]);
-                assert.deepEqual(observed[1].body.cards, [{ cid: '42' }]);
-                assert.ok(observed.every(req => req.authorization === 'Bearer synthetic-user-token'
-                    && req.appCheck === 'synthetic-app-token'));
-                const failed = await clickRequest(page, 'addCards', { cards: [] }, { unavailable: true });
-                assert.deepEqual(failed, { error: true, status: 503 });
-                assert.ok(requests.slice(start).every(req => req.port === expected));
-                assert.equal(await page.evaluate(() => FIREBASE_CONFIG.ENDPOINTS.searchCard),
-                    'https://asia-northeast3-ygo-synapse.cloudfunctions.net/searchCard');
-                assert.deepEqual(errors, []);
-            } finally { await context.close(); }
-        });
-    } finally {
-        if (browser) await browser.close();
-        await Promise.all(servers.map(server => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); })));
     }
 });

@@ -40,8 +40,12 @@
 !integration/user-migration/
 !integration/user-migration/*
 !transition/
+!transition/compose.yaml
 !transition/api/
 !transition/api/account.cjs
+!transition/api/local-preview.cjs
+!transition/api/notices.cjs
+!transition/api/public-assets.cjs
 !LICENSE
 !legal/
 !legal/**
