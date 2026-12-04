@@ -442,13 +442,12 @@ test('HTTP Auth·App Check 오류·본문 UID 위조를 차단하며 과거 토�
 
 test('HTTP 가입 조회 장애·지원하지 않는 프로필은 503으로 닫고 다른 저장소로 대체하지 않는다', { timeout: 25000 }, async () => {
   const uid = 'profile-malformed-synthetic';
+  const app = await harness(), consent = await app.consent(uid);
   await createRecordStore({ database: main.database, path: 'users', suffix: 'profile' }).compareAndSet(uid, 0, ['unsupported-profile']);
-  const before = await rawProfile(uid), app = await harness();
+  const before = await rawProfile(uid);
   await app.call('getRegistrationStatus', uid, {}, { expectedStatus: 503 });
   await app.call('updateUserSettings', uid, { settings: { theme: 'dark' } }, { expectedStatus: 503 });
-  await app.call('completeRegistration', uid, { agreements: { terms: true, privacy: true },
-    consentVersions: { terms: 'a189fde0dce4ec14f7ae6b8b495674e42b455f1d453d785084ffd5a083dca7ca',
-      privacy: '227208e70b6de548fd8e081b50a0b01dd2adc6537d3c8d05fa80e60879ada2e8' } }, { expectedStatus: 503 });
+  await app.call('completeRegistration', uid, consent, { expectedStatus: 503 });
   assert.deepEqual(await rawProfile(uid), before);
   const failed = await harness({ hook: (event, invoke) => {
     if (event.method === 'get' && event.path.startsWith('users/')) {

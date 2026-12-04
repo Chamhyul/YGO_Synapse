@@ -142,7 +142,7 @@ for (const surface of ['adminPages', 'adminBackend']) {
     const record = (await inspector.database.ref(`adminSessions/${encodeKey(app.key)}`).get()).val();
     assert.doesNotMatch(JSON.stringify(record), /synthetic-runtime-cookie|synthetic-valid-token|customClaims|membership/);
     app.advance(1000);
-    for (const route of PAGES.keys()) {
+    for (const route of [...PAGES.keys()].filter(route => route !== '/admin/overframes')) {
       const page = await app.call(route, { expected: 200 });
       assert.match(page.text, /data-admin-role="owner"/);
       assert.doesNotMatch(page.text, /id="admin-settings"[^>]*hidden/);
@@ -152,6 +152,8 @@ for (const surface of ['adminPages', 'adminBackend']) {
       assert.equal(page.headers.get('content-security-policy'), "frame-ancestors 'none'");
       if (surface === 'adminBackend') assert.equal(page.headers.get('x-ygo-admin-backend'), '1');
     }
+    noDocument(await app.call('/admin/overframes', { expected: 404 }));
+    await app.call('/admin/api/overframes', { expected: 404 });
     assert.equal((await app.call('/admin', { method: 'HEAD', expected: 200 })).text, '');
     assert.deepEqual(await app.store.get(app.key), initial);
     await app.call('/admin/session/activity', { method: 'POST', body: { uid: app.uid }, expected: 204 });

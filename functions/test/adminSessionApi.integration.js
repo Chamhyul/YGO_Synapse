@@ -37,7 +37,11 @@ const template = name => fs.readFile(path.join(__dirname, '../templates/admin', 
 function loadFactory() {
   const filename = path.join(__dirname, '../services/adminSessionRepository.js');
   const loaded = new Module(filename, module);
-  const allowed = { './adminPageSession': sessionModule, './userStorageRuntime': runtime };
+  const allowed = {
+    './adminPageSession': sessionModule,
+    './userStorageRuntime': runtime,
+    '../config/membershipDriveSync': require('../config/membershipDriveSync'),
+  };
   loaded.filename = filename;
   loaded.require = name => {
     assert.ok(Object.hasOwn(allowed, name), `관리자 RTDB 시험의 외부 의존성 접근 금지: ${name}`);
@@ -140,7 +144,7 @@ test('HTTP 관리자 RTDB 로그인은 현재 권한과 철회를 검사하고 �
 test('HTTP RTDB 관리자 여섯 문서는 owner에게 제공하며 GET·HEAD가 활동 시각을 갱신하지 않는다', async () => {
   const app = await harness(); await app.signIn();
   const initial = await raw(app.key); app.advance(IDLE_MS - 1);
-  for (const route of PAGES.keys()) {
+  for (const route of [...PAGES.keys()].filter(route => route !== '/admin/overframes')) {
     const response = await app.call(route, { expected: 200 });
     assert.match(response.text, /data-admin-role="owner"/);
     assert.doesNotMatch(response.text, /id="admin-settings"[^>]*hidden/);
@@ -149,6 +153,8 @@ test('HTTP RTDB 관리자 여섯 문서는 owner에게 제공하며 GET·HEAD가
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(response.headers.get('content-security-policy'), "frame-ancestors 'none'");
   }
+  noDocument(await app.call('/admin/overframes', { expected: 404 }));
+  await app.call('/admin/api/overframes', { expected: 404 });
   const head = await app.call('/admin', { method: 'HEAD', expected: 200 }); assert.equal(head.text, '');
   assert.deepEqual(await raw(app.key), initial);
 });
