@@ -50,6 +50,9 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_DEPLOY_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
 
+      - name: Check membership task queue access
+        run: gcloud tasks queues describe processMembershipClaimsTask --location asia-northeast3 --project ygo-synapse --format='value(state)'
+
       - name: Deploy to Firebase (Hosting, Functions, Rules)
         # 폐기한 DB·작업은 재생성하지 않으며 SQL 시크릿을 함수 탐색에도 전달합니다.
         run: |
