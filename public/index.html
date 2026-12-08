@@ -34,7 +34,7 @@
             } catch (_) { /* 일반 페이지의 인증 초기화는 그대로 진행한다. */ }
         })();
     </script>
-    <link rel="preload" as="script" href="script.js?v=20261205-catalog-identity" fetchpriority="high">
+    <link rel="preload" as="script" href="script.js?v=20261208-provider-link-state" fetchpriority="high">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
@@ -143,7 +143,7 @@
     <link rel="stylesheet" href="styles/management-auto-location.css?v=20261114-auto-location">
     <link rel="stylesheet" href="styles/desktop-card-fields.css?v=20261125-form-actions">
     <link rel="stylesheet" href="styles/card-row-actions.css?v=20261125-form-actions">
-    <link rel="stylesheet" href="styles/settings.css?v=20261202-keyboard-focus">
+    <link rel="stylesheet" href="styles/settings.css?v=20261208-settings-account">
     <link rel="stylesheet" href="styles/dashboard.css?v=20261125-shared-css">
     <link rel="stylesheet" href="styles/search.css?v=20261125-ui-standardization">
     <link rel="stylesheet" href="styles/photo-card-ui.css?v=20261130-candidate-strip">
@@ -1896,11 +1896,19 @@
 
                         <!-- 상단 계정 정보 카드 -->
                         <section class="account-card color-surface-001 shape-rounded-lg" data-account-card
-                            aria-label="계정 정보" hidden>
+                            aria-label="계정 정보">
                             <div class="user-avatar-area shape-capsule color-surface-002 color-text-theme" aria-hidden="true">
                                 <i class="material-icons">person</i>
                             </div>
-                            <div class="account-card__details">
+                            <div class="account-card__details" data-account="signed-out">
+                                <h6 class="account-card__title">로그인이 필요합니다</h6>
+                                <p class="account-card__guide color-text-001">계정 연결 및 데이터 관리는 로그인 후 이용할 수 있습니다.</p>
+                                <div class="account-card__actions">
+                                    <button type="button" class="ui-button color-type001 shape-capsule account-card__action-button"
+                                        onclick="toggleAuthModal()">로그인하기</button>
+                                </div>
+                            </div>
+                            <div class="account-card__details" data-account="signed-in" hidden>
                                 <div class="account-card__nickname-row" data-account="nickname-display">
                                     <button type="button" data-account="nickname-edit-button" aria-label="닉네임 수정"
                                         class="ui-button color-type001 shape-capsule account-card__icon-button account-card__icon-button--edit"
@@ -1959,8 +1967,9 @@
                                 </div>
                                 <div id="google-link-container" class="link-state-box is-unlinked">
                                     <span class="link-status-label">연결됨</span>
-                                    <button id="google-link-btn" class="btn ui-button color-theme settings-provider-link waves-effect"
-                                        onclick="toggleProviderLink('google')">연결</button>
+                                    <button type="button" id="google-link-btn"
+                                        class="ui-button color-theme settings-provider-link waves-effect ui-control--disabled color-disabled"
+                                        onclick="toggleProviderLink('google')" disabled>연결</button>
                                 </div>
                             </div>
 
@@ -1974,8 +1983,9 @@
                                 </div>
                                 <div id="twitter-link-container" class="link-state-box is-unlinked">
                                     <span class="link-status-label">연결됨</span>
-                                    <button id="twitter-link-btn" class="btn ui-button color-theme settings-provider-link waves-effect"
-                                        onclick="toggleProviderLink('twitter')">연결</button>
+                                    <button type="button" id="twitter-link-btn"
+                                        class="ui-button color-theme settings-provider-link waves-effect ui-control--disabled color-disabled"
+                                        onclick="toggleProviderLink('twitter')" disabled>연결</button>
                                 </div>
                             </div>
 
@@ -2496,7 +2506,7 @@
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
     <script src="registration-lookup.js?v=20261205-catalog-identity" defer></script>
-    <script src="script.js?v=20261205-catalog-identity" defer></script>
+    <script src="script.js?v=20261208-provider-link-state" defer></script>
     <div id="inventory-illustration-tooltip" class="inventory-illustration-tooltip color-surface-001 color-text-001 shape-rounded002 shadow-medium" role="tooltip" hidden></div>
     <!-- 인벤토리 필터 팝업 -->
     <section id="inventory-filter-popup" data-overlay-size="small" class="catalog-filter-editor ui-overlay ui-overlay__panel ui-overlay--popup color-surface-001 color-text-001 shape-rounded003 shadow-medium" role="dialog" tabindex="-1" hidden>

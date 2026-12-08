@@ -10532,9 +10532,11 @@ function renderLinkedAccounts(user) {
     if (typeof renderDiscordMembershipHeader === 'function') renderDiscordMembershipHeader();
 
     // 환경설정 페이지 계정 카드 표시 제어
-    const infoCard = getAccountCardElement();
-    if (infoCard) {
-        infoCard.hidden = !user;
+    const signedInDetails = getAccountCardElement('signed-in');
+    const signedOutDetails = getAccountCardElement('signed-out');
+    if (signedInDetails && signedOutDetails) {
+        signedInDetails.hidden = !user;
+        signedOutDetails.hidden = Boolean(user);
         // 실제 데이터 렌더링은 loadUserData 직후에 수행한다.
         if (!user) {
             getAccountCardElement('nickname-display').hidden = false;
@@ -10662,25 +10664,18 @@ function updateProviderUI(providerKey, isLinked, totalLinked) {
     const btnElem = document.getElementById(`${providerKey}-link-btn`);
     if (!containerElem || !btnElem) return;
 
-    if (isLinked) {
-        containerElem.classList.remove('is-unlinked');
-        containerElem.classList.add('is-linked');
-        btnElem.textContent = '연결 끊기';
-        btnElem.classList.add('red', 'darken-1');
-        // 1개만 연결되어 있으면 끊기 비활성화
-        if (totalLinked <= 1) {
-            btnElem.classList.add('disabled');
-        } else {
-            btnElem.classList.remove('disabled');
-        }
-    } else {
-        containerElem.classList.remove('is-linked');
-        containerElem.classList.add('is-unlinked');
-        btnElem.textContent = '연결';
-        btnElem.classList.remove('red', 'darken-1');
-        btnElem.classList.remove('disabled');
-    }
-    btnElem.disabled = globalThis.AppBackend?.capabilities?.accountLinking === false;
+    const canManageLinks = Boolean(UserStore.user) && globalThis.AppBackend?.capabilities?.accountLinking !== false;
+    const isLastProvider = isLinked && totalLinked <= 1;
+    btnElem.disabled = !canManageLinks || isLastProvider;
+    btnElem.textContent = isLinked ? '연결 끊기' : '연결';
+    containerElem.classList.toggle('is-linked', isLinked);
+    containerElem.classList.toggle('is-unlinked', !isLinked);
+
+    // 활성 버튼에만 Materialize 스타일을 적용해 비활성 버튼의 테마 색상을 유지한다.
+    btnElem.classList.toggle('btn', !btnElem.disabled);
+    const canUnlink = isLinked && !btnElem.disabled;
+    btnElem.classList.toggle('red', canUnlink);
+    btnElem.classList.toggle('darken-1', canUnlink);
 }
 
 function getProviderInstance(providerName) {
