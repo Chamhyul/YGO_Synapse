@@ -7,9 +7,10 @@ const path = require('node:path');
 const {test} = require('node:test');
 const {Pool} = require('pg');
 const {chromium} = require('playwright');
-const {open} = require('../../integration/user-migration/connection.cjs');
+const {projectId,authEmulatorOrigin,openAuthEmulator} = require('../../transition/test/auth-emulator.cjs');
 const {configuration} = require('../../transition/api/config.cjs');
 const {createAuthentication} = require('../../transition/api/auth.cjs');
+const {createDatabase} = require('../../transition/api/db.cjs');
 const {createServer} = require('../../transition/api/server.cjs');
 
 const source = name => fs.readFileSync(path.resolve(__dirname, '../../public', name), 'utf8');
@@ -22,22 +23,21 @@ function readFunction(name) {
   return tail.slice(0, end + 1);
 }
 
-test('미가입 Firebase UID는 기존 약관 화면에서 App Check로 가입하고 두 동의를 보존한다', {timeout:60000}, async () => {
+test('미가입 Firebase UID는 기존 약관 화면에서 App Check로 가입하고 두 동의를 보존한다', {timeout:60000}, async t => {
   const url = new URL(process.env.TEST_ADMIN_DATABASE_URL);
   assert.equal(url.hostname, 'database-test');
   assert.equal(url.pathname, '/demo_synapse_transition_test');
-  assert.equal(process.env.GCLOUD_PROJECT, 'demo-user-migration');
-  assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, 'emulators:9099');
+  const connection = openAuthEmulator();
   const admin = new Pool({connectionString:url.href});
   const runId = randomBytes(16).toString('hex');
-  const connection = open(runId);
   const uid = 'synthetic-supabase-signup';
   const email = uid+'@example.invalid', password = 'synthetic-only-password';
   const allowedOrigins = process.env.TRANSITION_ALLOWED_ORIGINS;
-  let api, browser;
+  const errors = [], requests = [];
+  let api, browser, membershipDatabase;
   try {
     await connection.auth.createUser({uid,email,password});
-    const signin = await fetch('http://emulators:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=synthetic',{
+    const signin = await fetch(authEmulatorOrigin+'/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=synthetic',{
       method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({email,password,returnSecureToken:true}),
     });
     assert.equal(signin.status,200);
@@ -50,13 +50,17 @@ test('미가입 Firebase UID는 기존 약관 화면에서 App Check로 가입�
     await admin.query("insert into app.admin_session_cutover(source_run_id,source,source_epoch,imported) values($1,'rtdb',1,0)",[runId]);
     await admin.query("insert into app.card_api_cutover(run_id,backend,epoch,imported) values($1,'rtdb',1,0)",[runId]);
     await admin.query("insert into app.transition_release(run_id,backend,epoch,review_digest) values($1,'rtdb',1,$2)",[runId,'a'.repeat(64)]);
+    await admin.query("create role signup_member_test login password 'local_test_only' in role synapse_membership_writer");
+    const memberUrl = new URL(url);
+    memberUrl.username = 'signup_member_test';
+    membershipDatabase = createDatabase(memberUrl.href, 2, memberUrl.username);
     url.username = 'synapse_transition_api';
     const config = configuration({TRANSITION_ENV:'test',TRANSITION_AUTH_MODE:'firebase',
-      FIREBASE_PROJECT_ID:'demo-user-migration',DATABASE_URL:url.href});
+      FIREBASE_PROJECT_ID:projectId,DATABASE_URL:url.href});
     const authentication = createAuthentication(config,{
       firebaseAppCheck:()=>({async verifyToken(token){if(token!=='synthetic-check')throw Error('invalid synthetic token');}}),
     });
-    api = createServer({config,authentication});
+    api = createServer({config,authentication,membershipWriter:{database:membershipDatabase}});
     await api.database.ready();
     await new Promise(resolve=>api.server.listen(0,'127.0.0.1',resolve));
     const base = 'http://127.0.0.1:'+api.server.address().port;
@@ -88,7 +92,6 @@ test('미가입 Firebase UID는 기존 약관 화면에서 App Check로 가입�
     browser = await chromium.launch();
     const page = await browser.newPage();
     page.setDefaultTimeout(8000);
-    const errors = [], requests = [];
     page.on('pageerror',error=>errors.push(error.message));
     page.on('request',request=>{
       if (new URL(request.url()).pathname.startsWith('/api/v2/')) requests.push([request.method(),new URL(request.url()).pathname]);
@@ -97,16 +100,16 @@ test('미가입 Firebase UID는 기존 약관 화면에서 App Check로 가입�
       window.syntheticAppCheck = 'synthetic-check';
       const user = {uid,getIdToken:async()=>idToken};
       const auth = {currentUser:user,onAuthStateChanged(fn){queueMicrotask(()=>fn(this.currentUser));}};
-      window.firebase = {apps:[{}],auth:()=>auth,appCheck:()=>({})};
+      window.firebase = {apps:[{name:'[DEFAULT]'}],auth:()=>auth,appCheck:()=>({})};
       window.YgoAuthBootstrap = {appCheckStarted:true};
     },{uid,idToken});
     const pageSource = source('index.html');
     const start = pageSource.indexOf('<div id="signup-modal"');
     const end = pageSource.indexOf('<!-- 가져오기 모달',start);
     assert.ok(start >= 0 && end > start);
-    const modal = pageSource.slice(start,end).replace('<div id="signup-modal"','<div hidden id="signup-modal"');
+    const modal = pageSource.slice(start,end);
     const functions = ['callApi','requestApi','awaitApiPreparation','openServiceRegistration','clearServiceRegistration',
-      'toggleRegistrationButton','setRegistrationSaving','completeServiceRegistration'].map(readFunction).join('\n');
+      'setServiceLoginPending','toggleRegistrationButton','setRegistrationSaving','completeServiceRegistration'].map(readFunction).join('\n');
     await page.route(base+'/signup-fixture',route=>route.fulfill({contentType:'text/html',body:`<!doctype html><meta charset="utf-8">
       <div id="home-unauth-content">로그인 필요</div><div id="home-auth-content" hidden>회원 인벤토리</div><span id="login-sub-msg"></span>
       <div id="auth-modal"></div>${modal}
@@ -116,15 +119,20 @@ test('미가입 Firebase UID는 기존 약관 화면에서 App Check로 가입�
       const CardListCache={rememberResponse(){}}, cardRequestPromises=new Map();
       let isAppConfigured=false, cardCacheRevision=0, authStateRevision=0, registrationSaving=false;
       let pendingRegistrationUser=null,pendingConsentVersions=null;
+      let loginInProgress=false,registrationCheckPending=false,pendingServiceAuthUser=null;
+      let serviceLoginFailureCode=null,serviceLoginPending=false;
       function updateNormalizedNames(){} function updatePackNamesCache(){} function applyMembershipStatus(){}
       function getAppModal(node){return {options:{},open(){node.hidden=false;},close(){node.hidden=true;}};}
       const M={Modal:{getInstance:getAppModal}};
       function applyUserData(){} function updateUserInfoCard(){} function renderLinkedAccounts(){}
       function syncMembershipHeader(){} function showLoading(){} function showToast(){}
+      function toggleAuthModal(){throw Error('합성 로그인 실패: '+serviceLoginFailureCode);}
+      function toggleLoginBtn(){}
       function applyServiceAuthState(user){UserStore.user=user;} function refreshNoticeReadState(){}
       async function getApiAppCheckToken(){return window.syntheticAppCheck;}
       ${functions}
-      </script><script>${source('backend/supabase.js')}</script><script>AppBackend.initAuth();</script>`}));
+      </script><script>${source('backend/inventory-state.js')}</script><script>${source('backend/supabase.js')}</script>
+      <script>AppBackend.initAuth();</script>`}));
     await page.goto(base+'/signup-fixture');
     await page.locator('#signup-modal').waitFor({state:'visible'});
     const button = page.locator('#signup-complete-btn');
@@ -160,11 +168,14 @@ test('미가입 Firebase UID는 기존 약관 화면에서 App Check로 가입�
     await page.locator('#home-auth-content').waitFor({state:'visible'});
     assert.equal(await page.locator('#signup-modal').isVisible(),false);
     assert.deepEqual(errors,[]);
+  } catch (error) {
+    if (errors.length || requests.length) t.diagnostic(JSON.stringify({ errors, requests }));
+    throw error;
   } finally {
     if (allowedOrigins === undefined) delete process.env.TRANSITION_ALLOWED_ORIGINS;
     else process.env.TRANSITION_ALLOWED_ORIGINS = allowedOrigins;
     await browser?.close();
     await api?.close();
-    await Promise.all([admin.end(),connection.close()]);
+    await Promise.all([admin.end(),membershipDatabase?.close(),connection.close()]);
   }
 });

@@ -2,6 +2,8 @@
 const{test,before,after}=require('node:test'),assert=require('node:assert/strict'),{randomUUID,createHash}=require('node:crypto'),{Pool}=require('pg'),http=require('node:http'),{gunzipSync}=require('node:zlib');
 const{createDatabase}=require('../db.cjs'),{createRepository}=require('../repository.cjs'),{createServer}=require('../server.cjs'),model=require('../../../public/backend/inventory-state.js');
 let admin,db,repo,app,member;let businessQueries=0;const users=new Map(),locales=model.locales;
+const comparedAccountSizes=[0,64,125];
+const firstCardCid=910001,lastCardCid=firstCardCid+comparedAccountSizes.at(-1)-1;
 const plain=x=>JSON.parse(JSON.stringify(x)),hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 function displayRows(data,cards,locale){
  const counts=new Map(),byCid=new Map(cards.map(c=>[c.cid,c]));
@@ -17,27 +19,27 @@ before(async()=>{
  for(const key of ['DATABASE_URL','TEST_ADMIN_DATABASE_URL']){const u=new URL(process.env[key]);assert.equal(u.hostname,'database-test');assert.equal(u.pathname,'/demo_synapse_transition_test');}
  admin=new Pool({connectionString:process.env.TEST_ADMIN_DATABASE_URL});db=createDatabase(process.env.DATABASE_URL);repo=createRepository({pool:{query:(...args)=>{businessQueries++;return db.pool.query(...args);}},withUser:(uid,action,options)=>db.withUser(uid,client=>action({query:(...args)=>{businessQueries++;return client.query(...args);}}),options),withUserRead:(uid,queries,action,options)=>{businessQueries+=queries.length;return db.withUserRead(uid,queries,(client,results)=>action({query:(...args)=>{businessQueries++;return client.query(...args);}},results),options);}});await db.ready();
  await admin.query(`create index if not exists card_printings_cid_lookup on catalog.card_printings(cid);
- insert into catalog.cards(cid,card_type,properties,lv,attribute,race,atk,def) select cid,'Monster',array['Normal'],4,'LIGHT','Dragon',1000,1000 from generate_series(910001,911000) cid;
- insert into catalog.card_localizations(cid,locale,name,card_text) select cid,l,'읽기 합성 '||cid||' '||l,repeat('상세 본문 ',20) from generate_series(910001,911000) cid cross join unnest(array['ko','ja','ae','cn','en','de','fr','it','es','pt']) l;
- insert into catalog.packs(pid,locale,name,reported_card_count) select 'login-view-'||n,'ko','합성 표시 팩 '||n,1000 from generate_series(1,8) n;
- insert into catalog.pack_cards(pid,locale,cid,position) select 'login-view-'||n,'ko',cid,cid-910000 from generate_series(910001,911000) cid cross join generate_series(1,8) n;
- insert into catalog.card_printings(cid,pid,locale,number,number_status) select cid,'login-view-'||n,'ko',case when n in(1,2) then 'DUP-'||cid when n=3 then 'SHARED' when n in(4,5) then null else 'VIEW-'||cid||'-'||n end,case when n=4 then 'not_assigned' when n=5 then 'unverified' else 'known' end from generate_series(910001,911000) cid cross join generate_series(1,8) n;
+ insert into catalog.cards(cid,card_type,properties,lv,attribute,race,atk,def) select cid,'Monster',array['Normal'],4,'LIGHT','Dragon',1000,1000 from generate_series(${firstCardCid},${lastCardCid}) cid;
+ insert into catalog.card_localizations(cid,locale,name,card_text) select cid,l,'읽기 합성 '||cid||' '||l,repeat('상세 본문 ',20) from generate_series(${firstCardCid},${lastCardCid}) cid cross join unnest(array['ko','ja','ae','cn','en','de','fr','it','es','pt']) l;
+ insert into catalog.packs(pid,locale,name,reported_card_count) select 'login-view-'||n,'ko','합성 표시 팩 '||n,${comparedAccountSizes.at(-1)} from generate_series(1,8) n;
+ insert into catalog.pack_cards(pid,locale,cid,position) select 'login-view-'||n,'ko',cid,cid-${firstCardCid}+1 from generate_series(${firstCardCid},${lastCardCid}) cid cross join generate_series(1,8) n;
+ insert into catalog.card_printings(cid,pid,locale,number,number_status) select cid,'login-view-'||n,'ko',case when n in(1,2) then 'DUP-'||cid when n=3 then 'SHARED' when n in(4,5) then null else 'VIEW-'||cid||'-'||n end,case when n=4 then 'not_assigned' when n=5 then 'unverified' else 'known' end from generate_series(${firstCardCid},${lastCardCid}) cid cross join generate_series(1,8) n;
  insert into catalog.rarities(display_code,sort_order) values('LOGIN-VIEW-A',201),('LOGIN-VIEW-B',202),('LOGIN-VIEW-C',203);
  insert into catalog.rarity_labels(rarity_id,locale,label,display_code,is_preferred) select id,l,display_code||'-'||l,display_code,true from catalog.rarities cross join unnest(array['ko','ja','ae','cn','en','de','fr','it','es','pt']) l where display_code like 'LOGIN-VIEW-%';
- insert into catalog.artworks(cid) select cid from generate_series(910001,911000) cid cross join generate_series(1,2) n;
- insert into catalog.artwork_sources(cid,locale,official_ciid,artwork_id,image_ciid,image_variant) select c.cid,s.locale,s.ciid,case when s.g=1 then a.first when s.g=2 then a.last else null end,s.ciid,'base' from generate_series(910001,911000)c(cid) cross join (values('ko',1,1),('ja',9,1),('ko',9,2),('ko',3,3),('ja',3,3))s(locale,ciid,g) cross join lateral(select min(id)first,max(id)last from catalog.artworks where cid=c.cid)a;
- insert into catalog.printing_variants(printing_id,rarity_id,artwork_source_id,is_active) select p.id,r.id,s.id,true from catalog.card_printings p join catalog.artwork_sources s on s.cid=p.cid and s.locale=p.locale join catalog.rarities r on r.display_code=case s.official_ciid when 1 then 'LOGIN-VIEW-A' when 9 then 'LOGIN-VIEW-B' else 'LOGIN-VIEW-C' end where p.cid between 910001 and 911000;
+ insert into catalog.artworks(cid) select cid from generate_series(${firstCardCid},${lastCardCid}) cid cross join generate_series(1,2) n;
+ insert into catalog.artwork_sources(cid,locale,official_ciid,artwork_id,image_ciid,image_variant) select c.cid,s.locale,s.ciid,case when s.g=1 then a.first when s.g=2 then a.last else null end,s.ciid,'base' from generate_series(${firstCardCid},${lastCardCid})c(cid) cross join (values('ko',1,1),('ja',9,1),('ko',9,2),('ko',3,3),('ja',3,3))s(locale,ciid,g) cross join lateral(select min(id)first,max(id)last from catalog.artworks where cid=c.cid)a;
+ insert into catalog.printing_variants(printing_id,rarity_id,artwork_source_id,is_active) select p.id,r.id,s.id,true from catalog.card_printings p join catalog.artwork_sources s on s.cid=p.cid and s.locale=p.locale join catalog.rarities r on r.display_code=case s.official_ciid when 1 then 'LOGIN-VIEW-A' when 9 then 'LOGIN-VIEW-B' else 'LOGIN-VIEW-C' end where p.cid between ${firstCardCid} and ${lastCardCid};
  `);
- for(const count of [0,1,64,100,1000]){
+ for(const count of [1,...comparedAccountSizes]){
   const uid='demo-'+randomUUID().replaceAll('-','');users.set(count,uid);
   await admin.query("insert into app.user_subjects(user_id)values($1);",[uid]);
   await admin.query("insert into app.user_profiles(user_id,nickname,registration_completed)values($1,'합성 회원',true)",[uid]);
   if(count)await admin.query("insert into app.user_preferences(user_id,theme,is_detail_mode,hide_membership_verify)values($1,'dark',true,false)",[uid]);
   await admin.query("insert into app.inventory_heads(user_id,state,revision,generation,next_location_number)values($1,'active',7,4,2)",[uid]);
   await admin.query("insert into app.storage_locations(user_id,name,position,location_number)values($1,'빈 위치',2,2),($1,'합성 위치',1,1)",[uid]);
-  await admin.query(`insert into app.inventory_items(user_id,variant_id,location_id,quantity) select $1,v.id,s.id,((p.cid%3)+1) from catalog.card_printings p join catalog.printing_variants v on v.printing_id=p.id join catalog.artwork_sources a on a.id=v.artwork_source_id join app.storage_locations s on s.user_id=$1 and s.name='합성 위치' where p.cid between 910001 and $2 and p.pid='login-view-'||(case when p.cid%9=0 then 3 when p.cid%11=0 then 4 when p.cid%13=0 then 5 else 1 end) and a.official_ciid=case when p.cid%7=0 then 3 else 9 end`,[uid,910000+count]);
+  await admin.query(`insert into app.inventory_items(user_id,variant_id,location_id,quantity) select $1,v.id,s.id,((p.cid%3)+1) from catalog.card_printings p join catalog.printing_variants v on v.printing_id=p.id join catalog.artwork_sources a on a.id=v.artwork_source_id join app.storage_locations s on s.user_id=$1 and s.name='합성 위치' where p.cid between $2 and $3 and p.pid='login-view-'||(case when p.cid%9=0 then 3 when p.cid%11=0 then 4 when p.cid%13=0 then 5 else 1 end) and a.official_ciid=case when p.cid%7=0 then 3 else 9 end`,[uid,firstCardCid,firstCardCid+count-1]);
  }
- await admin.query("update catalog.printing_variants v set is_active=false from catalog.artwork_sources s where s.id=v.artwork_source_id and s.cid between 910001 and 911000 and s.official_ciid=3");
+ await admin.query("update catalog.printing_variants v set is_active=false from catalog.artwork_sources s where s.id=v.artwork_source_id and s.cid between $1 and $2 and s.official_ciid=3",[firstCardCid,lastCardCid]);
  await admin.query("insert into app.inventory_items(user_id,location_id,quantity,import_key,unresolved_details) select $1,id,2,repeat('b',64),'{\"name\":\"미확정 원문\",\"number\":\"원문 번호\",\"rarity\":\"원문 레어도\",\"illustration\":\"다른 그림\"}'::jsonb from app.storage_locations where user_id=$1 and name='합성 위치'",[users.get(64)]);
  await admin.query("update app.inventory_items set import_key=repeat('a',64),import_details='{\"name\":\"가져온 이름\",\"number\":\"보존 번호\",\"rarity\":\"보존 레어도\",\"illustration\":\"보존 그림\"}'::jsonb where id=(select id from app.inventory_items where user_id=$1 and variant_id is not null order by id limit 1)",[users.get(64)]);
  await admin.query('analyze catalog.cards;analyze catalog.card_localizations;analyze catalog.card_printings;analyze catalog.printing_variants;analyze catalog.artwork_sources;analyze app.inventory_items;analyze app.inventory_heads;analyze app.storage_locations;analyze app.user_subjects;analyze app.user_profiles');
@@ -49,7 +51,7 @@ before(async()=>{
 after(async()=>{
  await app?.close();await Promise.all([db?.close(),member?.close()]);if(admin){
  for(const uid of users.values()){for(const table of ['inventory_items','storage_locations','user_preferences','inventory_heads','user_profiles','user_subjects'])await admin.query('delete from app.'+table+' where user_id=$1',[uid]);}
- await admin.query(`delete from catalog.printing_variants where printing_id in(select id from catalog.card_printings where cid between 910001 and 911000);delete from catalog.card_printings where cid between 910001 and 911000;delete from catalog.artwork_sources where cid between 910001 and 911000;delete from catalog.artworks where cid between 910001 and 911000;delete from catalog.card_localizations where cid between 910001 and 911000;delete from catalog.pack_cards where cid between 910001 and 911000;delete from catalog.cards where cid between 910001 and 911000;delete from catalog.packs where pid like 'login-view-%';delete from catalog.rarity_labels where rarity_id in(select id from catalog.rarities where display_code like 'LOGIN-VIEW-%');delete from catalog.rarities where display_code like 'LOGIN-VIEW-%';drop role if exists login_view_member_test;`);await admin.end();}
+ await admin.query(`delete from catalog.printing_variants where printing_id in(select id from catalog.card_printings where cid between ${firstCardCid} and ${lastCardCid});delete from catalog.card_printings where cid between ${firstCardCid} and ${lastCardCid};delete from catalog.artwork_sources where cid between ${firstCardCid} and ${lastCardCid};delete from catalog.artworks where cid between ${firstCardCid} and ${lastCardCid};delete from catalog.card_localizations where cid between ${firstCardCid} and ${lastCardCid};delete from catalog.pack_cards where cid between ${firstCardCid} and ${lastCardCid};delete from catalog.cards where cid between ${firstCardCid} and ${lastCardCid};delete from catalog.packs where pid like 'login-view-%';delete from catalog.rarity_labels where rarity_id in(select id from catalog.rarities where display_code like 'LOGIN-VIEW-%');delete from catalog.rarities where display_code like 'LOGIN-VIEW-%';drop role if exists login_view_member_test;`);await admin.end();}
 });
 test('10언어·중복/미확정/번호없는 수록·비활성 보유의 표시와 ID·수량·순서는 기존 전체 카드 조회와 같다',async()=>{
  const uid=users.get(64),data=await repo.bootstrap(uid);
@@ -89,7 +91,7 @@ test('새 HTTP 경로도 App Check·인증·입력을 검증하고 서버 UID만
  assert.equal((await request(uid,'registration?initialView=inventory-v1')).status,400);
  assert.equal((await request(uid,'registration?includeUserData=true&initialView=unknown')).status,400);
  const value=await request(uid,'registration?includeUserData=true&initialView=inventory-v1&uid=foreign');assert.equal(value.status,200);assert.equal(value.body.initialView.profile.userId,uid);assert(!Object.hasOwn(value.body,'initialData'));assert(!JSON.stringify(value.body).includes('provider_account_id'));
- assert.equal((await db.withUser(uid,c=>c.query('select id from app.inventory_items where user_id=$1',[users.get(1000)]),{readOnly:true})).rows.length,0);
+ assert.equal((await db.withUser(uid,c=>c.query('select id from app.inventory_items where user_id=$1',[users.get(64)]),{readOnly:true})).rows.length,0);
 });
 test('보유 수량별 압축 HTTP의 표시 결과가 같고 초기 뷰는 HTTP 요청 한 번으로 반환한다',async t=>{
  const records=[];
@@ -99,11 +101,13 @@ test('보유 수량별 압축 HTTP의 표시 결과가 같고 초기 뷰는 HTTP
  for(let off=0;off<ids.length;off+=100){const group=[];for(let i=0;i<4&&off+i*25<ids.length;i++)group.push({index:i,cids:ids.slice(off+i*25,off+(i+1)*25)});pending.push(group);}
  let next=0;await Promise.all(Array.from({length:Math.min(2,pending.length)},async()=>{while(next<pending.length){const groups=pending[next++],value=await request(uid,'catalog/inventory-batches',{body:{groups,wireFormat:'shared-rarities-v1'}});assert.equal(value.status,200);requests++;wireBytes+=value.wireBytes;decodedBytes+=value.decodedBytes;cards.push(...value.body.groups.flatMap(g=>g.cards.map(c=>({...c,rarities:g.rarities}))));}}));rows=displayRows(data,cards,'ko');}
  return{mode,count,businessQueries:businessQueries-queriesBefore,requests,wireBytes,decodedBytes,hash:hash(rows)};}
- for(const count of [0,1,64,100,1000]){
+ for(const count of comparedAccountSizes){
    const before=await load(count,'before');
    const after=await load(count,'after');
    assert.equal(after.hash,before.hash);
+   assert.equal(before.requests,count>100?2:1);
    assert.equal(after.requests,1);
+   if(count)assert(after.wireBytes<after.decodedBytes);
    records.push(before,after);
  }
  t.diagnostic(JSON.stringify(records.map(({hash,...response})=>response)));

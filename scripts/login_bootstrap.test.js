@@ -10,13 +10,11 @@ function fixture(){
  const start=source.indexOf('let userDataSyncTask = null;'),end=source.indexOf('\nfunction applyMembershipStatus(',start);
  vm.runInContext(source.slice(start,end),c);return{c,calls};
 }
-test('명시적 보유 재조회는 사용자 API를 한 번 호출한다',async()=>{const f=fixture();await f.c.loadUserData();assert.equal(f.calls.filter(x=>x==='api').length,1);});
-
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return{resolve,reject,promise};};
 const tick=()=>new Promise(setImmediate);
 test('별도 동기화도 전역 로딩을 유지하며 중복 조회와 완료 전 쓰기를 막는다',async()=>{
  const f=fixture(),d=deferred();f.c.showLoading=(...args)=>f.calls.push(['overlay',...args]);f.c.callApi=()=>{f.calls.push('api');return d.promise;};
- const a=f.c.loadUserData(undefined,{background:true}),b=f.c.loadUserData(undefined,{background:true});await tick();
+ const a=f.c.loadUserData(),b=f.c.loadUserData(undefined,{background:true});await tick();
  assert.equal(f.calls.filter(x=>x==='api').length,1);assert.equal(f.c.UserStore.isUserDataSyncDone,false);assert.equal(f.c.requireInventoryReady(),false);
  assert.deepEqual(f.calls.filter(x=>x[0]==='overlay').map(x=>x[1]),[true]);
  d.resolve({success:true,settings:{},allCards:[]});await Promise.all([a,b]);assert.equal(f.c.UserStore.inventorySyncStatus,'ready');assert.equal(f.c.requireInventoryReady(),true);

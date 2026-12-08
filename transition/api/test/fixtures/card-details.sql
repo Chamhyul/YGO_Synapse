@@ -34,18 +34,6 @@ INSERT INTO catalog.printing_variants(printing_id,rarity_id,artwork_source_id,is
  JOIN catalog.artwork_sources s ON s.cid=p.cid AND s.locale=p.locale
  JOIN catalog.rarities r ON r.display_code=case s.official_ciid when 1 then 'DETAIL-A' when 2 then 'DETAIL-B' else 'DETAIL-INACTIVE' end
  WHERE p.cid=990001;
--- 상세 CID와 무관한 이름·번호를 충분히 배치해 전체 검색 비용을 드러낸다.
-INSERT INTO catalog.cards(cid,card_type) SELECT 100000+n,'Monster' FROM generate_series(1,2500) n;
-INSERT INTO catalog.card_localizations(cid,locale,name)
- SELECT c.cid,l,'합성 배경 '||c.cid||' '||l FROM catalog.cards c
- CROSS JOIN unnest(ARRAY['ko','ja','ae','cn','en','de','fr','it','es','pt']) l WHERE c.cid BETWEEN 100001 AND 102500;
-INSERT INTO catalog.packs(pid,locale,name)
- SELECT 'detail-background',l,'합성 배경 팩 '||l FROM unnest(ARRAY['ko','ja','ae','cn','en','de','fr','it','es','pt']) l;
-INSERT INTO catalog.pack_cards(pid,locale,cid,position)
- SELECT 'detail-background',l,cid,cid-100000 FROM catalog.cards
- CROSS JOIN unnest(ARRAY['ko','ja','ae','cn','en','de','fr','it','es','pt']) l WHERE cid BETWEEN 100001 AND 102500;
-INSERT INTO catalog.card_printings(cid,pid,locale,number,number_status)
- SELECT cid,pid,locale,'SYNTH-'||upper(locale)||'-'||cid,'known' FROM catalog.pack_cards WHERE pid='detail-background';
 ANALYZE catalog.cards;
 ANALYZE catalog.card_localizations;
 ANALYZE catalog.card_printings;

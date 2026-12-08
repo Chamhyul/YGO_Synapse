@@ -120,36 +120,27 @@ test('키보드의 visualViewport 변화는 공통 가용 높이와 상단 위�
   assert.equal(f.html.style['--overlay-viewport-top'], '60px');
 });
 
-test('화면 경계의 팝업은 앵커 위로 배치하며 다시 열면 늦은 닫힘을 취소한다', async () => {
+test('화면 경계의 팝업은 앵커 위에 배치되고 마지막 닫힘만 제거 콜백을 실행한다', async () => {
   const f = fixture();
   const panel = f.element('ui-overlay--popup');
   const trigger = { getBoundingClientRect: () => ({ left: 550, top: 700, bottom: 730 }) };
+  let removed = 0;
   f.api.openPopup(panel, trigger);
   assert.equal(panel.style.left, '184px');
   assert.equal(panel.style.top, '452px');
   await f.flush(panel);
-  f.api.closePopup(panel);
-  f.api.openPopup(panel, trigger);
-  await f.flush(panel);
-  assert.equal(panel.hidden, false);
-  assert.notEqual(panel.style.display, 'none');
-  f.api.closePopup(panel); await f.flush(panel);
-  assert.equal(panel.hidden, true);
-  assert.equal(panel.style.display, undefined);
-});
-
-
-test('팝업 재열기는 이전 DOM 제거를 취소하며 최종 종료만 콜백을 실행한다', async () => {
-  const f = fixture();
-  const panel = f.element('ui-overlay--popup');
-  let removed = 0;
-  f.api.openPopup(panel); await f.flush(panel);
   f.api.closePopup(panel, () => removed++);
   assert.equal(panel.inert, true);
-  f.api.openPopup(panel); await f.flush(panel);
+  f.api.openPopup(panel, trigger);
+  await f.flush(panel);
   assert.equal(panel.inert, false);
+  assert.equal(panel.hidden, false);
+  assert.notEqual(panel.style.display, 'none');
   assert.equal(removed, 0);
-  f.api.closePopup(panel, () => removed++); await f.flush(panel);
+  f.api.closePopup(panel, () => removed++);
+  await f.flush(panel);
+  assert.equal(panel.hidden, true);
+  assert.equal(panel.style.display, undefined);
   assert.equal(removed, 1);
 });
 
@@ -178,13 +169,13 @@ test('스크롤 시 열린 팝업의 앵커를 다시 따라가고 제거된 팝
   assert.equal(panel.style.top, '78px');
 });
 
-function sizeFixture({ reduced = false, sheet = false, popup = false } = {}) {
+function sizeFixture({ reduced = false, popup = false } = {}) {
   let mutationCallback, resizeCallback;
   const observed = new Set();
   const animations = [];
   const panel = {
     nodeType: 1, isConnected: true, height: 400, width: 600, hidden: false, activeAnimation: null,
-    matches: selector => selector === '.ui-overlay__panel' || selector.includes(popup ? '.ui-overlay--popup' : sheet ? '.ui-overlay--sheet' : '.ui-overlay--modal'),
+    matches: selector => selector === '.ui-overlay__panel' || selector.includes(popup ? '.ui-overlay--popup' : '.ui-overlay--modal'),
     closest: selector => selector.includes('.ui-overlay__panel') ? panel : panel.hidden ? panel : null,
     contains: node => node === panel || node === body,
     querySelectorAll: () => [],
@@ -237,23 +228,21 @@ test('팝업 내용 전환도 감소된 모션에서는 즉시 높이를 반영�
   assert.equal(f.panel.height, 220);
 });
 
-for (const sheet of [false, true]) {
-  test(`${sheet ? '시트' : '모달'} 내용의 확대·축소는 200ms로 전환하고 자연 높이로 돌아온다`, async () => {
-    const f = sizeFixture({ sheet });
-    f.change(700);
-    assert.equal(f.animations[0].frames[0].height, '400px');
-    assert.equal(f.animations[0].frames[1].height, '700px');
-    assert.equal(f.animations[0].options.duration, 200);
-    assert.equal(f.animations[0].options.easing, 'ease');
-    assert.equal(f.animations[0].options.fill, undefined, '완료 후 고정 높이를 남기지 않는다');
-    await f.flush();
-    f.change(260);
-    assert.equal(f.animations[1].frames[0].height, '700px');
-    assert.equal(f.animations[1].frames[1].height, '260px');
-    await f.flush(); f.resize();
-    assert.equal(f.animations.length, 2, '관찰자의 후속 알림은 중복 전환하지 않는다');
-  });
-}
+test('패널 내용의 확대·축소는 200ms로 전환하고 자연 높이로 돌아온다', async () => {
+  const f = sizeFixture();
+  f.change(700);
+  assert.equal(f.animations[0].frames[0].height, '400px');
+  assert.equal(f.animations[0].frames[1].height, '700px');
+  assert.equal(f.animations[0].options.duration, 200);
+  assert.equal(f.animations[0].options.easing, 'ease');
+  assert.equal(f.animations[0].options.fill, undefined, '완료 후 고정 높이를 남기지 않는다');
+  await f.flush();
+  f.change(260);
+  assert.equal(f.animations[1].frames[0].height, '700px');
+  assert.equal(f.animations[1].frames[1].height, '260px');
+  await f.flush(); f.resize();
+  assert.equal(f.animations.length, 2, '관찰자의 후속 알림은 중복 전환하지 않는다');
+});
 
 test('높이 전환 중 새 내용은 현재 보이는 높이에서 이어지고 늦은 완료는 무시한다', async () => {
   const f = sizeFixture();

@@ -4,9 +4,17 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { updateAccountClaims, membershipClaim, mergeClaims } = require('../services/membershipClaims');
 
-test('미검증 멤버십은 active claim으로 승격하지 않으며 관리자 혜택과 분리된다', () => {
+test('권한 claim은 검증된 멤버십만 사용하고 속성 순서에 관계없이 권한 버전을 유지한다', () => {
   assert.equal(membershipClaim({ membership: { status: 'active', type: 'csv' }, version: 'old' }).active, false);
   assert.deepEqual(membershipClaim({ version: '0' }), { v: 1, active: false, provider: 'none', version: '0' });
+
+  const membership = { type: 'csv', status: 'active', levelName: '합성 등급', verificationVersion: 2,
+    verificationProvider: 'youtube', userChannelId: 'UC' + 'a'.repeat(22) };
+  const reordered = Object.fromEntries(Object.entries(membership).reverse());
+  const claim = membershipClaim({ membership });
+  assert.equal(claim.active, true);
+  assert.deepEqual(membershipClaim({ membership: reordered }), claim);
+  assert.notEqual(membershipClaim({ membership: { ...membership, levelName: '다른 등급' } }).version, claim.version);
 });
 
 test('claims 전체 1000바이트 제한은 UTF-8로 검사하고 기존 claims를 버리지 않는다', () => {

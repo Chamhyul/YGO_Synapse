@@ -11,13 +11,16 @@ after(async()=>{
  await db?.close();if(admin){for(const uid of users)for(const table of ['inventory_items','storage_locations','user_preferences','inventory_heads','user_profiles','user_subjects'])await admin.query('delete from app.'+table+' where user_id=$1',[uid]);await admin.end();}
 });
 test('한 묶음의 실제 UID·읽기 전용·RR과 RLS를 보존하고 같은 연결에서 UID를 회수한다',async()=>{
+ assert.equal(db.pool.options.idleTimeoutMillis,120_000);
  let pid;
  for(const uid of users){
   const result=await db.readUser(uid,`select current_setting('synapse.uid') as uid,current_setting('transaction_isolation') as isolation,
    current_setting('transaction_read_only') as readonly,pg_backend_pid() as pid,
    (select count(*)::int from app.inventory_items where user_id<>$1) as foreign_count,
    (select count(*)::int from app.inventory_items where user_id=$1) as own_count`);
-  const row=result.rows[0];assert.equal(row.uid,uid);assert.equal(row.isolation,'repeatable read');assert.equal(row.readonly,'on');assert.equal(row.foreign_count,0);assert.equal(row.own_count,1);pid=row.pid;
+  const row=result.rows[0];assert.equal(row.uid,uid);assert.equal(row.isolation,'repeatable read');assert.equal(row.readonly,'on');assert.equal(row.foreign_count,0);assert.equal(row.own_count,1);
+  if(pid!==undefined)assert.equal(row.pid,pid);
+  pid=row.pid;
   const outside=(await db.pool.query("select pg_backend_pid() pid,nullif(current_setting('synapse.uid',true),'') uid")).rows[0];assert.equal(outside.pid,pid);assert.equal(outside.uid,null);
  }
 });

@@ -7,8 +7,7 @@ const { createServer } = require('node:http');
 const path = require('node:path');
 const { test } = require('node:test');
 const { Pool } = require('pg');
-const { initializeApp, deleteApp } = require('firebase-admin/app');
-const { getAuth } = require('firebase-admin/auth');
+const { authEmulatorOrigin, openAuthEmulator } = require('../../transition/test/auth-emulator.cjs');
 const { createAdminRouteHandlers } = require('../services/adminPageRuntime');
 const { createSupabaseAdminSessionStore } = require('../services/supabaseAdminSessions');
 const { IDLE_MS, ABSOLUTE_MS } = require('../services/adminPageSession');
@@ -49,9 +48,8 @@ test('Supabase 관리자 세션은 같은 Firebase 쿠키의 권한 회수, 만�
   const dbUrl = new URL(process.env.TEST_ADMIN_DATABASE_URL);
   assert.equal(dbUrl.hostname, 'database-test');
   assert.equal(dbUrl.pathname, '/demo_synapse_transition_test');
-  assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, 'auth-test:9099');
-  const app = initializeApp({ projectId: 'demo-synapse-transition' }, 'admin-session-integration');
-  const auth = getAuth(app);
+  const authEmulator = openAuthEmulator();
+  const { auth } = authEmulator;
   const db = new Pool({ connectionString: dbUrl.href });
   dbUrl.username = 'synapse_admin_session_api';
   const pool = new Pool({ connectionString: dbUrl.href });
@@ -89,7 +87,7 @@ test('Supabase 관리자 세션은 같은 Firebase 쿠키의 권한 회수, 만�
       ...options, requestOrigin: new URL(BACKEND_URL).origin,
     });
     const signIn = async (uid, cookie, stream) => {
-      const response = await fetch('http://auth-test:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=synthetic', {
+      const response = await fetch(authEmulatorOrigin + '/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=synthetic', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ email: uid + '@example.invalid', password, returnSecureToken: true }),
       });
@@ -174,6 +172,6 @@ test('Supabase 관리자 세션은 같은 Firebase 쿠키의 권한 회수, 만�
     await Promise.all(servers.map(server => server.close()));
     await pool.end();
     await db.end();
-    await deleteApp(app);
+    await authEmulator.close();
   }
 });

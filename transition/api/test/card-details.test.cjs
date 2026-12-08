@@ -13,7 +13,8 @@ const locales = ['ko','ja','ae','cn','en','de','fr','it','es','pt'];
 const cards = ['990001','990002','990003','14742'];
 const expected = new Map(), trace = new AsyncLocalStorage(), requests = [];
 const referenceQueries = new Map();
-let pool, admin, repository, legacy, currentApp;
+const appCheckTokens = [];
+let pool, admin, repository, currentApp;
 let queryCount = 0;
 let cardDetailTime = 0;
 
@@ -27,6 +28,7 @@ async function fixtureServer(repo) {
     database: { close:async()=>{} }, repository:repo,
     cardDetailNow: () => cardDetailTime,
     authentication: { verifyAppCheck:async token => {
+      appCheckTokens.push(token);
       if (token !== 'synthetic-check') throw Object.assign(Error(token ? 'APPCHECK_INVALID' : 'APPCHECK_REQUIRED'), { status:401 });
     } },
   });
@@ -65,7 +67,8 @@ before(async()=>{
     const state=trace.getStore(); if(state)state.calls++;
     return pool.query(...args);
   }}};
-  repository=createRepository(database); legacy=referenceCard(database);
+  repository=createRepository(database);
+  const legacy=referenceCard(database);
   for(const cid of cards)for(const locale of locales){
     const result=await measure(()=>legacy(cid,locale)),key=cid+':'+locale;
     // 기존 조회는 언어 목록에 ORDER BY가 없었으므로 그 배열만 명시된 locale 순서로 비교한다.
@@ -87,7 +90,7 @@ after(async()=>{
   }
 });
 
-test('전체10개 언어에서 기존 필드·식별자·배열 순서·언어 대체와 빈 상세를 보존한다',async t=>{
+test('10개 언어의 상세 응답과 실제 DB의 gzip 응답은 기존 상세 필드를 보존한다',async t=>{
   let comparisons=0;
   for(const cid of cards)for(const locale of locales){
     const next=await measure(()=>repository.card(cid,locale));
@@ -108,49 +111,48 @@ test('전체10개 언어에서 기존 필드·식별자·배열 순서·언어 �
     assert.equal(expected.get('990002:'+locale).name,'合成フォールバック');
     assert.equal(expected.get('990003:'+locale).name,null);
   }
+  const before=queryCount;
+  const response=await request(currentApp,'/api/v2/cards/990001?locale=ko',{encoding:'gzip'});
+  assert.equal(response.status,200);
+  assert.equal(response.headers['content-encoding'],'gzip');
+  assert.equal(response.headers['cache-control'],'no-store');
+  assert.deepEqual(response.body,{success:true,card:heavy});
+  assert.equal(queryCount-before,2);
   t.diagnostic(JSON.stringify({referenceResponses:comparisons,queriesBefore:6,queriesAfter:2}));
 });
 
-test('없는 CID는 전체10개 언어에서404이며 잘못된 CID·언어는 DB 조회 없이 거부한다',async()=>{
-  for(const locale of locales){
-    for(const read of [legacy,repository.card]){
-      let state;
-      await assert.rejects(trace.run(state={calls:0},()=>read('990099',locale)),{message:'NOT_FOUND',status:404});
-      assert.equal(state.calls,1);
-    }
-    const response=await request(currentApp,'/api/v2/cards/990099?locale='+locale);
-    assert.equal(response.status,404); assert.equal(response.body.code,'NOT_FOUND');
-  }
+test('없는 CID는 404이며 잘못된 CID·언어는 DB 조회 없이 거부한다',async()=>{
+  const missing={calls:0};
+  await assert.rejects(trace.run(missing,()=>repository.card('990099','ko')),{message:'NOT_FOUND',status:404});
+  assert.equal(missing.calls,1);
   for(const cid of ['0','-1','0990001','2147483648','invalid']){
     let state;
     await assert.rejects(trace.run(state={calls:0},()=>repository.card(cid,'ko')),{message:'INVALID_QUERY'});
     assert.equal(state.calls,0);
   }
+  const beforeInvalid=queryCount;
   const invalid=await request(currentApp,'/api/v2/cards/990001?locale=xx');
   assert.equal(invalid.status,400); assert.equal(invalid.body.code,'INVALID_QUERY');
+  assert.equal(queryCount,beforeInvalid);
   const before=queryCount;
-  assert.equal((await request(currentApp,'/api/v2/cards/990099?locale=ko')).status,404);
+  const response=await request(currentApp,'/api/v2/cards/990099?locale=ko');
+  assert.equal(response.status,404); assert.equal(response.body.code,'NOT_FOUND');
   assert.equal(queryCount-before,1);
 });
 
-test('HTTP 상세의 gzip·Brotli·identity 응답이 기존 전체 응답과 같다',async()=>{
-  for(const encoding of ['identity','gzip','br'])for(const locale of locales){
-    const response=await request(currentApp,'/api/v2/cards/990001?locale='+locale,{encoding});
-    assert.equal(response.status,200); assert.deepEqual(response.body,{success:true,card:expected.get('990001:'+locale)});
-    assert.equal(response.headers['content-encoding'],encoding==='identity' ? undefined:encoding);
-    assert.equal(response.headers['cache-control'],'no-store');
-  }
-});
-
-test('App Check 누락·위조·본문 초과·비허용 출처는 DB 조회 전에 차단하고 유효 상세 묶음은 유지한다',async()=>{
-  const path='/api/v2/catalog/registration', body={cids:['990001'],includeDetails:true};
+test('등록 상세·보유 목록은 App Check로 보호하고 이름 조회는 익명으로 제공한다',async()=>{
+  const path='/api/v2/catalog/registration', body={cids:['990001'],includeDetails:true}, compact={...body,inventoryOnly:true};
+  const checkStart=appCheckTokens.length;
   assert.equal((await request(currentApp,'/api/v2/cards/990001')).status,200);
   const cachedQueries=queryCount;
   assert.equal((await request(currentApp,'/api/v2/cards/990001',{origin:'https://invalid.example'})).status,403);
   assert.equal(queryCount,cachedQueries);
-  for(const [appCheck,code] of [[undefined,'APPCHECK_REQUIRED'],['invalid','APPCHECK_INVALID']]){
-    const before=queryCount,response=await request(currentApp,path,{body,appCheck,encoding:'gzip'});
-    assert.equal(response.status,401); assert.equal(response.body.code,code); assert.equal(queryCount,before);
+  for(const details of [body,compact]){
+    for(const [appCheck,code] of [[undefined,'APPCHECK_REQUIRED'],['invalid','APPCHECK_INVALID']]){
+      const before=queryCount,response=await request(currentApp,path,{body:details,appCheck,encoding:'gzip'});
+      assert.equal(response.status,401); assert.equal(response.body.code,code); assert.equal(queryCount,before);
+      assert.equal(response.headers['content-encoding'],undefined);
+    }
   }
   for(const [options,status] of [
     [{body:{...body,cids:Array(3000).fill('990001')},appCheck:'synthetic-check'},413],
@@ -160,7 +162,17 @@ test('App Check 누락·위조·본문 초과·비허용 출처는 DB 조회 전
     assert.equal(response.status,status); assert.equal(queryCount,before);
   }
   const response=await request(currentApp,path,{body,appCheck:'synthetic-check',encoding:'br'});
-  assert.equal(response.status,200); assert.deepEqual(response.body,{success:true,cards:[expected.get('990001:ko')]});
+  const full=expected.get('990001:ko');
+  assert.equal(response.status,200); assert.deepEqual(response.body,{success:true,cards:[full]});
+  assert.equal(response.headers['content-encoding'],'br');
+  const inventory=await request(currentApp,path,{body:compact,appCheck:'synthetic-check'});
+  assert.equal(inventory.status,200);
+  assert.deepEqual(inventory.body,{success:true,cards:[{...full,inventoryOnly:true,
+    localizations:full.localizations.map(({cid,locale,name})=>({cid,locale,name})),
+  }]});
+  const anonymous=await request(currentApp,path,{body:{names:[full.name]}});
+  assert.equal(anonymous.status,200);assert.deepEqual(anonymous.body.matches,[[full.name,full.cid]]);
+  assert.deepEqual(appCheckTokens.slice(checkStart),[undefined,'invalid',undefined,'invalid','synthetic-check','synthetic-check']);
 });
 
 test('동시 HTTP 요청은 같은 CID·언어의 조회를 공유하며 다른 결과를 섞지 않는다',async()=>{

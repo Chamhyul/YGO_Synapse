@@ -3,8 +3,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Pool } = require('pg');
-const { initializeApp, deleteApp } = require('firebase-admin/app');
-const { getAuth } = require('firebase-admin/auth');
+const { projectId, authEmulatorOrigin, openAuthEmulator } = require('../../transition/test/auth-emulator.cjs');
 const { createSupabaseYoutubeRoster } = require('../services/supabaseYoutubeRoster');
 const { createMembershipDriveSyncHandler } = require('../services/membershipDriveSync');
 
@@ -12,9 +11,9 @@ test('Drive 발행은 명단과 기존 UID의 YouTube 권한을 갱신하고 실
   const adminUrl=new URL(process.env.TEST_ADMIN_DATABASE_URL);
   assert.equal(adminUrl.hostname,'database-test');
   assert.equal(adminUrl.pathname,'/demo_synapse_transition_test');
-  assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,'auth-test:9099');
-  const app=initializeApp({projectId:'demo-synapse-transition'},'roster-integration');
-  const auth=getAuth(app), admin=new Pool({connectionString:adminUrl.href});
+  const authEmulator=openAuthEmulator();
+  const {auth}=authEmulator;
+  const admin=new Pool({connectionString:adminUrl.href});
   const rosterUrl=new URL(adminUrl.href);
   rosterUrl.username='synapse_roster_api';
   const pool=new Pool({connectionString:rosterUrl.href});
@@ -35,7 +34,7 @@ test('Drive 발행은 명단과 기존 UID의 YouTube 권한을 갱신하고 실
     await auth.setCustomUserClaims(uid,{...otherClaims,ygoMembership:active});
     await auth.setCustomUserClaims(discord,{ygoMembership:discordClaim});
     async function refreshedClaim(){
-      const response=await fetch('http://auth-test:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=synthetic',{
+      const response=await fetch(authEmulatorOrigin+'/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=synthetic',{
         method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true}),
       });
       assert.equal(response.status,200);
@@ -56,8 +55,8 @@ test('Drive 발행은 명단과 기존 UID의 YouTube 권한을 갱신하고 실
     const ref='a'.repeat(20), folderId='synthetic-folder';
     const env={MEMBERSHIP_DRIVE_SYNC_ENABLED:'true',MEMBERSHIP_DRIVE_ROSTER_BACKEND:'supabase',
       MEMBERSHIP_DRIVE_SUPABASE_URL:`postgresql://synapse_roster_api@db.${ref}.supabase.co/postgres?sslmode=verify-full`,
-      SUPABASE_PROJECT_REF:ref, K_SERVICE:'synthetic', K_REVISION:'synthetic', GCLOUD_PROJECT:'demo-synapse-transition',
-      MEMBERSHIP_DRIVE_FOLDER_ID:folderId,MEMBERSHIP_DRIVE_READER_SERVICE_ACCOUNT:'roster-reader@demo-synapse-transition.iam.gserviceaccount.com'};
+      SUPABASE_PROJECT_REF:ref, K_SERVICE:'synthetic', K_REVISION:'synthetic', GCLOUD_PROJECT:projectId,
+      MEMBERSHIP_DRIVE_FOLDER_ID:folderId,MEMBERSHIP_DRIVE_READER_SERVICE_ACCOUNT:`roster-reader@${projectId}.iam.gserviceaccount.com`};
     let file={signature:'a'.repeat(64),modifiedAt:100};
     const csv=(...channels)=>'회원,프로필에 연결,현재 등급\n'+channels.map(channel=>`합성 회원,https://youtube.com/channel/${channel},기존 등급`).join('\n');
     let content=csv(removed,kept);
@@ -92,6 +91,6 @@ test('Drive 발행은 명단과 기존 UID의 YouTube 권한을 갱신하고 실
   }finally{
     await pool.end();
     await admin.end();
-    await deleteApp(app);
+    await authEmulator.close();
   }
 });

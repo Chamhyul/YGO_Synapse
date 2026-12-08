@@ -7,33 +7,24 @@ const {Pool} = require('pg');
 const {createServer} = require('../../transition/api/server.cjs');
 const {configuration} = require('../../transition/api/config.cjs');
 const {createAuthentication} = require('../../transition/api/auth.cjs');
-const {open} = require('../../integration/user-migration/connection.cjs');
-const {finalizeCutover} = require('../services/cutoverRelease');
+const {projectId,authEmulatorOrigin,openAuthEmulator} = require('../../transition/test/auth-emulator.cjs');
 const {registerCutoverGuards} = require('../services/cutoverWriteGate');
-const {moveAdminSessions} = require('../services/adminSessionCutover');
-const {createSupabaseCardApiAccess} = require('../services/supabaseCardApiAccess');
 
-test('다섯 승계와 최종 대조가 끝날 때까지 전환 API·Firebase 진입점·예약 쓰기를 막는다', async()=>{
+test('Supabase 준비 상태가 일치할 때만 API·Firebase 진입점과 예약 작업을 허용한다', async()=>{
   const url=new URL(process.env.TEST_ADMIN_DATABASE_URL);
   assert.equal(url.hostname,'database-test');
   assert.equal(url.pathname,'/demo_synapse_transition_test');
-  assert.equal(process.env.GCLOUD_PROJECT,'demo-user-migration');
-  assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,'emulators:9099');
+  const connection=openAuthEmulator();
   const as = role => {const copy=new URL(url);copy.username=role;return copy.href;};
   const admin = new Pool({connectionString:url.href});
   const release = new Pool({connectionString:as('synapse_cutover_release_api')});
   const reader = new Pool({connectionString:as('synapse_cutover_gate_api')});
-  const session = new Pool({connectionString:as('synapse_admin_session_import_api')});
-  const keys = new Pool({connectionString:as('synapse_card_api_manage')});
   const runId=randomBytes(16).toString('hex'), backend='rtdb', epoch=2;
-  const connection=open(runId);
   let app;
   try {
     await admin.query(`
       create role synapse_cutover_release_api login password 'local_test_only' in role synapse_cutover_releaser;
-      create role synapse_cutover_gate_api login password 'local_test_only' in role synapse_cutover_gate_reader;
-      create role synapse_admin_session_import_api login password 'local_test_only' in role synapse_admin_session_importer;
-      create role synapse_card_api_manage login password 'local_test_only' in role synapse_card_api_manager;`);
+      create role synapse_cutover_gate_api login password 'local_test_only' in role synapse_cutover_gate_reader;`);
     const gateRead = async () => (await reader.query('select ready from app.transition_release_readiness')).rows[0].ready;
     let executions = 0, requests = 0;
     const handlers = {};
@@ -53,12 +44,12 @@ test('다섯 승계와 최종 대조가 끝날 때까지 전환 API·Firebase �
     };
     const uid='synthetic-coordinated', email=uid+'@example.invalid', password='synthetic-only-password';
     await connection.auth.createUser({uid,email,password});
-    const login=await fetch('http://emulators:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=synthetic',{
+    const login=await fetch(authEmulatorOrigin+'/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=synthetic',{
       method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
     assert.equal(login.status,200);
     const {idToken}=await login.json();
     const config=configuration({TRANSITION_ENV:'test',TRANSITION_AUTH_MODE:'firebase',
-      FIREBASE_PROJECT_ID:'demo-user-migration',DATABASE_URL:as('synapse_transition_api')});
+      FIREBASE_PROJECT_ID:projectId,DATABASE_URL:as('synapse_transition_api')});
     app=createServer({config,authentication:createAuthentication(config)});
     await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));
     async function preference() {
@@ -80,15 +71,6 @@ test('다섯 승계와 최종 대조가 끝날 때까지 전환 API·Firebase �
       assert.equal(executions,0);
       assert.equal(requests,0);
     };
-    let draining=true;
-    const binding={auth:connection.auth,transition:{runId,inspect:async()=>({backend,epoch,phase:'draining',unresolved:0,externalUnresolved:0}),
-      cutoverCheckpoint:async()=>{
-        if(!draining)throw Object.assign(Error(),{code:'WRITER_RELEASE_SOURCE_NOT_DRAINED'});
-        return {check:async()=>{}};
-      }},adminRequests:{auditLegacyLocks:async()=>{}},
-      sessionAdapters:{rtdb:{snapshot:async()=>[]}},apiAdapters:{rtdb:{snapshot:async()=>[]}}};
-    const opts={binding,pool:release,backend,epoch};
-    const keyAccess=createSupabaseCardApiAccess({pool:keys,management:true});
     await admin.query('insert into app.user_subjects(user_id) values($1)',[uid]);
     await admin.query('insert into app.user_profiles(user_id) values($1)',[uid]);
     const reports=[
@@ -100,37 +82,19 @@ test('다섯 승계와 최종 대조가 끝날 때까지 전환 API·Firebase �
       await admin.query(`insert into app.${table}(run_id,backend,epoch,report) values($1,$2,$3,$4)`,[runId,backend,epoch,report]);
     }
     await admin.query('update app.import_receipt_coverage set verified=true');
-    await assert.rejects(finalizeCutover(opts),{code:'CUTOVER_RELEASE_INCOMPLETE'});
     await closed();
 
-    const sessionPlan={binding,backend,epoch,pool:session,apply:true,writersDrained:true};
-    await admin.query(`create function app.fail_session_seal() returns trigger language plpgsql as
-      $$begin raise exception using errcode='23514',message='SYNTHETIC_SESSION_SEAL_FAILURE'; end;$$;
-      create trigger fail_session_seal before insert on app.admin_session_cutover for each row execute function app.fail_session_seal()`);
-    try { await assert.rejects(moveAdminSessions(sessionPlan),{code:'23514'}); }
-    finally { await admin.query('drop trigger fail_session_seal on app.admin_session_cutover; drop function app.fail_session_seal()'); }
+    const insertRelease = (pool, releaseEpoch) => pool.query(
+      'insert into app.transition_release(run_id,backend,epoch,review_digest) values($1,$2,$3,$4)',
+      [runId,backend,releaseEpoch,'a'.repeat(64)]);
+    await assert.rejects(insertRelease(release, epoch), {code:'42501'});
+    await admin.query('insert into app.admin_session_cutover(source_run_id,source,source_epoch,imported) values($1,$2,$3,0)', [runId,backend,epoch]);
+    await admin.query('insert into app.card_api_cutover(run_id,backend,epoch,imported) values($1,$2,$3,0)', [runId,backend,epoch]);
     await closed();
-    await moveAdminSessions(sessionPlan);
-    await assert.rejects(finalizeCutover(opts),{code:'CUTOVER_RELEASE_INCOMPLETE'});
-    await closed();
-    await keyAccess.inherit(binding,backend,epoch,{apply:true,writersDrained:true});
-    await closed();
-    draining=false;
-    await assert.rejects(finalizeCutover(opts),{code:'WRITER_RELEASE_SOURCE_NOT_DRAINED'});
-    draining=true;
-    await admin.query("insert into app.user_subjects(user_id) values('synthetic-unexpected')");
-    await assert.rejects(finalizeCutover(opts),{code:'CUTOVER_RELEASE_REVIEW_MISMATCH'});
-    await closed();
-    await admin.query("delete from app.user_subjects where user_id='synthetic-unexpected'");
-    const preview=await finalizeCutover(opts);
-    assert.equal(preview.status,'preview');
-    assert.equal(preview.counts.subjects,1);
-    await assert.rejects(finalizeCutover({...opts,reviewDigest:'0'.repeat(64)}),{code:'CUTOVER_RELEASE_DIGEST_MISMATCH'});
-    await closed();
+    await assert.rejects(insertRelease(release, epoch + 1), {code:'42501'});
     await assert.rejects(reader.query('select report from app.membership_cutover'),{code:'42501'});
-    await assert.rejects(reader.query('insert into app.transition_release(run_id,backend,epoch,review_digest) values($1,$2,$3,$4)',
-      [runId,backend,epoch,preview.reviewDigest]),{code:'42501'});
-    assert.equal((await finalizeCutover({...opts,reviewDigest:preview.reviewDigest})).status,'released');
+    await assert.rejects(insertRelease(reader, epoch), {code:'42501'});
+    await insertRelease(release, epoch);
     assert.equal(await gateRead(),true);
     assert.equal((await preference()).body.preferences.theme,'dark');
     for(const name of ['uploadMembershipCsv','adminBackend','getCardInfo']) assert.equal((await direct(name)).status,200);
@@ -139,7 +103,6 @@ test('다섯 승계와 최종 대조가 끝날 때까지 전환 API·Firebase �
     assert.deepEqual(await direct('updateUserSettings'),blocked);
     await assert.rejects(handlers.compactUserWriterHistory.run({}),{code:'CUTOVER_WRITE_UNAVAILABLE'});
     await assert.rejects(handlers.syncMembershipClaimsAfterProfile.run({}),{code:'CUTOVER_WRITE_UNAVAILABLE'});
-    assert.equal((await finalizeCutover({...opts,reviewDigest:preview.reviewDigest})).status,'already_released');
     await admin.query('update app.card_api_cutover set epoch=epoch+1');
     assert.equal(await gateRead(),false);
     assert.deepEqual(await direct('uploadMembershipCsv'),blocked);
@@ -149,6 +112,6 @@ test('다섯 승계와 최종 대조가 끝날 때까지 전환 API·Firebase �
     assert.deepEqual(await direct('uploadMembershipCsv'),blocked);
   } finally {
     await app?.close();
-    await Promise.all([connection.close(),admin.end(),release.end(),reader.end(),session.end(),keys.end()]);
+    await Promise.all([connection.close(),admin.end(),release.end(),reader.end()]);
   }
 });

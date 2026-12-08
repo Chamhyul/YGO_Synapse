@@ -15,49 +15,119 @@ const authenticationTargets = {
   verifyDiscordMembership: 'routes/discordMembership.js',
   getUserData: 'routes/user.js',
 };
+const retiredStartupFiles = [
+  'tasks/membershipClaims.js', 'tasks/inventoryReadSnapshot.js', 'schedules/autoCrawler.js',
+  'schedules/userWriterHistory.js', 'tasks/cardIndexes.js', 'tasks/autoCrawler.js',
+  'tasks/cardNumbers.js', 'tasks/cardIllustrations.js',
+];
+const readDeploymentMetadata = `
+    const names = Object.keys(functions).sort();
+    const accounts = Object.fromEntries(names.map(name => [name, functions[name].__endpoint?.serviceAccountEmail ?? null]));
+`;
 
-// 인증 없는 실제 HTTP 거부와 SDK endpoint 메타정보를 전체 로딩 경로와 대조한다.
-function authenticationProbe(target, extraEnv = {}) {
+function runStartupProbe(script, extraEnv = {}, args = []) {
+  const output = execFileSync(process.execPath, ['-e', script, ...args], {
+    cwd: path.resolve(__dirname, '..'), timeout: 20000, encoding: 'utf8',
+    env: { PATH: process.env.PATH, NODE_ENV: 'test', GCLOUD_PROJECT: 'demo-startup', ...extraEnv },
+  });
+  return JSON.parse(output.trim().split('\n').at(-1));
+}
+
+// 한 프로세스에서 SDK를 한 번 준비하고 각 라우트의 실제 HTTP 응답을 확인한다.
+function authenticationProbes(targets, extraEnv = {}) {
   const script = `
-    const functions = require('./index'), target = process.env.FUNCTION_TARGET;
-    const ownRoute = ${JSON.stringify(authenticationTargets)}[target];
+    const functions = require('./index');
+    const loaded = Object.keys(require.cache);
+    const retiredFiles = ${JSON.stringify(retiredStartupFiles)};
+    const retiredLoads = loaded.filter(file => retiredFiles.some(retired => file.endsWith('/' + retired)));
+    ${readDeploymentMetadata}
+    const express = require('express');
+    const authenticationRoutes = ${JSON.stringify(authenticationTargets)};
     const routes = ['routes/cardCatalog.js', 'routes/inventory.js', 'routes/deck.js',
-      'schedules/autoCrawler.js', 'tasks/membershipClaims.js',
-      ...Object.values(${JSON.stringify(authenticationTargets)})].filter(route => route !== ownRoute);
-    const unrelated = Object.keys(require.cache).filter(p => routes.some(route => p.endsWith('/' + route)));
-    const endpoint = functions[target]?.__endpoint;
-    (async () => {
-      const app = require('express')(); app.use(require('express').json()); app.use(functions[target]);
+      'schedules/autoCrawler.js', 'tasks/membershipClaims.js', ...Object.values(authenticationRoutes)];
+    async function probe(target) {
+      const ownRoute = ['addCards', 'discardCards'].includes(target)
+        ? 'routes/inventory.js' : authenticationRoutes[target];
+      const unrelated = loaded.filter(p => routes.some(route => route !== ownRoute && p.endsWith('/' + route)));
+      const endpoint = functions[target]?.__endpoint;
+      const app = express();
+      app.use(express.json());
+      app.use(functions[target]);
       const server = app.listen(0, '127.0.0.1');
       await new Promise(resolve => server.on('listening', resolve));
       try {
         const url = 'http://127.0.0.1:' + server.address().port;
         const options = await fetch(url, { method: 'OPTIONS' });
         const denied = await fetch(url, { method: 'POST', headers: {'content-type':'application/json'}, body:'{}' });
-        console.log(JSON.stringify({names:Object.keys(functions).sort(), endpoint, unrelated,
-          options:options.status, denied:denied.status, body:await denied.text()}));
-      } finally { server.closeAllConnections(); server.close(); }
+        return { endpoint, unrelated, options: options.status, denied: denied.status, body: await denied.text() };
+      } finally {
+        await new Promise(resolve => {
+          server.close(resolve);
+          server.closeAllConnections();
+        });
+      }
+    }
+    (async () => {
+      const results = {};
+      for (const target of process.argv.slice(1)) results[target] = await probe(target);
+      console.log(JSON.stringify({ names, retiredLoads, accounts, results }));
     })().catch(error => { console.error(error); process.exitCode = 1; });
   `;
-  const output = execFileSync(process.execPath, ['-e', script], {
-    cwd: path.resolve(__dirname, '..'), timeout: 20000, encoding: 'utf8',
-    env: { PATH: process.env.PATH, NODE_ENV: 'test', GCLOUD_PROJECT: 'demo-startup',
-      FUNCTION_TARGET: target, ...extraEnv },
-  });
-  return JSON.parse(output.trim().split('\n').at(-1));
+  return runStartupProbe(script, extraEnv, targets);
+}
+
+function authenticationProbe(target, extraEnv = {}) {
+  const { names, results } = authenticationProbes([target], { FUNCTION_TARGET: target, ...extraEnv });
+  return { names, ...results[target] };
+}
+
+function startupMetadata(extraEnv) {
+  return runStartupProbe(`
+    const functions = require('./index');
+    ${readDeploymentMetadata}
+    console.log(JSON.stringify({ names, accounts }));
+  `, extraEnv);
+}
+
+function assertDefaultRuntimeAccounts(accounts) {
+  for (const name of ['processMembershipClaimsTask', 'syncYoutubeMembershipCsvFromDrive']) {
+    assert.ok(Object.hasOwn(accounts, name), name);
+  }
+  for (const [name, account] of Object.entries(accounts)) assert.equal(account, null, name);
 }
 
 test('전환 설정은 관리형 직접 HTTP 진입점과 배포 Secret을 함께 차단한다', () => {
-  for (const [target,settings,needsSecret] of [
-    ['getUserData',{},false],
-    ['adminBackend',{ADMIN_SESSION_BACKEND:'supabase',MEMBERSHIP_DRIVE_ROSTER_BACKEND:'supabase'},true],
-    ['uploadMembershipCsv',{MEMBERSHIP_DRIVE_ROSTER_BACKEND:'supabase'},true],
+  const cutoverEnv = { K_SERVICE: 'synthetic', K_REVISION: 'test', USER_CUTOVER_WRITE_GATE: 'required' };
+  function assertUnavailable(probe, target, needsSecret) {
+    assert.equal(probe.options, 503, target);
+    assert.equal(probe.denied, 503, target);
+    assert.equal(JSON.parse(probe.body).code, 'CUTOVER_WRITE_UNAVAILABLE', target);
+    const hasSecret = probe.endpoint.secretEnvironmentVariables?.some(item => item.key === 'USER_CUTOVER_GATE_SUPABASE_URL');
+    assert.equal(Boolean(hasSecret), needsSecret, target);
+  }
+
+  // 관리형 설정에서 전체 SDK를 사용하는 라우트는 같은 프로세스에서 실제 HTTP로 검사한다.
+  const fullTargets = [
+    'moveCards', 'clearUserData', 'updateUserSettings', 'updateNickname', 'getRegistrationStatus',
+    'completeRegistration', 'migrateFromData', 'migrateFromSheet', 'membershipCsvPrepareLookup',
+  ];
+  const full = authenticationProbes(fullTargets, cutoverEnv);
+  assert.deepEqual(full.names, fixture);
+  for (const target of fullTargets) assertUnavailable(full.results[target], target, false);
+
+  for (const [target, settings, needsSecret] of [
+    ['addCards', {}, false],
+    ['discardCards', {}, false],
+    ['getUserData', {}, false],
+    ['adminBackend', { ADMIN_SESSION_BACKEND: 'supabase', MEMBERSHIP_DRIVE_ROSTER_BACKEND: 'supabase' }, true],
+    ['uploadMembershipCsv', { MEMBERSHIP_DRIVE_ROSTER_BACKEND: 'supabase' }, true],
   ]) {
-    const probe = authenticationProbe(target,{K_SERVICE:'synthetic',K_REVISION:'test',USER_CUTOVER_WRITE_GATE:'required',...settings});
-    assert.equal(probe.options,503);
-    assert.equal(probe.denied,503);
-    assert.equal(JSON.parse(probe.body).code,'CUTOVER_WRITE_UNAVAILABLE');
-    assert.equal(Boolean(probe.endpoint.secretEnvironmentVariables?.some(item=>item.key==='USER_CUTOVER_GATE_SUPABASE_URL')),needsSecret);
+    const probe = authenticationProbe(target, { ...cutoverEnv, ...settings });
+    assertUnavailable(probe, target, needsSecret);
+    if (['addCards', 'discardCards'].includes(target)) {
+      assert.deepEqual(probe.names, [target]);
+      assert.deepEqual(probe.unrelated, []);
+    }
   }
 });
 
@@ -119,11 +189,18 @@ test('운영 함수 탐색은 dotenv를 적용하기 전에도 멤버십 작업�
   ]);
 });
 
-for (const target of Object.keys(authenticationTargets)) {
+const authenticationRouteNames = Object.keys(authenticationTargets);
+let fullAuthentication;
+function getFullAuthentication() {
+  fullAuthentication ??= authenticationProbes(authenticationRouteNames, { GCLOUD_PROJECT: 'demo-ygo' });
+  return fullAuthentication;
+}
+for (const target of authenticationRouteNames) {
   test(`${target} 관리형 기동은 자체 라우트만 로드하고 인증 거부·배포 옵션을 유지한다`, () => {
-    const full = authenticationProbe(target);
-    const scoped = authenticationProbe(target, { K_SERVICE: 'synthetic-authentication', K_REVISION: 'synthetic' });
-    assert.deepEqual(full.names, fixture);
+    const full = getFullAuthentication().results[target];
+    const scoped = authenticationProbe(target, {
+      GCLOUD_PROJECT: 'demo-ygo', K_SERVICE: 'synthetic-authentication', K_REVISION: 'synthetic',
+    });
     assert.deepEqual(scoped.names, [target]);
     assert.deepEqual(scoped.unrelated, []);
     assert.deepEqual(scoped.endpoint, full.endpoint);
@@ -135,87 +212,38 @@ for (const target of Object.keys(authenticationTargets)) {
 }
 
 test('인증 함수의 에뮬레이터·불완전 관리형 환경은 전체 export를 유지한다', () => {
-  for (const extra of [{ K_SERVICE: 'synthetic' }, { K_REVISION: 'synthetic' },
-    { K_SERVICE: 'synthetic', K_REVISION: 'synthetic', FUNCTIONS_EMULATOR: 'true' },
-    { K_SERVICE: 'synthetic', K_REVISION: 'synthetic', FIREBASE_EMULATOR_HUB: '127.0.0.1:4400' }]) {
-    assert.deepEqual(authenticationProbe('startDiscordMembershipVerification', extra).names, fixture);
+  for (const extra of [
+    { K_SERVICE: 'synthetic' },
+    { K_REVISION: 'synthetic' },
+    { K_SERVICE: 'synthetic', K_REVISION: 'synthetic', FUNCTIONS_EMULATOR: 'true', GCLOUD_PROJECT: 'ygo-synapse' },
+    { K_SERVICE: 'synthetic', K_REVISION: 'synthetic', FIREBASE_EMULATOR_HUB: '127.0.0.1:4400' },
+  ]) {
+    const { names, accounts } = startupMetadata({ FUNCTION_TARGET: 'startDiscordMembershipVerification', ...extra });
+    assert.deepEqual(names, fixture);
+    if (extra.FUNCTIONS_EMULATOR) assertDefaultRuntimeAccounts(accounts);
   }
 });
 
 test('선택 대상의 프로토타입 속성은 모듈 경로로 사용하지 않는다', () => {
-  const output = execFileSync(process.execPath, ['-e',
-    "console.log(JSON.stringify(Object.keys(require('./index')).sort()))"], {
-    cwd: path.resolve(__dirname, '..'), timeout: 20000, encoding: 'utf8',
-    env: { PATH: process.env.PATH, NODE_ENV: 'test', GCLOUD_PROJECT: 'demo-startup',
-      FUNCTION_TARGET: 'constructor', K_SERVICE: 'synthetic', K_REVISION: 'synthetic' },
-  });
-  assert.deepEqual(JSON.parse(output.trim().split('\n').at(-1)), fixture);
+  const { names } = startupMetadata({ FUNCTION_TARGET: 'constructor', K_SERVICE: 'synthetic', K_REVISION: 'synthetic' });
+  assert.deepEqual(names, fixture);
 });
 
-// 실제 SDK와 별도 프로세스를 사용한다. 자격증명·운영 설정을 전달하지 않으며
-// OPTIONS/미인증 요청만 로컬 소켓으로 실행한다.
-function probe(env) {
-  const script = `
-    const http = require('node:http');
-    const functions = require('./index');
-    const target = process.env.FUNCTION_TARGET || 'addCards';
-    const fn = functions[target];
-    (async () => {
-      const app = require('express')();
-      app.use(require('express').json()); app.use(fn);
-      const server = http.createServer(app);
-      await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-      try {
-        const url = 'http://127.0.0.1:' + server.address().port;
-        const options = await fetch(url, { method: 'OPTIONS' });
-        const denied = await fetch(url, { method: 'POST', headers: {'content-type':'application/json'}, body:'{}' });
-        console.log(JSON.stringify({ names: Object.keys(functions).sort(),
-          endpoint: fn.__endpoint, options: options.status, denied: denied.status,
-          code: (await denied.json()).code,
-          unrelated: Object.keys(require.cache).filter(p => ['routes/cardCatalog.js', 'routes/deck.js', 'routes/admin/pages.js'].some(route => p.endsWith('/' + route))) }));
-      } finally { server.closeAllConnections(); server.close(); }
-    })().catch(e => { console.error(e); process.exitCode = 1; });
-  `;
-  const cleanEnv = { PATH: process.env.PATH, NODE_ENV: 'test', GCLOUD_PROJECT: 'demo-startup', ...env };
-  const output = execFileSync(process.execPath, ['-e', script], {
-    cwd: path.resolve(__dirname, '..'), env: cleanEnv, timeout: 20000, encoding: 'utf8',
-  });
-  return JSON.parse(output.trim().split('\n').at(-1));
-}
-
 test('배포 탐색과 에뮬레이터는 전체 진입점을 유지한다', () => {
-  for (const env of [{}, { FUNCTION_TARGET: 'addCards' },
+  const { names, accounts } = getFullAuthentication();
+  assert.deepEqual(names, fixture);
+  assertDefaultRuntimeAccounts(accounts);
+  for (const env of [{ FUNCTION_TARGET: 'addCards' },
     { K_SERVICE: 'addcards', K_REVISION: 'test', FUNCTION_TARGET: 'addCards', FUNCTIONS_EMULATOR: 'true' },
     { K_SERVICE: 'addcards', K_REVISION: 'test', FUNCTION_TARGET: 'addCards', FIREBASE_EMULATOR_HUB: '127.0.0.1:4400' }]) {
-    assert.deepEqual(probe(env).names, fixture);
+    assert.deepEqual(startupMetadata(env).names, fixture);
   }
 });
 
-for (const target of ['addCards', 'discardCards']) {
-  test(`${target} 관리형 기동은 불필요한 라우트 없이 기존 HTTP·메타정보를 유지한다`, () => {
-    const full = probe({ FUNCTION_TARGET: target });
-    const scoped = probe({ K_SERVICE: target.toLowerCase(), K_REVISION: 'test', FUNCTION_TARGET: target });
-    assert.deepEqual(scoped.names, [target]);
-    assert.deepEqual(scoped.unrelated, []);
-    assert.deepEqual(scoped.endpoint, full.endpoint);
-    assert.equal(scoped.options, 204);
-    assert.equal(scoped.denied, 401);
-    assert.equal(scoped.code, 'AUTH_INVALID');
-  });
-}
-
 test('폐기한 DB 이벤트·큐·예약 함수는 export와 기동 의존성에서 제외한다', () => {
   const retired = ["syncMembershipClaimsAfterProfile", "refreshInventoryReadSnapshot", "prepareInventoryReadSnapshot", "autoCrawlFull", "autoCrawlQuick", "compactUserWriterHistory", "processCardIndexTask", "autoCrawlTask", "migrateCardNumbersTask", "migrateCardIllustrationsTask"];
+  const { names, retiredLoads } = getFullAuthentication();
   for (const name of retired) assert.ok(!fixture.includes(name));
-  const output = execFileSync(process.execPath, ['-e', `
-    const functions=require('./index');
-    console.log(JSON.stringify({names:Object.keys(functions),loaded:Object.keys(require.cache)
-      .filter(p=>['tasks/membershipClaims.js','tasks/inventoryReadSnapshot.js',
-        'schedules/autoCrawler.js','schedules/userWriterHistory.js','tasks/cardIndexes.js',
-        'tasks/autoCrawler.js','tasks/cardNumbers.js','tasks/cardIllustrations.js'].some(n=>p.endsWith('/'+n)))}));
-  `],{cwd:path.resolve(__dirname,'..'),encoding:'utf8',timeout:20000,
-    env:{PATH:process.env.PATH,NODE_ENV:'test',GCLOUD_PROJECT:'demo-startup'}});
-  const result=JSON.parse(output.trim().split('\n').at(-1));
-  for (const name of retired) assert.ok(!result.names.includes(name));
-  assert.deepEqual(result.loaded,[]);
+  for (const name of retired) assert.ok(!names.includes(name));
+  assert.deepEqual(retiredLoads, []);
 });

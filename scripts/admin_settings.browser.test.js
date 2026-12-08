@@ -1,6 +1,7 @@
 'use strict';
-const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const {chromium}=require('playwright');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const { isolatedBrowserTest, captureScreenshot } = require('./fixtures/browser-test.cjs');
+const test = isolatedBrowserTest({headless:true});
 const {fulfillTestWebAsset}=require('../docker/offline-web-assets.cjs');
 const origin='http://127.0.0.1:5019';
 const endpoint='https://asia-northeast3-ygo-synapse.cloudfunctions.net/manageAdminRole';
@@ -43,56 +44,47 @@ async function fixture(page,{lost=false,role='owner',delayed=false,fullAuth=fals
  return{calls,errors,sessions};
 }
 const lookup=async page=>{await page.locator('#admin-accounts-query').fill('synthetic-bot');await page.getByRole('button',{name:'조회',exact:true}).click();await page.waitForFunction(()=>!document.getElementById('admin-accounts-detail').hidden&&!document.getElementById('admin-accounts-grant').disabled);};
-test('소유자 화면에서 계정 조회·권한 변경 확인/취소·모바일·로그아웃을 확인한다',async()=>{
- const browser=await chromium.launch({headless:true});
- try{
-  const page=await browser.newPage({viewport:{width:1440,height:1100}}),f=await fixture(page);await lookup(page);
-  page.once('dialog',dialog=>dialog.dismiss());await page.getByRole('button',{name:'관리자 지정',exact:true}).click();assert.equal(f.calls.filter(c=>c.action==='settingsSetAdmin').length,0);
-  page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'관리자 지정',exact:true}).click();await page.waitForFunction(()=>document.getElementById('admin-accounts-role').textContent==='관리자');
-  assert.deepEqual(f.calls.find(c=>c.action==='settingsSetAdmin'),{action:'settingsSetAdmin',targetUid:'synthetic-bot',isAdmin:true,expectedRole:'none'});
-  const artifacts=process.env.TEST_ARTIFACT_DIR || '/tmp/admin-settings';fs.mkdirSync(artifacts,{recursive:true});
-  await page.screenshot({path:path.join(artifacts,'관리자설정_데스크톱.png'),fullPage:true});
-  await page.setViewportSize({width:390,height:844});await page.evaluate(()=>document.documentElement.classList.add('is-mobile-device','dark-mode'));
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-  await page.screenshot({path:path.join(artifacts,'관리자설정_모바일다크.png'),fullPage:true});
-  page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'관리자 해제',exact:true}).click();await page.waitForFunction(()=>document.getElementById('admin-accounts-role').textContent==='일반 계정');
-  await page.evaluate(()=>document.getElementById('admin-content').hidden=true);await page.waitForFunction(()=>document.getElementById('admin-accounts-fields').disabled);assert.deepEqual(f.errors,[]);
- }finally{await browser.close();}
+test('소유자 화면에서 계정 조회·권한 변경 확인/취소·모바일·로그아웃을 확인한다',async browser=>{
+ const page=await browser.newPage({viewport:{width:1440,height:1100}}),f=await fixture(page);await lookup(page);
+ page.once('dialog',dialog=>dialog.dismiss());await page.getByRole('button',{name:'관리자 지정',exact:true}).click();assert.equal(f.calls.filter(c=>c.action==='settingsSetAdmin').length,0);
+ page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'관리자 지정',exact:true}).click();await page.waitForFunction(()=>document.getElementById('admin-accounts-role').textContent==='관리자');
+ assert.deepEqual(f.calls.find(c=>c.action==='settingsSetAdmin'),{action:'settingsSetAdmin',targetUid:'synthetic-bot',isAdmin:true,expectedRole:'none'});
+ await captureScreenshot(page,'/tmp/admin-settings','관리자설정_데스크톱.png',{fullPage:true});
+ await page.setViewportSize({width:390,height:844});await page.evaluate(()=>document.documentElement.classList.add('is-mobile-device','dark-mode'));
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await captureScreenshot(page,'/tmp/admin-settings','관리자설정_모바일다크.png',{fullPage:true});
+ page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'관리자 해제',exact:true}).click();await page.waitForFunction(()=>document.getElementById('admin-accounts-role').textContent==='일반 계정');
+ await page.evaluate(()=>document.getElementById('admin-content').hidden=true);await page.waitForFunction(()=>document.getElementById('admin-accounts-fields').disabled);assert.deepEqual(f.errors,[]);
 });
-test('쓰기 응답이 유실되면 자동 재시도하지 않고 계정 재조회까지 변경을 차단한다',async()=>{
- const browser=await chromium.launch({headless:true});
- try{
-  const page=await browser.newPage(),f=await fixture(page,{lost:true});await lookup(page);
-  page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'관리자 지정',exact:true}).click();await page.waitForFunction(()=>document.getElementById('admin-accounts-status').textContent.includes('반영 결과를 확인하지 못했습니다'));
-  assert.equal(await page.locator('#admin-accounts-grant').isDisabled(),true);assert.equal(await page.locator('#admin-accounts-revoke').isDisabled(),true);assert.equal(f.calls.filter(c=>c.action==='settingsSetAdmin').length,1);
-  await page.getByRole('button',{name:'조회',exact:true}).click();await page.waitForFunction(()=>!document.getElementById('admin-accounts-revoke').disabled);assert.equal(f.calls.filter(c=>c.action==='settingsSetAdmin').length,1);assert.deepEqual(f.errors,[]);
- }finally{await browser.close();}
+test('쓰기 응답이 유실되면 자동 재시도하지 않고 계정 재조회까지 변경을 차단한다',async browser=>{
+ const page=await browser.newPage(),f=await fixture(page,{lost:true});await lookup(page);
+ page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'관리자 지정',exact:true}).click();await page.waitForFunction(()=>document.getElementById('admin-accounts-status').textContent.includes('반영 결과를 확인하지 못했습니다'));
+ assert.equal(await page.locator('#admin-accounts-grant').isDisabled(),true);assert.equal(await page.locator('#admin-accounts-revoke').isDisabled(),true);assert.equal(f.calls.filter(c=>c.action==='settingsSetAdmin').length,1);
+ await page.getByRole('button',{name:'조회',exact:true}).click();await page.waitForFunction(()=>!document.getElementById('admin-accounts-revoke').disabled);assert.equal(f.calls.filter(c=>c.action==='settingsSetAdmin').length,1);assert.deepEqual(f.errors,[]);
 });
-test('소유자가 아닌 화면에서는 계정 관리 API를 호출하지 않는다',async()=>{
- const browser=await chromium.launch({headless:true});try{const page=await browser.newPage(),f=await fixture(page,{role:'admin'});assert.equal(f.calls.length,0);}finally{await browser.close();}
+test('소유자가 아닌 화면에서는 계정 관리 API를 호출하지 않는다',async browser=>{
+ const page=await browser.newPage(),f=await fixture(page,{role:'admin'});
+ assert.equal(f.calls.length,0);
 });
-test('실제 공통 인증 스크립트와 로그인 지연 복원을 함께 사용해도 설정 본문을 유지하고 재발급하지 않는다',async()=>{
- const browser=await chromium.launch({headless:true});
- try{
-  const page=await browser.newPage(),f=await fixture(page,{delayed:true,fullAuth:true});
-  for(let i=0;i<3;i++){
-   if(i)await page.reload();
-   assert.equal(await page.locator('#admin-content').isVisible(),true);
-   assert.equal(await page.locator('#admin-login').isVisible(),false);
-   assert.deepEqual(f.errors,[]);
-   assert.equal(await page.locator('#admin-accounts-fields').evaluate(element=>element.disabled),true);
-   assert.equal(f.calls.length,i);
-   await page.evaluate(()=>window.restoreSyntheticAuth());
-   await page.waitForFunction(()=>document.getElementById('admin-accounts-status').textContent.includes('관리자 목록을 확인했습니다'));
-   assert.equal(await page.locator('#admin-content').isVisible(),true);
-   assert.equal(await page.locator('#admin-login').isVisible(),false);
-   assert.equal(f.calls.length,i+1);
-   assert.deepEqual(f.sessions,[]);
-  }
-  await page.evaluate(()=>window.setSyntheticAuthUser(null));
-  await page.waitForFunction(()=>document.getElementById('admin-content').hidden);
-  assert.equal(await page.locator('#admin-login').isVisible(),true);
-  assert.equal(await page.locator('#admin-accounts-fields').evaluate(element=>element.disabled),true);
+test('실제 공통 인증 스크립트와 로그인 지연 복원을 함께 사용해도 설정 본문을 유지하고 재발급하지 않는다',async browser=>{
+ const page=await browser.newPage(),f=await fixture(page,{delayed:true,fullAuth:true});
+ for(let i=0;i<3;i++){
+  if(i)await page.reload();
+  assert.equal(await page.locator('#admin-content').isVisible(),true);
+  assert.equal(await page.locator('#admin-login').isVisible(),false);
   assert.deepEqual(f.errors,[]);
- }finally{await browser.close();}
+  assert.equal(await page.locator('#admin-accounts-fields').evaluate(element=>element.disabled),true);
+  assert.equal(f.calls.length,i);
+  await page.evaluate(()=>window.restoreSyntheticAuth());
+  await page.waitForFunction(()=>document.getElementById('admin-accounts-status').textContent.includes('관리자 목록을 확인했습니다'));
+  assert.equal(await page.locator('#admin-content').isVisible(),true);
+  assert.equal(await page.locator('#admin-login').isVisible(),false);
+  assert.equal(f.calls.length,i+1);
+  assert.deepEqual(f.sessions,[]);
+ }
+ await page.evaluate(()=>window.setSyntheticAuthUser(null));
+ await page.waitForFunction(()=>document.getElementById('admin-content').hidden);
+ assert.equal(await page.locator('#admin-login').isVisible(),true);
+ assert.equal(await page.locator('#admin-accounts-fields').evaluate(element=>element.disabled),true);
+ assert.deepEqual(f.errors,[]);
 });

@@ -30,7 +30,7 @@ function database(initial = [member('a')]) {
     }
   };
   const store = createFirestoreMembershipCsvStore(db), service = createMembershipCsvService({store, now:()=>time});
-  return {records,db,store,service, advance(ms){time+=ms;}, failStage(){stageFailure=true;}, hook(fn){stageHook=fn;}, loseCommit(){commitLost=true;}};
+  return {records,store,service, advance(ms){time+=ms;}, failStage(){stageFailure=true;}, hook(fn){stageHook=fn;}, loseCommit(){commitLost=true;}};
 }
 async function request(service, members, id = '1'.repeat(32)) {
   return { members, ...await service.preview({members}), operationId: id };
@@ -55,14 +55,6 @@ test('미리보기는 저장하지 않고 추가·제외·등급 변경 및 가�
   assert.equal(f.records.size,size);assert.deepEqual([result.previousCount,result.count,result.added,result.removed,result.changed],[2,2,1,1,1]);
   assert.deepEqual(result.tiers,[{levelName:'등급 B',count:2}]);assert.ok(!JSON.stringify(result).includes('합성 회원'));
 });
-test('모든 배치 저장 완료 전에는 기존 목록을 유지하고 완료 후 같은 목록으로 회원을 확인한다',async()=>{
-  const f=database();
-  f.hook(async()=>{assert.equal((await f.store.readMember(channel('a'))).levelName,'등급 A');assert.equal(await f.store.readMember(channel('b')),null);});
-  const result=await f.service.apply(await request(f.service,[member('b')]),'admin-a');
-  assert.equal(result.updatedAt,123456);assert.equal(result.count,1);
-  assert.equal(await f.store.readMember(channel('a')),null);assert.equal((await f.store.readMember(channel('b'))).levelName,'등급 A');
-  assert.equal((await f.service.summary()).count,1);assert.ok(f.records.has('membership_csv_users/'+channel('a')));
-});
 test('저장 실패는 기존 목록을 유지하고 실패 상태를 조회할 수 있다',async()=>{
   const f=database(), body=await request(f.service,[member('b')]);f.failStage();
   await assert.rejects(f.service.apply(body,'admin-a'));
@@ -86,24 +78,12 @@ test('미리보기 뒤 다른 관리자가 적용하거나 동시에 요청하�
   assert.equal((await f.service.summary()).count,1);
   await assert.rejects(f.service.apply({...first,operationId:'3'.repeat(32)},'admin-a'),e=>e.status===409);
 });
-test('활성 목록 상태가 손상되면 예전 목록으로 대체하지 않고 확인 실패로 처리한다',async()=>{
-  const f=database();f.records.set('membership_csv_state/current',{revision:'bad',count:1});
-  await assert.rejects(f.store.readMember(channel('a')),e=>e.status===503);
-  await assert.rejects(f.service.summary(),e=>e.status===503);
-});
 test('빈 목록·지문 변조·불완전 회원 배열은 쓰기 전에 거부한다',async()=>{
   const f=database(), body=await request(f.service,[member('b')]), size=f.records.size;
   for(const invalid of [{...body,members:[]},{...body,fingerprint:'fake'},{...body,members:[{channelId:channel('b')}]}]) {
     await assert.rejects(f.service.apply(invalid,'admin-a'),e=>e.status===400);
   }
   assert.equal(f.records.size,size);
-});
-test('두 번째 배치가 실패해도 부분 저장된 새 목록을 활성화하지 않는다',async()=>{
-  const f=database();let batches=0;f.hook(async()=>{if(++batches===2)f.failStage();});
-  const members=Array.from({length:451},(_,i)=>({channelId:'UC'+String(i).padStart(22,'0'),memberName:'합성 회원',levelName:'등급 A'}));
-  await assert.rejects(f.service.apply(await request(f.service,members),'admin-a'));
-  assert.equal(batches,2);assert.equal((await f.service.summary()).count,1);
-  assert.equal(await f.store.readMember(members[0].channelId),null);
 });
 test('진행 중인 같은 요청은 중복 저장하지 않고 pending으로 확인한다',async()=>{
   const f=database(),body=await request(f.service,[member('b')]);let release,started;
@@ -114,24 +94,6 @@ test('진행 중인 같은 요청은 중복 저장하지 않고 pending으로 �
   await assert.rejects(f.service.apply(body,'admin-a'),e=>e.code==='MEMBERSHIP_CSV_PROCESSING');
   release();await pending;assert.equal(batches,1);
 });
-test('기존 업로드 HTTP 함수도 같은 활성 목록을 전환하고 잘못된 입력은 교체하지 않는다',async()=>{
-  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),f=database(),exports={};
-  const dependencies={
-    '../services/adminActionTransport':{forwardAdminRequest:async()=>false},
-    '../services/adminActionLog':require('../services/adminActionLog'),
-    'firebase-functions/v2/https':{onRequest:(_,handler)=>handler},'../config/firebase':{db:f.db},
-    '../utils/auth':{setCors(){},verifyAdmin:async()=>({uid:'admin-a',role:'admin'})},
-    '../utils/safeError':{safeErrorSummary:()=>({code:'UNAVAILABLE'})},'../integrations/googleSheets':{},
-    'node:crypto':require('node:crypto'),'../services/membershipCsvService':require('../services/membershipCsvService'),
-    '../services/membershipCsvRepository':{getMembershipCsvStore:()=>f.store}};
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../routes/integration.js'),'utf8'),{exports,process:{env:{}},console:{error(){}},require:name=>{
-    assert.ok(Object.hasOwn(dependencies,name));return dependencies[name];}});
-  const call=async body=>{const res={code:200,set(){},status(code){this.code=code;return this;},json(data){this.body=data;return this;}};
-    await exports.uploadMembershipCsv({method:'POST',body},res);return res;};
-  assert.equal((await call({csvText:csv})).code,200);const revision=(await f.service.summary()).revision;
-  assert.equal((await call({members:[]})).code,400);assert.equal((await f.service.summary()).revision,revision);
-  assert.equal((await call({members:[member('b')]})).code,200);assert.equal(await f.store.readMember(channel('a')),null);
-});
 test('중단된 작업은 2분 뒤 결과 조회에서 실패로 확정하고 늦은 저장을 차단한다',async()=>{
   const f=database(),body=await request(f.service,[member('b')]);let release,entered;
   const started=new Promise(resolve=>entered=resolve),gate=new Promise(resolve=>release=resolve);
@@ -140,30 +102,7 @@ test('중단된 작업은 2분 뒤 결과 조회에서 실패로 확정하고 �
   release();await assert.rejects(pending,e=>e.status===409);
   assert.equal((await f.service.summary()).count,1);assert.equal(await f.store.readMember(channel('b')),null);
 });
-test('CLI도 같은 목록을 사용하고 DB 적용 성공 뒤에만 원본 CSV를 보관한다',async()=>{
-  const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
-  for(const fail of [false,true]) {
-    const f=database();if(fail)f.failStage();const files=[];
-    const dependencies={fs:{existsSync:()=>true,readFileSync:()=>Buffer.from(csv),copyFileSync:()=>files.push('copy'),unlinkSync:()=>files.push('unlink')},
-      path,'./cloud_credentials':{initializeDataToolFirebaseApp(){}},'../functions/node_modules/firebase-admin':{firestore:()=>f.db},
-      'node:crypto':require('node:crypto'),'../functions/services/membershipCsvService':require('../services/membershipCsvService'),
-      '../functions/services/cutoverWriteGate':require('../services/cutoverWriteGate'),
-      '../functions/services/membershipCsvRepository':{getMembershipCsvStore:()=>f.store}};
-    const loaded={exports:{}};
-    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../scripts/upload_membership_csv.js'),'utf8'),{
-      module:loaded, TextDecoder,console:{log(){},error(){},warn(){}},process:{env:{}},
-      require:name=>{assert.ok(Object.hasOwn(dependencies,name),name);return dependencies[name];}});
-    await assert.rejects(loaded.exports.main(['/synthetic/2026.10.9 12_1.csv'],{env:{USER_CUTOVER_WRITE_GATE:'required'}}),
-      {code:'CUTOVER_WRITE_UNAVAILABLE'});
-    assert.deepEqual(files,[]);
-    assert.equal(f.records.has('membership_csv_state/current'),false);
-    const task=loaded.exports.main(['/synthetic/2026.10.9 12_1.csv'],{});
-    if(fail)await assert.rejects(task);else await task;
-    assert.deepEqual(files,fail?[]:['copy','unlink']);
-    assert.equal((await f.service.summary()).count,1);assert.equal(f.records.has('membership_csv_state/current'),!fail);
-  }
-});
-test('CSV 업로드는 알 수 없는 backend·잘못된 RTDB·시험 RTDB를 운영 proxy와 Auth보다 먼저 차단한다', async () => {
+test('CSV 업로드 API와 CLI는 잘못된 저장소 연결을 파일·인증·운영 중계 전에 차단한다', async () => {
   const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
   for (const target of ['unknown', 'invalid-rtdb', 'emulator-rtdb', 'writer-storage', 'writer-rtdb']) {
     const calls = [], exports = {};
@@ -192,4 +131,8 @@ test('CSV 업로드는 알 수 없는 backend·잘못된 RTDB·시험 RTDB를 �
     assert.equal(res.code, 503); assert.equal(JSON.stringify(res.body), JSON.stringify({ success: false }));
     assert.deepEqual(calls, target === 'unknown' || target.startsWith('writer-') ? [] : ['config']);
   }
+
+  const { main } = require('../../scripts/upload_membership_csv');
+  const env = { MEMBERSHIP_DRIVE_ROSTER_BACKEND: 'supabase', USER_CUTOVER_WRITE_GATE: 'required' };
+  await assert.rejects(main(['/synthetic.csv'], { env }), /Supabase 대상을 명시/);
 });

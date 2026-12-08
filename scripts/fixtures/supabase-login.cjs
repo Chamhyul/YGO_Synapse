@@ -1,6 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
+const {sharedChromium}=require('./browser-test.cjs');
 const app=fs.readFileSync('public/script.js','utf8'),backend=fs.readFileSync(process.env.LOGIN_BACKEND_SOURCE||'public/backend/supabase.js','utf8');
 const html=fs.readFileSync('public/index.html','utf8'),claimsSync=fs.readFileSync('public/membership-claims-sync.js','utf8');
 const modal=html.slice(html.indexOf('    <div id="auth-modal"'),html.indexOf('    <!-- SNS 인증 이후'));
@@ -14,9 +15,9 @@ function syntheticCard(cid){return {cid,name:'합성 카드 '+cid,type:'Monster'
  artworks:[{id:'a'+cid,locales:['ko'],sources:[{id:'s'+cid,locale:'ko',ciid:3,imageCiid:3,imageVariant:'base',released:true}]}],
  rarities:[{id:'1',labels:{ko:'울트라'},displayCode:'UR'}]};}
 const syntheticItem=cid=>({id:'i'+cid,cid,name:'합성 카드 '+cid,printingId:'p'+cid,variantId:'v'+cid,rarityId:'1',artworkId:'a'+cid,quantity:'3',locationName:'합성 보관함'});
-async function fixture(options={}){
+async function fixture(options={},sharedBrowser){
  const launch={args:options.browserArgs||[],channel:options.browserChannel},context={ignoreHTTPSErrors:!!options.syntheticHttps};
- const browser=options.browserProfile ? await chromium.launchPersistentContext(options.browserProfile,{...launch,...context}) : await chromium.launch(launch);
+ const browser=sharedBrowser || (options.browserProfile ? await chromium.launchPersistentContext(options.browserProfile,{...launch,...context}) : await chromium.launch(launch));
  const page=await browser.newPage(context);
  const calls=[],errors=[],notices=[],hold=gate(),serverPrepareGate=gate();
  const source=options.backendSource||backend,detailGates=new Map();
@@ -280,20 +281,38 @@ async function fixture(options={}){
    fixture.prepare=()=>AppBackend.initAuth();fixture.prepare().then(()=>{fixture.preparedAt=performance.now();document.body.dataset.prepared='true';});${options.openModal===false?'':'toggleAuthModal();'}
    </script>`});
  };
- if(options.documentServer){
-  await routeHandler({request:()=>({url:()=> (options.pageOrigin||'https://ygo-synapse.web.app')+'/'}),fulfill:async response=>options.documentServer(response.body)});
- }else await page.route('**/*',routeHandler);
- page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>notices.push(m.text()));
- await page.goto((options.pageOrigin||'https://ygo-synapse.web.app')+'/'+(options.query||''),{waitUntil:options.navigationWaitUntil||'load'});
- if(options.waitForPreparation!==false)await page.waitForFunction(()=>document.body.dataset.prepared==='true');
+ async function close(){
+  hold.resolve();serverPrepareGate.resolve();control.holdDetails=false;
+  for(const gate of detailGates.values())gate.resolve();
+  if(sharedBrowser)await page.close();
+  else await browser.close();
+ }
+ try{
+  if(options.documentServer){
+   await routeHandler({request:()=>({url:()=> (options.pageOrigin||'https://ygo-synapse.web.app')+'/'}),fulfill:async response=>options.documentServer(response.body)});
+  }else await page.route('**/*',routeHandler);
+  page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>notices.push(m.text()));
+  await page.goto((options.pageOrigin||'https://ygo-synapse.web.app')+'/'+(options.query||''),{waitUntil:options.navigationWaitUntil||'load'});
+  if(options.waitForPreparation!==false)await page.waitForFunction(()=>document.body.dataset.prepared==='true');
+ }catch(error){
+  await close();
+  throw error;
+ }
  return{page,calls,errors,notices,control,traffic,release:hold.resolve,releaseServerPrepare:serverPrepareGate.resolve,
   releaseDetail:index=>detailGates.get(index)?.resolve(),
   releaseDetails:()=>{control.holdDetails=false;for(const gate of detailGates.values())gate.resolve();},
-  async close(){hold.resolve();serverPrepareGate.resolve();control.holdDetails=false;for(const gate of detailGates.values())gate.resolve();await browser.close();}};
+  close};
+}
+function sharedLoginFixture(){
+ const getBrowser=sharedChromium();
+ return (options={})=>{
+  if(options.browserProfile || options.browserChannel || options.browserArgs?.length)return fixture(options);
+  return fixture(options,getBrowser());
+ };
 }
 const requests=(f,path)=>f.calls.filter(c=>c.path==='/api/v2/'+path);
 async function signIn(f){await f.page.locator('#google-login-btn').click();await f.page.evaluate(()=>fixture.completePopup());}
 async function failed(f){await f.page.waitForFunction(()=>!!fixture.state().failed);assert.equal(await f.page.locator('#loading-overlay').isVisible(),false);assert.equal(await f.page.locator('#service-login-retry-btn').isEnabled(),true);}
 async function ready(f){await f.page.waitForFunction(()=>fixture.state().uid==='synthetic'&&!fixture.state().pending);assert.deepEqual(f.errors,[]);assert.equal(await f.page.locator('#loading-overlay').isVisible(),false);assert.equal(await f.page.locator('#auth-modal').isVisible(),false);}
 
-module.exports={fixture,requests,signIn,failed,ready,bootstrap};
+module.exports={fixture,sharedLoginFixture,requests,signIn,failed,ready,bootstrap};

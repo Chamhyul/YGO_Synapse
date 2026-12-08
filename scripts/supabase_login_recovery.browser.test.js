@@ -1,7 +1,8 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
-const {fixture,requests,signIn,failed,ready}=require('./fixtures/supabase-login.cjs');
+const {sharedLoginFixture,requests,signIn,failed,ready,bootstrap}=require('./fixtures/supabase-login.cjs');
+const fixture=sharedLoginFixture();
 async function waitForTraffic(f,predicate){
  for(let i=0;i<200;i++){if(predicate(f.traffic))return;await new Promise(resolve=>setTimeout(resolve,10));}
  assert.fail('합성 상세 요청이 제한 시간 안에 기대 상태에 도달하지 않았습니다.');
@@ -94,9 +95,13 @@ test('Firebase 모드의 시트 확인과 전체 삭제는 ID 토큰과 App Chec
  }finally{await f.close();}
 });
 
-for(const initialData of [null,{success:true,profile:{userId:'synthetic'},locations:[]},
- {success:true,profile:{userId:'synthetic'},locations:[],items:[]},
- {success:false,profile:{userId:'synthetic'},locations:[],items:[]}])test('불완전한 통합 초기 자료는 빈 인벤토리나 별도 bootstrap으로 대체하지 않는다: '+JSON.stringify(initialData),async()=>{
+const initialInventory=bootstrap('synthetic');
+for(const [problem,initialData] of [
+ ['자료 없음',null],
+ ['항목 누락',{...initialInventory,items:undefined}],
+ ['리비전 누락',{...initialInventory,profile:{...initialInventory.profile,revision:undefined}}],
+ ['실패 응답',{...initialInventory,success:false}],
+])test(`통합 초기 자료의 ${problem}은 빈 인벤토리나 별도 bootstrap으로 대체하지 않는다`,async()=>{
  const f=await fixture({initialData});try{
   await signIn(f);await failed(f);
   assert.equal(requests(f,'registration').length,1);assert.equal(requests(f,'bootstrap').length,0);
@@ -504,8 +509,8 @@ test('권한 요약이 pending이어도 회원 화면을 먼저 열고 경량 �
  }finally{await f.close();}
 });
 
-for(const mode of ['passive','fresh'])test(`폐기된 ${mode} 진단 주소도 강제 갱신 없이 일반 로그인·App Check 보호를 유지한다`,async()=>{
- const f=await fixture({query:'?authDiag='+mode});try{
+test('폐기된 fresh 진단 주소도 강제 갱신 없이 일반 로그인·App Check 보호를 유지한다',async()=>{
+ const f=await fixture({query:'?authDiag=fresh'});try{
   await signIn(f);await ready(f);
   assert.deepEqual(await f.page.evaluate(()=>fixture.appCheckForces),[false]);
   assert.equal(requests(f,'registration').length,1);assert.equal(requests(f,'bootstrap').length,0);

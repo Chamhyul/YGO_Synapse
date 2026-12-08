@@ -3,9 +3,9 @@ services:
   database-test:
     extends: {file: ../account-erasure/compose.check.yaml, service: database-test}
   tests:
-    image: ${MAIN_IMAGE:-ygo-synapse:operating-cutover-preflight-20261107}
+    image: ${MAIN_IMAGE:-ygo-synapse:local}
     working_dir: /app
-    entrypoint: [node, --test, functions/test/legacyDbRetirement.integration.js, functions/test/adminSessionRepository.test.js, functions/test/adminPageRuntime.test.js]
+    entrypoint: [node, --test, functions/test/legacyDbRetirement.integration.js]
     volumes:
       - ../../functions/services:/app/functions/services:ro
       - ../../functions/test:/app/functions/test:ro

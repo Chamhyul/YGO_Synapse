@@ -1,14 +1,13 @@
 'use strict';
 const {test,before,after}=require('node:test'),assert=require('node:assert/strict'),http=require('node:http');
 const {Pool}=require('pg'),{Readable}=require('node:stream');
-const {gunzipSync,brotliDecompressSync}=require('node:zlib'),{createHash}=require('node:crypto');
+const {gunzipSync,brotliDecompressSync}=require('node:zlib');
 const {createDatabase}=require('../db.cjs'),{createRepository}=require('../repository.cjs');
 const {createServer}=require('../server.cjs'),{createLocalPreview,previewOrigin}=require('../local-preview.cjs');
-let db,admin,repository,api,proxy,sql=0,sqlActive=0,sqlPeak=0,checks=0,oldOrigins,legacyBatches=false;
+let db,admin,repository,api,proxy,sql=0,sqlActive=0,sqlPeak=0,checks=0,oldOrigins;
 const upstreamRequestOrigin='https://ygo-synapse--supabase-transition-k3pcjmzo.web.app';
 const ids=Array.from({length:1000},(_,i)=>String(800001+i));
 const groups=Array.from({length:40},(_,index)=>({index,cids:ids.slice(index*25,index*25+25)}));
-const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const hydrate=value=>({groups:value.groups.map(({index,cards,rarities})=>({index,cards:cards.map(({printings,variants,artworks,...fields})=>({...fields,rarities,printings,variants,artworks}))}))});
 before(async()=>{
  for(const key of ['DATABASE_URL','TEST_ADMIN_DATABASE_URL']){
@@ -42,7 +41,7 @@ before(async()=>{
   return connect().then(client=>({query:async(...params)=>{sql++;sqlActive++;sqlPeak=Math.max(sqlPeak,sqlActive);try{return await client.query(...params);}finally{sqlActive--;}},release:()=>client.release()}));
  };
  repository=createRepository(db);oldOrigins=process.env.TRANSITION_ALLOWED_ORIGINS;process.env.TRANSITION_ALLOWED_ORIGINS=upstreamRequestOrigin;
- api=createServer({config:{mode:'firebase',webRoot:require('node:path').join(__dirname,'../../../public')},database:{close:async()=>{}},repository:{...repository,inventoryCardBatches:async(body,options)=>{if(!legacyBatches)return repository.inventoryCardBatches(body,options);const result=[];for(const group of body.groups)result.push({index:group.index,...await repository.registrationCards({locale:body.locale,cids:group.cids,includeDetails:true,inventoryOnly:true})});return{groups:result};}},
+ api=createServer({config:{mode:'firebase',webRoot:require('node:path').join(__dirname,'../../../public')},database:{close:async()=>{}},repository,
   authentication:{verifyAppCheck:async token=>{checks++;if(token!=='synthetic-check')throw Object.assign(Error('APPCHECK_REQUIRED'),{status:401});}}});
  await new Promise(r=>api.server.listen(0,'127.0.0.1',r));
  proxy=createLocalPreview({webRoot:require('node:path').join(__dirname,'../../../public'),upstreamOrigin:previewOrigin,allowedOrigins:['http://localhost:5005'],fetchImpl:()=>{throw Error('unexpected unencoded remote request');},fetchEncodedImpl:(url,{method,headers,body,signal})=>new Promise((resolve,reject)=>{
@@ -66,10 +65,10 @@ after(async()=>{
  `);await admin.end();}
  if(oldOrigins===undefined)delete process.env.TRANSITION_ALLOWED_ORIGINS;else process.env.TRANSITION_ALLOWED_ORIGINS=oldOrigins;
 });
-function request(path,body,{encoding='gzip',token='synthetic-check'}={}){
+function request(path,body,{encoding='gzip',token='synthetic-check',server=proxy.server,origin='http://localhost:5005'}={}){
  const payload=JSON.stringify(body);
  return new Promise((resolve,reject)=>{
-  const req=http.request({hostname:'127.0.0.1',port:proxy.server.address().port,path,method:'POST',headers:{Origin:'http://localhost:5005',
+  const req=http.request({hostname:'127.0.0.1',port:server.address().port,path,method:'POST',headers:{Origin:origin,
    'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload),'Accept-Encoding':encoding,...(token?{'X-Firebase-AppCheck':token}:{})}},res=>{
    const chunks=[];res.on('data',c=>chunks.push(c));res.on('error',reject);res.on('end',()=>{
     const wire=Buffer.concat(chunks),enc=res.headers['content-encoding'],body=enc==='gzip'?gunzipSync(wire):enc==='br'?brotliDecompressSync(wire):wire;
@@ -81,9 +80,24 @@ function request(path,body,{encoding='gzip',token='synthetic-check'}={}){
 test('실제 SQL에서 10개 언어·404 항목과 묶음별 레어도·수록·그림·정렬을 기존 조회와 대조한다',async()=>{
  for(const locale of ['ko','ja','ae','cn','en','de','fr','it','es','pt']){
   const selected=groups.slice(0,4),expected=[];
+  const beforeRegistration=sql;
   for(const group of selected)expected.push({index:group.index,...await repository.registrationCards({locale,cids:group.cids,includeDetails:true,inventoryOnly:true})});
-  const result=await repository.inventoryCardBatches({locale,groups:selected});for(const group of expected)for(const card of group.cards)card.localizations.sort((a,b)=>a.locale<b.locale?-1:a.locale>b.locale?1:0);assert.deepEqual(result.groups,expected);
-  const shared=await repository.inventoryCardBatches({locale,groups:selected,wireFormat:'shared-rarities-v1'});assert.equal(shared.wireVersion,1);assert.deepEqual(hydrate(shared).groups,expected);assert(JSON.stringify(shared).length<JSON.stringify(result).length);
+  assert.equal(sql-beforeRegistration,8);
+  for(const group of expected)for(const card of group.cards)card.localizations.sort((a,b)=>a.locale<b.locale?-1:a.locale>b.locale?1:0);
+  const beforeBatch=sql;sqlPeak=0;
+  const result=await repository.inventoryCardBatches({locale,groups:selected});
+  assert.equal(sql-beforeBatch,2);assert.equal(sqlPeak,1);
+  assert.deepEqual(result.groups,expected);
+  // 첫 묶음만 두 번째 레어도의 비활성 변형을 보유한다.
+  const rarityScopes=result.groups.map(group=>group.cards[0].rarities.map(rarity=>rarity.id));
+  assert.deepEqual(rarityScopes.map(scope=>scope.length),[2,1,1,1]);
+  assert.equal(new Set(rarityScopes.flat()).size,4);
+  assert(rarityScopes[0].includes(rarityScopes[1][0]));
+  const shared=await repository.inventoryCardBatches({locale,groups:selected,wireFormat:'shared-rarities-v1'});
+  assert.equal(shared.wireVersion,1);
+  assert(shared.groups.every(group=>group.cards.every(card=>!Object.hasOwn(card,'rarities'))));
+  assert.deepEqual(hydrate(shared),result);
+  assert(JSON.stringify(shared).length<JSON.stringify(result).length);
  }
  for(const selected of [[{index:Number.MAX_SAFE_INTEGER,cids:[ids[24],ids[0],ids[12]]},{index:7,cids:[ids[26],'2147483647']}],groups.slice(0,1),groups.slice(0,2),groups.slice(0,3)]){
   const expected=[];for(const group of selected)expected.push({index:group.index,...await repository.registrationCards({cids:group.cids,includeDetails:true,inventoryOnly:true})});
@@ -92,34 +106,54 @@ test('실제 SQL에서 10개 언어·404 항목과 묶음별 레어도·수록·
  }
  const missing=await repository.inventoryCardBatches({groups:[{index:0,cids:['2147483647']}]});assert.deepEqual(missing,{groups:[{index:0,cards:[]}]});
 });
-test('5005→실제 API→제한 DB 계정 경로도 App Check 누락·위조를 SQL 전에 차단하고 압축을 보존한다',async()=>{
- const body={groups:groups.slice(0,4)},before=sql;
- assert.equal((await request('/api/v2/catalog/inventory-batches',body,{token:null})).status,401);
- assert.equal((await request('/api/v2/catalog/inventory-batches',body,{token:'invalid'})).status,401);assert.equal(sql,before);
- const identity=await request('/api/v2/catalog/inventory-batches',body,{encoding:'identity'});
- assert.equal(identity.status,200);
- for(const encoding of ['gzip','br']){const value=await request('/api/v2/catalog/inventory-batches',body,{encoding});assert.equal(value.headers['content-encoding'],encoding);assert.deepEqual(value.body,identity.body);assert(value.wireBytes<identity.wireBytes);assert.equal(value.headers['cache-control'],'no-store');}
+test('실제 API는 출처·본문·App Check 위반을 SQL 전에 차단하고 5005는 압축을 보존한다',async()=>{
+ const path='/api/v2/catalog/inventory-batches',body={groups:groups.slice(0,4)},before=sql,beforeChecks=checks;
+ const denied=await request(path,body,{server:api.server,origin:'https://invalid.example'});
+ assert.equal(denied.status,403);assert.equal(denied.body.code,'ORIGIN_DENIED');
+ assert.equal(checks,beforeChecks);assert.equal(sql,before);
+ const oversized=await request(path,{...body,padding:'x'.repeat(16*1024)},{server:api.server,origin:upstreamRequestOrigin});
+ assert.equal(oversized.status,413);assert.equal(sql,before);
+ assert.equal((await request(path,body,{token:null})).status,401);
+ assert.equal((await request(path,body,{token:'invalid'})).status,401);assert.equal(sql,before);
+ const identity=await request(path,body,{encoding:'identity'});
+ assert.equal(identity.status,200);assert.equal(identity.headers['content-encoding'],undefined);
+ assert.equal(identity.headers['cache-control'],'no-store');
+ for(const encoding of ['gzip','br']){
+  const value=await request(path,body,{encoding});
+  assert.equal(value.status,200);assert.equal(value.headers['content-encoding'],encoding);
+  assert.deepEqual(value.body,identity.body);assert(value.wireBytes<identity.wireBytes);
+  assert.equal(value.headers['cache-control'],'no-store');
+ }
+ assert.equal(checks-beforeChecks,6);assert.equal(sql-before,6);
 });
-test('1000종은 기존 10회 HTTP와 전체 응답을 보존하면서 SQL을 80회에서 20회로 줄인다',async()=>{
- async function load(mode){
-  legacyBatches=mode==='before';
-  const beforeSql=sql,beforeChecks=checks,results=new Array(40);sqlPeak=0;
-  let next=0;
-  const width=4,requests=Math.ceil(groups.length/width);
-  await Promise.all(Array.from({length:2},async()=>{
-   while(next<requests){const first=next++*width,selected=groups.slice(first,first+width);
-    const response=await request('/api/v2/catalog/inventory-batches',{locale:'ko',groups:selected,...(mode==='after'?{wireFormat:'shared-rarities-v1'}:{})});
-    assert.equal(response.status,200);assert.equal(response.headers['content-encoding'],'gzip');
-    const received=mode==='after'?hydrate(response.body).groups:response.body.groups;
-    received.forEach(group=>results[group.index]=group);
+test('1000종은 HTTP 10회와 SQL 20회로 묶음별 카드·레어도·수록·그림을 반환한다',async()=>{
+ const beforeSql=sql,beforeChecks=checks;
+ sqlPeak=0;
+ let next=0;
+ const width=4,requests=Math.ceil(groups.length/width);
+ await Promise.all(Array.from({length:2},async()=>{
+  while(next<requests){
+   const first=next++*width,selected=groups.slice(first,first+width);
+   const response=await request('/api/v2/catalog/inventory-batches',{locale:'ko',groups:selected,wireFormat:'shared-rarities-v1'});
+   assert.equal(response.status,200);
+   assert.equal(response.headers['content-encoding'],'gzip');
+   assert.equal(response.body.wireVersion,1);
+   assert.deepEqual(response.body.groups.map(({index,cards})=>({index,cids:cards.map(card=>card.cid)})),selected);
+   for(const {index,cards,rarities} of response.body.groups){
+    assert.equal(rarities.length,index===0?2:1);
+    for(const {cid,name,printings,variants,artworks} of cards){
+     assert.equal(name,`합성 묶음 ${cid} ko`);
+     assert.deepEqual(printings.map(printing=>printing.number),[`BUNDLE-${cid}`]);
+     assert.equal(variants.length,1);
+     assert.equal(variants[0].printingId,printings[0].id);
+     assert.equal(artworks.length,1);
+     assert.equal(variants[0].artworkId,artworks[0].id);
+     assert(rarities.some(rarity=>rarity.id===variants[0].rarityId));
+    }
    }
-  }));
-  assert.equal(sql-beforeSql,mode==='before'?80:20);assert.equal(checks-beforeChecks,requests);assert(sqlPeak<=2);
-  return hash(results);
- }
- try {
-  assert.equal(await load('after'),await load('before'));
- } finally {
-  legacyBatches=false;
- }
+  }
+ }));
+ assert.equal(checks-beforeChecks,10);
+ assert.equal(sql-beforeSql,20);
+ assert(sqlPeak<=2);
 });

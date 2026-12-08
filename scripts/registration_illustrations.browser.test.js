@@ -1,9 +1,9 @@
 'use strict';
-const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require('playwright');
+const { isolatedBrowserTest } = require('./fixtures/browser-test.cjs');
+const test = isolatedBrowserTest({ headless: true, args: ['--no-sandbox'] });
 
 const source = fs.readFileSync(path.join(__dirname, '../public/script.js'), 'utf8');
 function functionSource(name) {
@@ -47,13 +47,13 @@ const rarityCard = { ...card, variants: [...card.variants,
     { id: '37', printingId: '11', rarityId: '4', artworkId: '9' },
 ] };
 
-for (const mobile of [false, true]) test(`등록 선택은 새 수록번호 자료와 화면 언어가 바뀌어도 같은 ID를 보낸다 (${mobile ? '모바일' : '데스크톱'})`, async () => {
-    const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+for (const mobile of [false, true]) test(`등록 선택은 새 수록번호 자료와 화면 언어가 바뀌어도 같은 ID를 보낸다 (${mobile ? '모바일' : '데스크톱'})`, async browser => {
+    let page;
     try {
         const languageCard = { ...card, artworks: card.artworks.map(art => ({ ...art, sources: [...art.sources,
             { id: `ae-${art.id}`, locale: 'ae', ciid: art.id === '3' ? 9 : art.id === '9' ? 3 : 1 }] })),
         variants: [...card.variants, { id: '36', printingId: '11', rarityId: '2', artworkId: '9' }] };
-        const page = await createFixture(browser, mobile, { fixtureCard: languageCard });
+        page = await createFixture(browser, mobile, { fixtureCard: languageCard });
         await page.addScriptTag({ content: ['selectRegion', 'submitPageEntries', 'requireInventoryReady', 'getDesktopCardData', 'getSelectWrapperState']
             .map(functionSource).join('\n') });
         const posted = await page.evaluate(async ({ languageCard }) => {
@@ -124,7 +124,7 @@ for (const mobile of [false, true]) test(`등록 선택은 새 수록번호 자�
         assert.equal(posted.slot, '9');
         assert.deepEqual(posted.submittedSelection, { printingId: '11', artworkId: '3' });
         assert.deepEqual(posted.post, [{ variantId: '31', location: '합성 보관함', quantity: 1 }]);
-    } finally { await browser.close(); }
+    } finally { await page?.close(); }
 });
 
 async function createFixture(browser, mobile, { fixtureCard = card } = {}) {
@@ -173,10 +173,10 @@ async function createFixture(browser, mobile, { fixtureCard = card } = {}) {
     return page;
 }
 
-for (const mobile of [false, true]) test(`수록번호별 일러스트와 선택값·레어도 갱신 (${mobile ? '모바일 시트' : '데스크톱'})`, async () => {
-    const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+for (const mobile of [false, true]) test(`수록번호별 일러스트와 선택값·레어도 갱신 (${mobile ? '모바일 시트' : '데스크톱'})`, async browser => {
+    let page;
     try {
-        const page = await createFixture(browser, mobile);
+        page = await createFixture(browser, mobile);
         const initial = await page.evaluate(async () => {
             IllustrationImages.preload = async () => ({ status: 'missing' });
             const byName = await AppBackend.request('searchCardByName', { name: '합성 카드' });
@@ -276,15 +276,22 @@ for (const mobile of [false, true]) test(`수록번호별 일러스트와 선택
         assert.equal(await trigger.inputValue(), '9th');
         await trigger.click();
         assert.equal(await page.locator('.illustration-picker-root').count(), 0);
-    } finally { await browser.close(); }
+    } finally { await page?.close(); }
 });
 
 // 표시 함수에 바로 자료를 넣지 않고 등록 진입점 → 실제 번호 조회 → 선택창을 연결한다.
-for (const mobile of [false, true]) for (const entry of ['general', 'pack', 'deck', 'photo']) {
-    test(`${entry}: 중복 수록번호 변경 후 실제 일러스트 선택 (${mobile ? '모바일' : '데스크톱'})`, async () => {
-        const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+// 팩·덱은 같은 행 추가 함수를 쓰고 사진은 기기별 등록 함수를 직접 선택한다.
+for (const { entry, mobile } of [
+    { entry: 'general', mobile: false },
+    { entry: 'pack', mobile: true },
+    { entry: 'deck', mobile: false },
+    { entry: 'photo', mobile: false },
+    { entry: 'photo', mobile: true },
+]) {
+    test(`${entry}: 중복 수록번호 변경 후 실제 일러스트 선택 (${mobile ? '모바일' : '데스크톱'})`, async browser => {
+        let page;
         try {
-            const page = await createFixture(browser, mobile, { fixtureCard: rarityCard });
+            page = await createFixture(browser, mobile, { fixtureCard: rarityCard });
             const errors = [];
             page.on('pageerror', error => errors.push(error.message));
             const initial = await page.evaluate(async ({ card, entry, finishPhotoRegistration }) => {
@@ -450,6 +457,6 @@ for (const mobile of [false, true]) for (const entry of ['general', 'pack', 'dec
             await checkRare([], '');
             assert.equal(await page.locator('.illustration-picker-root').count(), 0);
             assert.deepEqual(errors, []);
-        } finally { await browser.close(); }
+        } finally { await page?.close(); }
     });
 }

@@ -137,7 +137,8 @@ initMobileSearchListeners();
 test('메인 검색의 이름·번호는 데스크톱과 모바일에서 100ms 동안 일치하는 후보만 유지한다', async t => {
     const browser = await chromium.launch();
     try {
-        for (const mobile of [false, true]) for (const number of [false, true]) {
+        // 이름·번호 매칭은 공통 함수에서 갈리고, 두 기기는 입력 이벤트와 표시 방식이 다르다.
+        for (const { mobile, number } of [{ mobile: false, number: false }, { mobile: true, number: true }]) {
             await t.test(`${mobile ? '모바일' : '데스크톱'} ${number ? '번호' : '이름'}`, async () => {
                 const page = await browser.newPage({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 } });
                 try {

@@ -3,8 +3,7 @@
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
 const {Pool}=require('pg');
-const {initializeApp,deleteApp}=require('firebase-admin/app');
-const {getAuth}=require('firebase-admin/auth');
+const {authEmulatorOrigin,openAuthEmulator}=require('../../transition/test/auth-emulator.cjs');
 const {createMemoryStore}=require('../services/adminPageSession');
 const {createConfiguredAdminPageHandler}=require('../services/adminSessionRepository');
 const {createSupabaseYoutubeRoster}=require('../services/supabaseYoutubeRoster');
@@ -14,9 +13,8 @@ test('관리자 CSV 발행은 현재 권한과 출처를 확인하고 Drive와 �
   const dbUrl=new URL(process.env.TEST_ADMIN_DATABASE_URL);
   assert.equal(dbUrl.hostname,'database-test');
   assert.equal(dbUrl.pathname,'/demo_synapse_transition_test');
-  assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,'auth-test:9099');
-  const app=initializeApp({projectId:'demo-synapse-transition'},'admin-roster-integration');
-  const auth=getAuth(app);
+  const authEmulator=openAuthEmulator();
+  const {auth}=authEmulator;
   const db=new Pool({connectionString:dbUrl.href});
   dbUrl.username='synapse_roster_api';
   const pool=new Pool({connectionString:dbUrl.href});
@@ -34,7 +32,7 @@ test('관리자 CSV 발행은 현재 권한과 출처를 확인하고 Drive와 �
     await db.query(`insert into app.user_memberships(user_id,provider,provider_account_id,status,level_name)
       values($1,'youtube',$2,'active','기존 등급')`,[member,removed]);
     async function token(uid){
-      const response=await fetch('http://auth-test:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=synthetic',{
+      const response=await fetch(authEmulatorOrigin+'/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=synthetic',{
         method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:uid+'@example.invalid',password,returnSecureToken:true}),
       });
       assert.equal(response.status,200);
@@ -127,6 +125,6 @@ test('관리자 CSV 발행은 현재 권한과 출처를 확인하고 Drive와 �
   }finally {
     await pool.end();
     await db.end();
-    await deleteApp(app);
+    await authEmulator.close();
   }
 });

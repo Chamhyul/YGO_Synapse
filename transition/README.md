@@ -1,17 +1,17 @@
-# Supabase 전환 시험판
+# Supabase API와 로컬 개발
 
-브랜치 `codex/supabase-card-transition`. 로컬 [개발 화면](http://localhost:5005/).
+로컬 [개발 화면](http://localhost:5005/)은 이 저장소의 `public/`과 Supabase 시험 API를 사용한다.
 
 ## 구성
 
 | 대상 | 설정 |
 |---|---|
-| Supabase | 서울 `xeipznzgzvmybnsxavin`, 테이블 17개, 적용된 마이그레이션 6개 |
+| Supabase | 서울 시험 프로젝트 `xeipznzgzvmybnsxavin`, 스키마 원본 `transition/supabase/migrations/` |
 | API | 서울 Cloud Run `ygo-supabase-transition`, 256 MiB·1 vCPU, 최소 0개·최대 1개 |
 | 크롤러 | 서울 Cloud Run Job `ygo-supabase-crawler`, 512 MiB·1 vCPU, 수동 실행 |
 | Hosting | `firebase.transition.json`의 `supabase-transition` 미리보기 채널 |
 
-원격 카드 자료는 운영 공개 카드 자료와 공식 DB의 카드·수록 메타데이터로 구성한다. 로그인 버튼은 별도 샘플 계정을 만들며 세션 유효 시간은 2시간이다. 실제 SNS 계정이나 운영 사용자 자료를 연결하지 않는다. Compose의 database/database-test는 합성 자료용이며 기본5005 화면은 이 DB에 연결하지 않는다.
+원격 카드 자료는 운영 공개 카드 자료와 공식 DB의 카드·수록 메타데이터로 구성한다. 기본 5005는 기존 Firebase Google·X 인증을 사용하며 보유 정보는 시험 DB에 저장한다. Compose의 `database`는 5021 합성 데모용이며 `database-test`는 격리 검사용이다.
 
 DB 연결과 세션 서명은 Secret Manager의 `ygo-synapse-transition-db`, `ygo-synapse-transition-crawler-db`, `ygo-synapse-transition-session`으로 주입한다. 연결 이름은 [API 명세](cloud-run.preview.yaml)와 [설정 도구](provision-secrets.py)를 참조한다. 비밀값을 파일·웹 산출물에 넣지 않는다.
 
@@ -56,17 +56,25 @@ bash transition/test/rehearse-backup.sh
 
 ```sh
 node scripts/prepare_supabase_production.cjs transition/production.example.json review
+```
+
+## 현행 Auth·PostgreSQL 검증
+
+```sh
 docker build -t ygo-synapse:cutover-check-local .
 MAIN_IMAGE=ygo-synapse:cutover-check-local docker compose -f transition/compose.cutover-check.yaml run --rm tests
 MAIN_IMAGE=ygo-synapse:cutover-check-local docker compose -f transition/compose.cutover-check.yaml run --rm signup-tests
 docker compose -f transition/compose.cutover-check.yaml down
 ```
 
+두 검사는 내부 네트워크에 있는 Firebase Auth 에뮬레이터와 각각의 격리 PostgreSQL을 사용한다. `tests`는 배포 설정·관리자 세션·카드 API 키·멤버십·쓰기 차단을 확인한다. `signup-tests`는 Chromium에서 약관 동의와 가입 완료 후 재조회를 확인한다. 구형 RTDB 이관 리허설의 에뮬레이터 구성은 퇴역했다.
+
+## 운영 연결 계약
+
 - 운영 Cloud Run 서비스는 서울의 `ygo-supabase-production`이다. Firebase Auth와 App Check에 기존 `ygo-synapse` 프로젝트를 사용한다. Hosting은 `/api/v2/**`만 이 서비스에 연결하고 배포 시점의 리비전을 고정한다. 기존 관리자·일러스트 rewrite와 정적 설정은 유지한다. 공개 HTTP 진입점의 보호는 API의 Firebase 인증, 필요한 App Check 검증과 전환 상태 조회에서 처리한다.
 - 운영 전환 시 기존 Hosting 자동 배포도 같은 rewrite를 사용하도록 연결한다. 기존 기본 설정으로 Hosting을 다시 배포하면 운영 API 연결이 빠진다.
 - 서비스 계정은 Auth 사용자 조회, 승인된 이미지 버킷의 객체 읽기와 서비스에 지정한 시크릿 버전 접근이 필요하다. 운영 API 기본 DB 연결은 `synapse_transition_prod`, 멤버십은 `synapse_membership_api`로 같은 Supabase 대상에 TLS `verify-full`로 연결한다. 시험 환경의 기본 로그인은 `synapse_transition_api`다. 운영 Hosting 출처와 Discord 복귀 주소는 배포 전에 실제 등록값과 대조한다.
-- Job은 등록된 RTDB writer를 사용하며 태스크 1개, 재시도 0회, 기본 인수 `writer --help`로 시작한다. 다섯 승계와 최종 대조에 각 전용 DB 로그인의 시크릿을 연결한다. `SUPABASE_CA_CERTIFICATE`에는 CA 시크릿의 숫자 버전을 지정한다. Job은 그 인증서를 파일로 마운트하고 `NODE_EXTRA_CA_CERTS`로 읽는다. 실행 시점에 확인한 backend와 epoch를 지정한다.
-- 운영 Hosting 연결과 기존 Firebase 쓰기 차단은 별도 단계다. 기존 Functions 및 예약·CLI는 전환 시간에 `USER_CUTOVER_WRITE_GATE=required`와 해당 경로의 전용 시크릿·backend 설정을 적용해야 한다. 구 리비전과 기존 요청의 종료를 확인한 다음 원본을 drain한다.
+- 기존 Firebase 직접 주소의 쓰기 차단과 현행 연동은 `USER_CUTOVER_WRITE_GATE=required`, 전용 읽기 연결 및 각 기능의 Supabase 설정으로 유지한다.
 
 ## 공지 조회·읽음 상태
 
@@ -242,17 +250,9 @@ bootstrap의 프로필에는 `createdAt`이 포함되며 프로필 없는 회원
 
 관리자 페이지와 관리자 백엔드는 `ADMIN_SESSION_BACKEND=supabase`일 때 `app.admin_web_sessions`를 사용한다. `SUPABASE_PROJECT_REF` 및 `ADMIN_SESSION_SUPABASE_URL` Secret이 필요하며, DB 로그인 `synapse_admin_session_api`에는 전용 역할 `synapse_admin_session_store`만 부여한다. 연결은 `sslmode=verify-full`을 사용한다. Firebase Auth와 UID는 유지하며 DB에는 쿠키의 SHA-256 해시, UID, 활동 시각, 절대 만료 시각만 저장한다. 30분간 활동이 없거나 발급 12시간이 지나면 차단한다. 기본 선택은 기존 저장소다. 운영 전환에서 기존 유효 세션을 유지하려면 원본 쓰기 중단과 유효 행 승계 및 대조가 선행돼야 한다. 새 저장소에서 누락된 세션을 기존 저장소로 다시 조회하지 않는다.
 
-유효 세션 승계는 공통 writer의 등록된 Cloud Run Job에서 실행한다. `node scripts/user_writer_job.cjs session-inherit --backend legacy|rtdb --epoch N`은 활성 원본의 집계만 반환한다. `legacy`는 Firestore다. 두 원본을 합치지 않으며 운영 대상과 epoch는 기존 writer 설정·상태와 일치해야 한다.
-
-1. 원본 관리자 세션·권한 writer의 새 요청을 차단하고, 기존 인스턴스·Job·진행 중 쓰기의 종료를 확인한다. 공통 writer 상태는 `draining`이며 미확정 작업과 진행 중 복사가 없어야 한다. Supabase 관리자 경로의 트래픽도 승계가 확정될 때까지 차단한다.
-2. 같은 명령에 `--apply --writers-drained`를 붙여 승계한다. 전용 로그인 `synapse_admin_session_import_api`에는 `synapse_admin_session_importer`만 부여한다. Job은 `ADMIN_SESSION_IMPORT_SUPABASE_URL` Secret과 `SUPABASE_PROJECT_REF`로 대상에 연결한다. 대상 세션 테이블이 비어 있어야 하며 해시·UID·원래 시각과 완료 표식을 한 트랜잭션으로 기록한다. 삭제·만료·권한 회수 행은 제외한다. 같은 원본, writer 실행 ID, epoch로 다시 호출하면 완료 건수만 반환한다.
-3. `imported`를 미리보기와 대조한다. 승계 중 만료 또는 권한 회수가 확인된 행은 집계에서 별도로 표시한다. 기존 쿠키의 최종 유효성은 전환 후에도 각 요청에서 Firebase Auth와 Supabase로 확인한다. 해시에는 쿠키의 `auth_time`이 없으므로 승계에서는 계정의 철회 기준이 세션 발급 초보다 나중인 경우를 제외한다.
-
 `getCardInfo`는 `CARD_API_ACCESS_BACKEND=supabase`에서 키·사용량·CORS에 `app.card_api_keys`를 사용한다. `SUPABASE_PROJECT_REF`와 `CARD_API_SUPABASE_URL` Secret을 설정하고 로그인 `synapse_card_api_read`에는 `synapse_card_api_runtime`만 부여한다. 카드 조회 경로는 기존 카드 설정을 따른다. 요청은 키별 행을 잠가 최신 해시·활성·만료·출처를 확인하고 분·UTC 일 한도를 함께 차감한다. `OPTIONS`는 등록 출처의 합집합을 확인한다.
 
 키 발급·교체·중지는 관리형 Job에서 `scripts/manage_card_api_keys.js`의 `--supabase` 대상으로 실행한다. 관리 Secret은 `CARD_API_MANAGEMENT_SUPABASE_URL`이며 로그인 `synapse_card_api_manage`에는 `synapse_card_api_manager`만 부여한다. 두 DB 연결 모두 `sslmode=verify-full`을 요구한다.
-
-기존 키의 승계는 `node scripts/user_writer_job.cjs api-access-inherit --backend legacy|rtdb --epoch N`으로 집계를 먼저 확인한다. `legacy`는 Firestore다. 활성 원본의 카드 API·키 관리 트래픽을 중단하고, 기존 writer와 요청이 모두 끝나 공통 writer가 미확정 작업 없이 `draining`인 상태에서 같은 명령에 `--apply --writers-drained`를 붙인다. 빈 대상에 키 ID·비밀 해시·활성 및 만료 상태·분/일 창과 카운터·CORS를 완료 표식과 함께 기록한다. 동일 원본과 실행 ID·epoch의 재호출은 완료 건수를 반환한다. 승계 대조 후 Supabase의 카드 API 및 관리 트래픽을 연다.
 
 관리자 홈의 CSV 미리보기·수동 발행·결과 조회는 같은 설정으로 동일한 활성 명단과 작업 영수증을 사용한다. 발행 직전 현재 관리자 세션과 역할을 다시 대조한다. 명단은 발행됐지만 계정 권한 갱신이 남아 있다면 결과 확인 요청에서 이어서 처리할 수 있다.
 
@@ -260,27 +260,11 @@ bootstrap의 프로필에는 `createdAt`이 포함되며 프로필 없는 회원
 
 제공자 인증은 결과와 Firebase 권한 갱신 대기 항목을 같은 트랜잭션에서 기록한다. 예약 함수는 Drive 가져오기가 비활성인 경우에도 대기 항목을 처리한다. CSV 발행은 결과 반환 전에 제한된 수의 대기 항목을 처리하며 남은 항목은 예약 실행에서 재시도한다. 멤버십 갱신과 관리자 역할 변경은 동일 UID 잠금 뒤 최신 Firebase claims를 읽어 각자 담당하는 필드만 합친다. 구 RTDB 프로필 트리거는 Supabase 모드에서 claims 쓰기를 종료한다. 운영 전환에서는 모든 관련 함수에 동일한 backend와 DB 프로젝트를 지정하고 이전 버전의 함수·이벤트·관리 작업을 끝낸 뒤 새 쓰기를 연다.
 
-회원·인벤토리 승계는 관리형 Job의 `node scripts/user_writer_job.cjs user-inventory-inherit --backend legacy|rtdb --epoch N`으로 미리 본다. `legacy`는 Firestore 프로필과 Storage 인벤토리 및 기존 writer 상태를 사용한다. Firebase Auth는 그대로 유지한다. 프로필이 없어도 활성 인벤토리가 있으면 같은 UID의 기존 회원이며 프로필·동의를 만들지 않는다. 가입 회원의 bootstrap은 `hasProfile`과 `inventoryState`(`missing`, `active`, `deleted`)로 프로필 유무와 인벤토리 상태를 구분한다. 기존 가입 판정에 포함되지 않는 Auth 전용 계정은 계속 Firebase에만 남는다. 삭제 표식은 세대와 다음 위치 번호를 유지한다.
-
-적용 전에는 원본과 대상의 쓰기를 중단하고, 미확정 작업 없는 `draining` 상태에서 `--apply --writers-drained`를 추가한다. 빈 대상에만 쓸 수 있다. Job에 `USER_INVENTORY_IMPORT_SUPABASE_URL`과 `SUPABASE_PROJECT_REF`를 지정하고, 로그인 `synapse_user_inventory_import_api`에 `synapse_user_inventory_importer`를 부여한다. 프로필·설정·확인된 동의와 인벤토리를 트랜잭션에서 대조한다. 유일하게 일치하지 않는 카드 수록은 원래 식별자와 수량을 유지한 채 미확정으로 저장한다. 성공 뒤 멤버십과 가져오기 영수증을 차례로 승계한다.
-
-기존 회원 연결과 활성 명단의 승계는 `node scripts/user_writer_job.cjs membership-inherit --backend legacy|rtdb --epoch N`으로 미리 본다. `legacy`는 Firestore다. 현재 활성 원본의 프로필과 명단 포인터를 읽고 UID별 상태와 명단 건수를 집계한다. 확인된 연결은 기존 UID와 제공자 계정 식별자로 이어지고, 검증 근거가 없는 구형 제공자 연결은 재인증 대상으로 집계한다. 원본에 멤버십 기록이 없는 사용자의 상태는 `unknown`으로 조회된다.
-
-적용 전에 Supabase의 UID 기반 계정 승계를 마치고 원본·대상 멤버십 인증 및 명단 발행 트래픽을 중단한다. 활성 YouTube 상태·등급과 현재 명단이 어긋난 행은 원본에서 대조한다. 기존 작업이 끝나고 공통 writer가 미확정 작업 없는 `draining` 상태이면 같은 명령에 `--apply --writers-drained`를 추가한다. 관리형 Job은 `MEMBERSHIP_IMPORT_SUPABASE_URL` Secret과 `SUPABASE_PROJECT_REF`를 사용하며, 로그인 `synapse_membership_import_api`에 `synapse_membership_importer`를 부여한다. 대상 UID가 모두 존재하고 멤버십·명단 대상이 비어 있으면 상태·명단·활성 발행 기록과 완료 표식을 한 번에 기록한다. 같은 원본·실행 ID·epoch의 재호출은 완료 집계를 반환한다.
-
-활성 명단의 revision과 발행 영수증을 보존한다. 이전 CSV 형식에 발행 시각이 없으면 마지막으로 확인 가능한 행 갱신 시각을 Drive 파일 비교에 사용하고, 그 시각도 없으면 승계 시각을 기준으로 삼는다. Firebase claims와 운영 역할은 기존 Auth 계정에서 유지한다.
-
-파일·시트 가져오기 영수증은 관리형 Job에서 `node scripts/user_writer_job.cjs import-receipts-inherit --backend legacy|rtdb --epoch N`으로 미리 본다. 등록된 writer 실행의 현재 저널과 이전 backend epoch를 포함한 보관 이력을 함께 확인한다. 요청 ID로 저장된 완료 결과와 취소 상태가 승계 대상이며, 요청 ID 없이 처리된 구형 호출은 재전송에 사용할 영수증이 없다.
-
-대상 계정과 인벤토리의 별도 승계·대조를 마치고, 원본 writer와 이력 정리 작업을 중지한다. 미확정 작업이 없는 `draining` 상태에서 같은 명령에 `--apply --writers-drained`를 추가한다. 관리형 Job은 `IMPORT_RECEIPT_SUPABASE_URL`과 `SUPABASE_PROJECT_REF`를 사용하며, 로그인 `synapse_import_receipt_api`에 `synapse_import_receipt_importer`를 부여한다. 대상 영수증은 비어 있어야 한다. 이력의 건수와 영수증별 요청 해시·상태·결과를 대조한 뒤, 영수증 기록과 신규 가져오기 허용을 같은 트랜잭션에서 처리한다. 원본이 달라지거나 대조가 실패하면 허용 상태는 열리지 않는다. 이 작업은 인벤토리 수량을 쓰지 않는다.
+완료된 구형 승계에서 보존한 UID·프로필 유무·삭제 세대·미확정 수록 원문·영수증은 현재 데이터 계약에 남는다. 현재 PostgreSQL은 [합성 백업 복원 검사](test/rehearse-backup.sh)로 확인한다. 구형 보관 자료의 판독 절차는 로컬 내부 가이드 `docs/Development/guide_user_storage_deployment.md`에 있다.
 
 Firebase 인증 모드의 전환 API는 보호된 POST마다 회원·인벤토리, 멤버십, 가져오기 영수증, 관리자 세션, 카드 API 다섯 승계의 writer 실행 ID·backend·epoch와 최종 완료 표식이 일치하는지 확인한다. 가져오기 이력 대조도 완료 상태여야 한다. 조건이 충족되지 않으면 `503 CUTOVER_WRITE_UNAVAILABLE`로 응답한다. 샘플 인증 모드는 기존 시험 DB를 사용한다.
 
-전환을 시작하기 전에 기존 Firebase 쓰기 함수와 관리 CLI에 `USER_CUTOVER_WRITE_GATE=required`를 지정하고, 최종 완료 뒤 재개할 경로에 읽기 전용 `USER_CUTOVER_GATE_SUPABASE_URL` Secret을 연결한다. 이 로그인 `synapse_cutover_gate_api`에는 `synapse_cutover_gate_reader`만 부여한다. 전환 설정이 없는 구 리비전, 이미 시작한 요청과 작업, 별도 쓰기 도구가 종료됐는지 확인한 뒤 원본 writer를 drain한다. 관리자 세션과 카드 API 요청은 조회 과정에서도 세션 활동 또는 사용량을 저장할 수 있어 함께 차단한다. 원본 전용 가입·인벤토리 함수 및 이력/claims 작업은 전환 설정을 유지하는 동안 닫아 둔다. CSV·멤버십, 관리자, 카드 API 경로는 해당 Supabase backend를 지정한 경우에만 완료 후 다시 실행한다.
-
-다섯 작업을 적용한 뒤 관리 Job에서 `node scripts/user_writer_job.cjs finalize-cutover --backend legacy|rtdb --epoch N`으로 완료 표식과 대상 집계를 미리 대조한다. Job의 `USER_CUTOVER_RELEASE_SUPABASE_URL`은 `synapse_cutover_release_api` 로그인과 `synapse_cutover_releaser` 역할을 사용한다. 집계와 원본 상태를 확인한 뒤 같은 명령에 `--apply --writers-drained --review-digest HEX`를 추가한다. 명령은 다시 대조한 결과가 확인한 지문과 같을 때만 완료 표식을 기록한다. 대조 오류·누락·세대 불일치에서는 쓰기 차단을 유지한다.
-
-실제 사용자 이전·신규 가입·계정 연결/탈퇴·멤버십 명단 발행과 Firebase claims 동기화·관리자는 기능별 연결 범위다. 미지원 호출은 FEATURE_NOT_CONNECTED로 종료한다. CSV 내보내기는 브라우저에서 기존 보유 목록으로 생성한다. 초기화·가져오기 저장은 시험 API와 스키마 적용 범위를 확인한다. Firebase 인증·멤버십·관리자 등의 기존 코드와 비활성 서비스 로더는 기능별 연결을 위해 보존한다.
+현재 쓰기 차단은 전용 읽기 역할과 완료 표식을 사용한다. 작업 호출·관리자 API·카드 API와 같은 현행 진입점의 허용 여부는 각 기능의 Supabase 설정도 함께 확인한다.
 
 ## 카드 데이터 정합성 검사
 

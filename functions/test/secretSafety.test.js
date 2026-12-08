@@ -111,23 +111,44 @@ test('Discord 성공 응답은 액세스 토큰 대신 사용자 정보와 역�
 function routeFixture() {
   const error = sensitiveError();
   const secret = { value: () => SECRET };
-  return load('routes/integration.js', {
+  const calls = [];
+  const fixture = load('routes/integration.js', {
     'firebase-functions/v2/https': { onRequest: (_options, handler) => handler },
     '../config/firebase': {
-      db: { collection: () => ({ doc: () => ({ get: async () => { throw error; } }),
-        get: async () => { throw error; } }) },
-      admin: { auth: () => ({ getUser: async () => ({ customClaims: { role: 'admin' } }) }) },
+      db: {
+        collection() {
+          calls.push('db.collection');
+          return { doc: () => ({ get: async () => { throw error; } }), get: async () => { throw error; } };
+        },
+      },
+      admin: {
+        auth() {
+          calls.push('admin.auth');
+          return { getUser: async () => ({ customClaims: { role: 'admin' } }) };
+        },
+      },
       DISCORD_BOT_TOKEN: secret, DISCORD_CLIENT_SECRET: secret,
     },
-    '../services/adminActionTransport': { forwardAdminRequest: async () => false },
+    '../services/adminActionTransport': {
+      async forwardAdminRequest() { calls.push('forwardAdminRequest'); return false; },
+    },
     'node:crypto': require('node:crypto'),
-    '../services/membershipCsvService': require('../services/membershipCsvService'),
-    '../utils/auth': { setCors() {}, verifyAppCheck: async () => true, verifyAdmin: async () => ({uid:'uid',role:'admin'}), verifyRegisteredUser: async () => 'uid' },
+    get '../services/membershipCsvService'() {
+      calls.push('membershipCsvService');
+      return require('../services/membershipCsvService');
+    },
+    '../utils/auth': {
+      setCors() {},
+      async verifyAppCheck() { calls.push('verifyAppCheck'); return true; },
+      async verifyAdmin() { calls.push('verifyAdmin'); return { uid: 'uid', role: 'admin' }; },
+      async verifyRegisteredUser() { calls.push('verifyRegisteredUser'); return 'uid'; },
+    },
     '../utils/safeError': { safeErrorSummary },
     '../integrations/googleSheets': { sheetsIsValidSpreadsheetId: require('../integrations/googleSheets').sheetsIsValidSpreadsheetId },
     '../services/migrationService': { migrationFetchPublicMyCardData: async () => { throw error; } },
     '../integrations/discord': { getDiscordUserWithCode: async () => { throw error; } },
   });
+  return { ...fixture, calls };
 }
 
 for (const [route, body, query, status] of [
@@ -143,7 +164,7 @@ for (const [route, body, query, status] of [
   });
 }
 
-test('구버전 CSV API는410으로 거부하고 요청의 인증정보를 로그·응답에 남기지 않는다', async () => {
+test('구버전 CSV API는 인증·저장소 호출 없이 410으로 거부하고 비밀정보를 남기지 않는다', async () => {
   const f = routeFixture();
   const res = response();
   await f.exports.checkMembershipCsv({ method: 'POST', body: { userChannelId: SECRET, accessToken: SECRET },
@@ -151,6 +172,7 @@ test('구버전 CSV API는410으로 거부하고 요청의 인증정보를 로�
   assert.equal(res.statusCode, 410);
   assert.equal(res.body.code, 'YOUTUBE_PROOF_REQUIRED');
   assert.equal(res.body.success, false);
+  assert.deepEqual(f.calls, []);
   assert.equal(f.logs.length, 0);
   assert.ok(!JSON.stringify({ logs: f.logs, body: res.body }).includes(SECRET));
 });

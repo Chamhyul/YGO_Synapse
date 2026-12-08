@@ -25,15 +25,13 @@ function response() {
     status(code) { this.code = code; return this; }, type(value) { this.set('Content-Type', value); return this; },
     send(body) { this.body = body; return this; }, json(body) { this.body = body; return this; } };
 }
-function request(url, options = {}) {
-  return { url, originalUrl: url, method: options.method || 'GET', protocol: 'http', body: options.body || {},
-    headers: { host: 'localhost:5005', origin: 'http://localhost:5005', 'content-type': 'application/json',
-      ...options.headers } };
+function request(url) {
+  return { url, originalUrl: url, method: 'GET', protocol: 'http', body: {},
+    headers: { host: 'localhost:5005', origin: 'http://localhost:5005', 'content-type': 'application/json' } };
 }
 
-function loadRoutes(env, runtimeFactory = createAdminRouteHandlers) {
+function loadRoutes(env) {
   const calls = [];
-  const dependencies = [];
   const exports = load('routes/admin/pages.js', {
     'firebase-functions/v2/https': { onRequest: (_options, handler) => handler },
     'node:fs/promises': { readFile: async () => '<html></html>' },
@@ -42,9 +40,8 @@ function loadRoutes(env, runtimeFactory = createAdminRouteHandlers) {
       auth() { calls.push('auth'); return {}; },
       storage() { calls.push('storage'); return { bucket: () => ({}) }; },
     }, db: {} },
-    '../../services/adminPageRuntime': { createAdminRouteHandlers: options => runtimeFactory({ ...options, env,
-      createPageHandler(options) {
-        dependencies.push(options);
+    '../../services/adminPageRuntime': { createAdminRouteHandlers: options => createAdminRouteHandlers({ ...options, env,
+      createPageHandler() {
         calls.push('create-production'); return (_req, res) => { calls.push('production'); return res.json({ source: 'production' }); };
       },
     }) },
@@ -66,7 +63,7 @@ function loadRoutes(env, runtimeFactory = createAdminRouteHandlers) {
     },
     googleapis: { google: {} },
   }, env);
-  return { calls, dependencies, async call(name, url) { const res = response(); await exports[name](request(url), res); return res; } };
+  return { calls, async call(name, url) { const res = response(); await exports[name](request(url), res); return res; } };
 }
 
-module.exports = { load, loadRoutes, request, response };
+module.exports = { load, loadRoutes };

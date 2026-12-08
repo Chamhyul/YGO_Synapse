@@ -46,10 +46,8 @@ test('중복 클릭은 팝업을 하나만 열고 팝업 취소에 원문 오류
   assert.ok(cancelled.toasts.every(v=>!v.includes('PRIVATE')));
 });
 
-test('소유자 혜택과 외부 YouTube 회원 결과를 구분해 안내한다',async()=>{for(const status of ['none','active']){const f=fixture({verified:{success:true,uid:'user-a',membership:{status:'active',type:'account'},sourceMembership:{status,type:'csv'},isMemberActive:true}});await f.run();assert.equal(f.applied(),1);assert.equal(f.toasts.length,status==='active'?0:1);if(status==='none')assert.match(f.toasts[0],/등록되어 있지 않습니다/);assert.deepEqual(f.header,['pending','complete']);}});
-
 // 실제 페이지에 없는 전역 함수를 더미로 제공하지 않고 최종 완료까지 검사한다.
-test('YouTube 완료는 준비된 인벤토리를 재조회하지 않고 창을 닫는다',async()=>{
+test('YouTube 완료는 회원 결과를 안내하고 인벤토리 재조회 없이 창을 닫는다',async()=>{
   for(const status of ['none','active']){
     const membership={status:'active',type:'account'},sourceMembership={status,type:'csv'};
     const f=fixture({verified:{success:true,uid:'user-a',membership,sourceMembership,isMemberActive:true}});
@@ -58,7 +56,10 @@ test('YouTube 완료는 준비된 인벤토리를 재조회하지 않고 창을 
     assert.deepEqual(f.reloadOptions,[]);
     assert.equal(f.ctx.UserStore.settings.membership,membership);
     assert.equal(f.ctx.UserStore.sourceMembership,sourceMembership);
-    assert.equal(f.toasts.length,status==='active'?0:1);assert.deepEqual(f.header,['pending','complete']);
+    assert.equal(f.applied(),1);
+    assert.equal(f.toasts.length,status==='active'?0:1);
+    if(status==='none') assert.match(f.toasts[0],/등록되어 있지 않습니다/);
+    assert.deepEqual(f.header,['pending','complete']);
     assert(!f.toasts.some(t=>t.includes('완료하지 못했습니다')));
   }
 });

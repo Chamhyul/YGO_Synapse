@@ -9,8 +9,7 @@ const { join }=require('node:path');
 const { setTimeout:delay }=require('node:timers/promises');
 const { test }=require('node:test');
 const { Pool }=require('pg');
-const { initializeApp,deleteApp }=require('firebase-admin/app');
-const { getAuth }=require('firebase-admin/auth');
+const { authEmulatorOrigin,openAuthEmulator }=require('../../transition/test/auth-emulator.cjs');
 const { createDatabase }=require('../../transition/api/db.cjs');
 const { createMembershipVerification }=require('../services/supabaseMembershipVerification');
 const { createSupabaseMembershipHttp }=require('../services/supabaseMembershipHttp');
@@ -18,7 +17,7 @@ const { createSupabaseYoutubeRoster }=require('../services/supabaseYoutubeRoster
 const { lockClaims }=require('../services/supabaseMembershipLocks');
 const { createMembershipClaimsTaskHandler }=require('../tasks/supabaseMembershipClaims');
 const { createAdminSupabaseMembershipCsv,createSupabaseLegacyCsvHandler }=require('../services/adminMembershipCsv');
-const { updateAccountClaims,syncMembershipClaimsForProfileEvent }=require('../services/membershipClaims');
+const { updateAccountClaims }=require('../services/membershipClaims');
 const { createMembershipDriveSyncHandler }=require('../services/membershipDriveSync');
 const cli=require('../../scripts/upload_membership_csv');
 
@@ -41,9 +40,9 @@ test('기존·신규 멤버십 인증, CSV API와 CLI 및 관리자 권한이 �
   const url=new URL(process.env.TEST_ADMIN_DATABASE_URL);
   assert.equal(url.hostname,'database-test');
   assert.equal(url.pathname,'/demo_synapse_transition_test');
-  assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,'emulators:9099');
-  const projectId='demo-user-migration', app=initializeApp({projectId},'claims-coordination');
-  const auth=getAuth(app), admin=new Pool({connectionString:url.href});
+  const authEmulator=openAuthEmulator();
+  const { auth }=authEmulator;
+  const admin=new Pool({connectionString:url.href});
   const roleUrl=name=>{const target=new URL(url);target.username=name;return target.href;};
   const workerPool=new Pool({connectionString:roleUrl('synapse_coordinated_roster')});
   const adminPool=new Pool({connectionString:roleUrl('synapse_coordinated_roster')});
@@ -63,7 +62,7 @@ test('기존·신규 멤버십 인증, CSV API와 CLI 및 관리자 권한이 �
     await assert.rejects(database.withUser(uid,client=>client.query('select * from app.inventory_heads')), {code:'42501'});
     await assert.rejects(database.withUser(uid,client=>client.query('insert into app.membership_claims_pending(user_id) values($1)',[other])), {code:'42501'});
     async function token(id) {
-      const reply=await fetch('http://emulators:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=synthetic',{
+      const reply=await fetch(authEmulatorOrigin+'/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=synthetic',{
         method:'POST',headers:{'content-type':'application/json'},
         body:JSON.stringify({email:id+'@example.invalid',password,returnSecureToken:true}),
       });
@@ -166,7 +165,6 @@ test('기존·신규 멤버십 인증, CSV API와 CLI 및 관리자 권한이 �
     submitTask=undefined;
     assert.equal((await call(legacy('discord','verify'),discordProof)).code,403);
     assert.deepEqual(queued,[uid]);
-    assert.deepEqual(await syncMembershipClaimsForProfileEvent(uid,{env,auth,permissionChanged:true}),{status:'pending'});
     async function waitForLock() {
       let waiting=false;
       for(let i=0;i<60 && !waiting;i++){
@@ -244,6 +242,6 @@ test('기존·신규 멤버십 인증, CSV API와 CLI 및 관리자 권한이 �
     assert.deepEqual(claims.unrelated,{keep:1});
   }finally{
     release?.();
-    await Promise.all([database.close(),admin.end(),adminPool.end(),workerPool.end(),deleteApp(app),rm(dir,{recursive:true,force:true})]);
+    await Promise.all([database.close(),admin.end(),adminPool.end(),workerPool.end(),authEmulator.close(),rm(dir,{recursive:true,force:true})]);
   }
 });

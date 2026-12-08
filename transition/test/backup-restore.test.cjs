@@ -5,6 +5,7 @@ const { after, before, test } = require('node:test');
 const { Pool } = require('pg');
 const { createServer } = require('./server.cjs');
 const { configuration } = require('./config.cjs');
+const { createDatabase } = require('./db.cjs');
 
 const databaseHost = 'database-restore:5432/demo_synapse_transition_restore';
 const receiptQuery = new URLSearchParams({
@@ -12,7 +13,7 @@ const receiptQuery = new URLSearchParams({
   importFingerprint: 'b'.repeat(64),
   importGeneration: '2',
 });
-let app, admin, origin;
+let app, admin, membership, origin;
 
 async function request(path, { body, token = 'owner' } = {}) {
   const headers = { Authorization: 'Bearer ' + token };
@@ -27,6 +28,8 @@ async function request(path, { body, token = 'owner' } = {}) {
 
 before(async () => {
   admin = new Pool({ connectionString: 'postgres://postgres:local_test_only@' + databaseHost });
+  await admin.query("CREATE ROLE synapse_restore_membership_test LOGIN PASSWORD 'local_test_only' IN ROLE synapse_membership_writer");
+  membership = createDatabase('postgres://synapse_restore_membership_test:local_test_only@' + databaseHost);
   const config = configuration({
     TRANSITION_ENV: 'test',
     TRANSITION_AUTH_MODE: 'firebase',
@@ -44,7 +47,9 @@ before(async () => {
       async verifyAppCheck() {
         assert.fail('쓰기 차단을 통과했습니다.');
       },
+      async currentAccount(uid) { return { uid, customClaims: {} }; },
     },
+    membershipWriter: { database: membership },
   });
   await app.database.ready();
   await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
@@ -56,12 +61,12 @@ after(async () => {
     if (app.server.listening) await app.close();
     else await app.database.close();
   }
-  await admin?.end();
+  await Promise.all([membership?.close(), admin?.end()]);
 });
 
 test('복원된 인벤토리의 카드와 수록 참조 및 외래 키가 유지된다', async () => {
   const { status, body } = await request('bootstrap');
-  assert.equal(status, 200);
+  assert.equal(status, 200, body.code);
   assert.equal(body.generation, '2');
   assert.equal(body.inventoryState, 'active');
   assert.equal(body.summary.quantity, '3');

@@ -4,8 +4,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { captureScreenshot } = require('./fixtures/browser-test.cjs');
 const { fulfillTestWebAsset } = require('../docker/offline-web-assets.cjs');
-const artifactDir = process.env.TEST_ARTIFACT_DIR || 'private/2026.10.10/증거';
+const artifactDir = 'private/2026.10.10/증거';
 const { sanitizeNoticeHtml } = require('../functions/services/noticeContent');
 const origin = 'http://127.0.0.1:5019';
 const fixture = fs.readFileSync('functions/templates/admin/notices.html','utf8')
@@ -84,8 +85,7 @@ test('서식·링크·실행 취소·기존 공지·표시 확인·저장·모�
         assert.equal(await page.locator('[data-command="undo"]').isDisabled(),true);
         await toggle.click();
         assert.equal(await more.evaluate(el=>el.open),false);
-        fs.mkdirSync(artifactDir,{recursive:true});
-        await page.screenshot({path:path.join(artifactDir,'공지편집기_데스크톱.png'),fullPage:true});
+        await captureScreenshot(page, artifactDir, '공지편집기_데스크톱.png', {fullPage:true});
         await page.setViewportSize({width:390,height:844});
         await page.evaluate(()=>document.documentElement.classList.add('is-mobile-device','dark-mode'));
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -93,7 +93,7 @@ test('서식·링크·실행 취소·기존 공지·표시 확인·저장·모�
         assert.equal(await page.locator('.notice-mobile-command[data-command="italic"]').isVisible(),true);
         await toggle.click();
         assert.equal(await more.evaluate(el=>el.open),false);
-        await page.screenshot({path:path.join(artifactDir,'공지편집기_모바일다크.png'),fullPage:true});
+        await captureScreenshot(page, artifactDir, '공지편집기_모바일다크.png', {fullPage:true});
 
         // 아이콘 CSS를 읽지 못해도 메뉴가 열기·닫기 버튼과 겹치지 않는다.
         await page.locator('link[href^="https://fonts.googleapis.com/icon"]').evaluate(el=>el.remove());

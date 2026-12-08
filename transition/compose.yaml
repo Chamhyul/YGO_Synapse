@@ -62,7 +62,7 @@ services:
   tests:
     image: ${TRANSITION_TEST_IMAGE:-ygo-synapse:sql-transition}
     profiles: [test]
-    command: [node, --test, --test-concurrency=1, test/integration.test.cjs, test/login-bootstrap.test.cjs, test/login-view.integration.cjs, test/login-read-batch.integration.cjs, test/membership-verification.test.cjs, test/inventory-native.test.cjs, test/inventory-batches.test.cjs, test/inventory-batches.integration.cjs, test/local-preview.test.cjs, test/login-card-batches.test.cjs, test/pack-gzip.test.cjs, test/pack-suggestions.test.cjs, test/preview-inventory-db.test.cjs, test/catalog-responses.test.cjs, test/search-index.test.cjs, test/card-details.test.cjs, test/consent-versions.test.cjs, test/preview-origins.test.cjs]
+    command: [node, --test, --test-concurrency=1, test/integration.test.cjs, test/login-bootstrap.test.cjs, test/login-view.integration.cjs, test/login-read-batch.integration.cjs, test/membership-verification.test.cjs, test/inventory-native.test.cjs, test/inventory-batches.test.cjs, test/inventory-batches.integration.cjs, test/local-preview.test.cjs, test/pack-gzip.test.cjs, test/pack-suggestions.test.cjs, test/preview-inventory-db.test.cjs, test/catalog-responses.test.cjs, test/search-index.test.cjs, test/card-details.test.cjs, test/consent-versions.test.cjs, test/preview-origins.test.cjs]
     environment:
       TRANSITION_ENV: test
       TRANSITION_AUTH_MODE: demo

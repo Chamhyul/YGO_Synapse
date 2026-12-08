@@ -16,7 +16,7 @@ const isTest = legacy
 const files = ['functions/test', 'scripts'].flatMap(directory => fs.readdirSync(directory)
   .filter(isTest)
   .sort().map(name => `${directory}/${name}`));
-const suite = legacy ? '구형 호환·수동 도구' : '서버·클라이언트·도구';
+const suite = legacy ? '백업 형식·수동 도구·선택 호환' : '서버·클라이언트·도구';
 if (!files.length) {
   console.error(`${suite} 검사 파일이 없습니다.`);
   process.exit(1);

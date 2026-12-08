@@ -29,8 +29,14 @@ test('분류/결과 필터와 날짜 경계를 서버에서 다시 검사하고 
  const read=createServerTaskHistory({now:()=>at,list:async q=>{assert.match(q.filter,/jsonPayload.outcome="partial"/);return{entries:[row({outcome:'partial'}),row({id:'2'.repeat(32)}),row({id:'3'.repeat(32),outcome:'partial',occurredAt:'2000-01-01T00:00:00Z'})]};}});
  const data=await read(new URLSearchParams({type:'cards',outcome:'partial'}));assert.equal(data.entries.length,1);
 });
-test('비활성 Drive 동기화는 runtime을 만들지 않고 건너뜀으로 기록한다',async()=>{
+test('비활성 Drive 동기화는 외부 호출 없이 건너뜀으로 기록한다',async()=>{
  const {createMembershipDriveSyncHandler}=require('../services/membershipDriveSync'),events=[];
- const handler=createMembershipDriveSyncHandler({env:{},createRuntime:()=>assert.fail('비활성 상태의 runtime 생성'),report:createTaskReporter({emit:e=>events.push(e)})});
+ let workLogs=0;
+ const handler=createMembershipDriveSyncHandler({env:{},
+  createRuntime:()=>assert.fail('비활성 상태의 runtime 생성'),
+  createDrive:()=>assert.fail('비활성 상태의 Drive 생성'),
+  createSupabase:()=>assert.fail('비활성 상태의 Supabase 연결 생성'),
+  log:()=>{workLogs++;},report:createTaskReporter({emit:e=>events.push(e)})});
  assert.deepEqual(await handler(),{status:'disabled'});assert.equal(events[0].outcome,'skipped');assert.equal(events[0].reason,'disabled');
+ assert.equal(workLogs,0);
 });

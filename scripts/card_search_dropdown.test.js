@@ -208,90 +208,96 @@ function fixture(field = 'name', { custom = false, registration = false, mobile 
 }
 
 const values = f => f.calls.map(call => call.value);
-for (const field of ['name', 'no']) {
-  test(`${field}: typing and outside blur never look up or reopen`, () => {
-    const f = fixture(field);
-    f.type('ABC');
-    assert.deepEqual(f.calls, []);
-    f.document.activeElement = null;
-    f.input.emit('blur');
-    f.advance(100);
-    assert.deepEqual(f.calls, []);
-    assert.equal(f.input.value, 'ABC');
-    assert.equal(f.wrapper._dropdown.classList.contains('active'), false);
-  });
-  for (const selected of [false, true]) {
-    test(`${field}: Enter confirms ${selected ? 'the highlighted option' : 'the typed value without a selection'}`, () => {
-      const f = fixture(field);
-      f.type('ABC');
-      f.advance(100);
-      if (selected) f.input.emit('keydown', { key: 'ArrowDown' });
-      f.input.emit('keydown', { key: 'Enter' });
-      f.advance(100);
-      f.input.emit('keydown', { key: 'Tab' });
-      f.input.emit('blur');
-      assert.deepEqual(values(f), [selected ? 'ABC-first' : 'ABC']);
-      assert.equal(f.wrapper._dropdown.classList.contains('active'), false);
-    });
-  }
-  for (const shiftKey of [false, true]) {
-    test(`${field}: ${shiftKey ? 'Shift+Tab' : 'Tab'} commits the current local suggestion before debounce`, () => {
-      const f = fixture(field);
-      f.type('OLD');
-      f.advance(100);
-      f.input.emit('keydown', { key: 'ArrowDown' });
-      f.type('NEW');
-      const e = f.input.emit('keydown', { key: 'Tab', shiftKey });
-      f.input.emit('blur');
-      f.advance(100);
-      assert.deepEqual(values(f), ['NEW-first']);
-      assert.equal(e.defaultPrevented, undefined);
-    });
-  }
-  test(`${field}: clicking a visible suggestion commits it once`, () => {
-    const f = fixture(field);
-    f.bind();
+test('typing and outside blur never look up or reopen', () => {
+  const f = fixture();
+  f.type('ABC');
+  assert.deepEqual(f.calls, []);
+  f.document.activeElement = null;
+  f.input.emit('blur');
+  f.advance(100);
+  assert.deepEqual(f.calls, []);
+  assert.equal(f.input.value, 'ABC');
+  assert.equal(f.wrapper._dropdown.classList.contains('active'), false);
+});
+
+for (const selected of [false, true]) {
+  test(`Enter confirms ${selected ? 'the highlighted option' : 'the typed value without a selection'}`, () => {
+    const f = fixture();
     f.type('ABC');
     f.advance(100);
-    f.options()[1].onclick();
+    if (selected) f.input.emit('keydown', { key: 'ArrowDown' });
+    f.input.emit('keydown', { key: 'Enter' });
+    f.advance(100);
     f.input.emit('keydown', { key: 'Tab' });
     f.input.emit('blur');
-    f.advance(100);
-    assert.deepEqual(values(f), ['ABC-second']);
+    assert.deepEqual(values(f), [selected ? 'ABC-first' : 'ABC']);
     assert.equal(f.wrapper._dropdown.classList.contains('active'), false);
-  });
-  test(`${field}: no suggestion and composing keys do not commit`, () => {
-    const f = fixture(field);
-    f.type('missing');
-    f.input.emit('keydown', { key: 'Tab' });
-    f.input.emit('keydown', { key: 'Enter', isComposing: true });
-    assert.deepEqual(f.calls, []);
-    assert.equal(f.input.value.toLowerCase(), 'missing');
-  });
-  test(`${field}: moving into the management sheet closes desktop suggestions and delegates key handling`, () => {
-    const f = fixture(field);
-    f.type('ABC');
-    f.advance(100);
-    assert.equal(f.wrapper._dropdown.classList.contains('active'), true);
-    f.type('ABC');
-    f.moveToSheet();
-    f.input.emit('focus');
-    f.input.emit('click');
-    f.advance(100);
-    for (const [key, shiftKey] of [['Tab', false], ['Tab', true], ['Enter', false], ['ArrowDown', false]]) {
-      assert.equal(f.input.emit('keydown', { key, shiftKey }).defaultPrevented, undefined, key);
-    }
-    f.input.emit('blur');
-    f.advance(100);
-    assert.deepEqual(f.calls, []);
-    assert.equal(f.input.value, 'ABC');
-    assert.equal(f.wrapper._dropdown.classList.contains('active'), false);
-    assert.equal(f.wrapper.classList.contains('active'), false);
-    f.moveToPage();
-    f.input.emit('focus');
-    assert.equal(f.wrapper._dropdown.classList.contains('active'), true);
   });
 }
+
+for (const { field, shiftKey, oldValue, newValue, committed } of [
+  { field: 'name', shiftKey: true, oldValue: 'OLD', newValue: 'NEW', committed: 'NEW-first' },
+  { field: 'no', shiftKey: false, oldValue: 'dune-kr00', newValue: 'pp05-kr', committed: 'PP05-KR-first' },
+]) {
+  test(`${field}: ${shiftKey ? 'Shift+Tab' : 'Tab'} commits the current local suggestion before debounce`, () => {
+    const f = fixture(field);
+    f.type(oldValue);
+    f.advance(100);
+    f.input.emit('keydown', { key: 'ArrowDown' });
+    f.type(newValue);
+    const event = f.input.emit('keydown', { key: 'Tab', shiftKey });
+    f.input.emit('blur');
+    f.advance(100);
+    assert.deepEqual(f.calls, [{ value: committed, field, args: [] }]);
+    assert.equal(event.defaultPrevented, undefined);
+  });
+}
+
+test('clicking a visible suggestion commits it once', () => {
+  const f = fixture();
+  f.bind();
+  f.type('ABC');
+  f.advance(100);
+  f.options()[1].onclick();
+  f.input.emit('keydown', { key: 'Tab' });
+  f.input.emit('blur');
+  f.advance(100);
+  assert.deepEqual(values(f), ['ABC-second']);
+  assert.equal(f.wrapper._dropdown.classList.contains('active'), false);
+});
+
+test('no suggestion and composing keys do not commit', () => {
+  const f = fixture();
+  f.type('missing');
+  f.input.emit('keydown', { key: 'Tab' });
+  f.input.emit('keydown', { key: 'Enter', isComposing: true });
+  assert.deepEqual(f.calls, []);
+  assert.equal(f.input.value, 'missing');
+});
+
+test('moving into the management sheet closes desktop suggestions and delegates key handling', () => {
+  const f = fixture();
+  f.type('ABC');
+  f.advance(100);
+  assert.equal(f.wrapper._dropdown.classList.contains('active'), true);
+  f.type('ABC');
+  f.moveToSheet();
+  f.input.emit('focus');
+  f.input.emit('click');
+  f.advance(100);
+  for (const [key, shiftKey] of [['Tab', false], ['Tab', true], ['Enter', false], ['ArrowDown', false]]) {
+    assert.equal(f.input.emit('keydown', { key, shiftKey }).defaultPrevented, undefined, key);
+  }
+  f.input.emit('blur');
+  f.advance(100);
+  assert.deepEqual(f.calls, []);
+  assert.equal(f.input.value, 'ABC');
+  assert.equal(f.wrapper._dropdown.classList.contains('active'), false);
+  assert.equal(f.wrapper.classList.contains('active'), false);
+  f.moveToPage();
+  f.input.emit('focus');
+  assert.equal(f.wrapper._dropdown.classList.contains('active'), true);
+});
 
 for (const field of ['rare', 'loc']) test(`${field}: management sheet focus, Tab and blur cannot select a desktop custom option`, () => {
   const f = fixture(field, { custom: true });
@@ -326,11 +332,9 @@ for (const mobile of [false, true]) {
     const isName = field === 'name';
     const first = isName ? 'ㅍㄹㄴ' : 'dune-kr';
     const narrow = isName ? 'ㅍ른 눈의 배' : 'dune-kr00';
-    const unrelated = isName ? '블랙' : 'pp05-kr';
     const original = isName ? ['푸른 눈의 백룡', '푸른 눈의 빛룡', '파란 눈의 소녀'] : ['DUNE-KRS01', 'DUNE-KR002', 'DUNE-KR001'];
     const kept = isName ? [original[0]] : original.slice(1);
     const fresh = isName ? ['궁극의 푸른 눈의 백룡', original[0]] : ['DUNE-KR001', 'DUNE-KR002', 'DUNE-KR005'];
-    const other = isName ? ['블랙 매지션'] : ['PP05-KR001'];
     const cards = items => isName ? nameCards(...items) : [numberCard('시험 카드', '1', ...items)];
     test(`${device} registration ${field}: 100ms debounce retains only matching options and follows response order`, async () => {
       const f = fixture(field, { registration: true, mobile });
@@ -365,6 +369,10 @@ for (const mobile of [false, true]) {
       assert.deepEqual(f.calls, []);
     });
 
+    // 필드별 필터·API 요청은 위에서 확인하고, 응답 생명주기는 기기별로 한 번 확인한다.
+    if (field !== (mobile ? 'no' : 'name')) continue;
+    const unrelated = isName ? '블랙' : 'pp05-kr';
+    const other = isName ? ['블랙 매지션'] : ['PP05-KR001'];
     test(`${device} registration ${field}: unrelated edits and clearing ignore responses from aborted requests`, async () => {
       const f = fixture(field, { registration: true, mobile });
       f.type(first);

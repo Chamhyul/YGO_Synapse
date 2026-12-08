@@ -11,7 +11,6 @@ async function fixture(t) {
     variants: Array.from({ length: 550 }, (_, i) => ({ id: String(i + 1), printingId: String(i % 404 + 1), rarityId: '3', artworkId: '1' })),
     artworks: [{ id: '1', locales: ['ko', 'ja'], sources: [{ id: '1', ciid: 3, imageCiid: 3, imageVariant: 'base' }] }],
     rarities: [{ id: '3', labels: { ko: '울트라', ja: 'ウルトラ' } }] };
-  const calls = [];
   const app = createServer({
     config: { mode: 'firebase', webRoot: '/missing' }, database: { close: async () => {} },
     authentication: {
@@ -29,7 +28,7 @@ async function fixture(t) {
       card: async () => card,
       catalog: async () => [card],
       search: async query => ({ cards: query === 'none' ? [] : Array.from({ length: 50 }, (_, i) => ({ cid: String(4007 + i), name: '합성 카드', matchedNames: ['합성 카드'], matchedNumbers: ['TEST-' + i] })), next: null }),
-      registrationCards: async body => { calls.push(body); return { cards: [card] }; },
+      registrationCards: async () => ({ cards: [card] }),
       bootstrap: async () => ({ profile: { userId: 'synthetic' }, items: [], preferences: { nickname: '합성'.repeat(1000) } }),
     },
   });
@@ -48,7 +47,7 @@ async function fixture(t) {
     });
     req.on('error', reject); req.end(payload);
   });
-  return { request, calls };
+  return { request };
 }
 
 test('카드·검색·보호된 상세 묶음의 압축은 필드·식별자·순서를 바꾸지 않는다', async t => {
@@ -78,21 +77,6 @@ test('압축 지원·우선순위·명시적 거부와 identity 요청을 존중
     ['gzip;q=0, br', 'br'], ['br;q=0, gzip;q=0, *;q=1', undefined], ['identity', undefined],
     ['unknown', undefined], ['*;q=0', undefined], ['GZIP', 'gzip'],
   ]) assert.equal((await f.request('/api/v2/cards/4007', { encoding })).headers['content-encoding'], expected, encoding);
-});
-
-test('압축 요청도 App Check 누락·무효·본문 크기·출처 검사를 우회하지 못한다', async t => {
-  const f = await fixture(t), path = '/api/v2/catalog/registration', body = { cids: ['4007'], includeDetails: true };
-  for (const [appCheck, code] of [[undefined, 'APPCHECK_REQUIRED'], ['invalid', 'APPCHECK_INVALID']]) {
-    const response = await f.request(path, { encoding: 'br, gzip', body, appCheck });
-    assert.equal(response.status, 401); assert.equal(JSON.parse(response.body).code, code);
-    assert.equal(response.headers['content-encoding'], undefined);
-  }
-  assert.equal(f.calls.length, 0);
-  assert.equal((await f.request(path, { body, appCheck: 'synthetic-check', origin: 'https://invalid.example' })).status, 403);
-  assert.equal((await f.request(path, { body: { ...body, cids: Array(20000).fill('4007') }, appCheck: 'synthetic-check' })).status, 413);
-  assert.equal(f.calls.length, 0);
-  assert.equal((await f.request(path, { encoding: 'br', body, appCheck: 'synthetic-check' })).status, 200);
-  assert.equal(f.calls.length, 1);
 });
 
 test('작은 응답은 그대로 두고 초기 개인 응답은 압축하되 no-store·원본·출처 검사를 유지한다', async t => {

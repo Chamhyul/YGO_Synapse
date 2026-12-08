@@ -9,7 +9,6 @@ const { createInventoryCardLookup } = require('../services/inventoryCardLookup')
 const { buildSearchResponse } = require('../services/cardPresentation');
 const { serializePublicCard, validatePublicCards } = require('../services/publicCardContract');
 const { createPublicCardReadHandler } = require('../services/publicCardReadApi');
-const { createUserIdentityHandler } = require('../services/userIdentityApi');
 const { createCardResourcesReader } = require('../services/cardResources');
 const copy = value => JSON.parse(JSON.stringify(value));
 function load(file, mocks) {
@@ -74,18 +73,6 @@ test('공개 카드 조회는 사용자 인증 없이 작동하며 DB 장애는 
   assert.equal(res.code, 503);
   assert.deepEqual(res.body, { success: false });
   assert.equal(res.headers['X-YGO-Public-Read'], '1');
-});
-
-test('신원 확인은 카드 DB 없이 현재 검증된 UID·역할을 반환하고 역할 장애를 구분한다', async () => {
-  const handler = createUserIdentityHandler({ isLocal: () => false, verifyAppCheck: async () => true, setCors() {},
-    verifyUser: async () => 'verified-synthetic', getVerifiedAccountRole: async () => { throw new Error('내부 오류'); } });
-  let res = reply();
-  await handler({ method: 'POST', ip: 'synthetic', body: { uid: 'forged' } }, res);
-  assert.deepEqual(res.body, { success: true, uid: 'verified-synthetic' });
-  res = reply();
-  await handler({ method: 'POST', ip: 'synthetic', body: { includeAccountRole: true } }, res);
-  assert.equal(res.code, 503);
-  assert.equal(res.body.code, 'ACCOUNT_ROLE_UNAVAILABLE');
 });
 
 test('파일 게시 계약은 큰 generation을 보존하고 실패한 게시를 성공 캐시에 반영하지 않는다', async () => {

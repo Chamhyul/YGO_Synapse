@@ -23,13 +23,6 @@ test('카드 패키지의 상대 의존성은 카드 모듈 또는 명시된 호
     'services/supabaseCardCatalog.js', 'services/supabaseCatalogJobs.js', 'services/publicReadTransport.js', 'utils/auth.js']);
 });
 
-test('기존 Functions import와 카드 패키지 import는 같은 모듈 인스턴스를 반환한다', () => {
-  for (const file of ['services/cardPresentation.js', 'services/publicCardContract.js',
-    'utils/cardSchema.js', 'utils/text.js']) {
-    assert.equal(require(path.join(root, 'functions', file)), require(path.join(packaged, file)), file);
-  }
-});
-
 test('사진 검색의 로컬 모델과 일러스트 경로는 폴더 분리 전 위치를 유지한다', () => {
   const paths = require('../functions/config/cardPaths');
   assert.equal(paths.modelDir, path.join(root, 'data/models'));

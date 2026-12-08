@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       include_legacy:
-        description: Run archived Firebase, card compatibility and migration checks
+        description: Run optional backup-format, tool and card compatibility checks
         required: false
         type: boolean
         default: false
@@ -34,31 +34,15 @@ jobs:
       - name: Clean PostgreSQL integration containers
         if: always()
         run: docker compose -p ygo-sql-validation -f transition/compose.yaml --profile test down
-      - name: Archived compatibility tests
+      - name: Backup-format and manual tool checks
         if: github.event_name == 'workflow_dispatch' && inputs.include_legacy
         run: docker run --rm --network none ygo-synapse:ci legacy-test
-      - name: Archived Read API integration
+      - name: Optional card Read API integration
         if: github.event_name == 'workflow_dispatch' && inputs.include_legacy
         env:
           MAIN_IMAGE: ygo-synapse:ci
           CARD_IMAGE: ygo-card-service:ci
         run: docker compose -f integration/read/compose.yaml up --abort-on-container-exit --exit-code-from tests
-      - name: Archived User storage RTDB integration
-        if: github.event_name == 'workflow_dispatch' && inputs.include_legacy
-        env:
-          MAIN_IMAGE: ygo-synapse:ci
-        run: docker compose -f integration/user-storage/compose.yaml up --abort-on-container-exit --exit-code-from tests
-      - name: Archived User data migration and writer rehearsal
-        if: github.event_name == 'workflow_dispatch' && inputs.include_legacy
-        env:
-          MAIN_IMAGE: ygo-synapse:ci
-        run: docker compose -f integration/user-migration/compose.yaml up --abort-on-container-exit --exit-code-from tests
       - name: Clean integration containers
         if: always() && github.event_name == 'workflow_dispatch' && inputs.include_legacy
         run: docker compose -f integration/read/compose.yaml down
-      - name: Clean user storage integration containers
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.include_legacy
-        run: docker compose -f integration/user-storage/compose.yaml down
-      - name: Clean migration rehearsal containers
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.include_legacy
-        run: docker compose -f integration/user-migration/compose.yaml down

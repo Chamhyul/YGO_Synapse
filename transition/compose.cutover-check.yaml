@@ -1,8 +1,25 @@
 name: ygo-synapse-cutover-check
 services:
-  emulators:
-    extends: { file: ../integration/user-migration/compose.yaml, service: emulators }
-    networks: !override [isolated, signup]
+  auth-test:
+    image: ${MAIN_IMAGE:-ygo-synapse:local}
+    init: true
+    command: [firebase, emulators:start, --config, transition/test/firebase-auth.json, --project, demo-synapse-cutover, --only, auth, --non-interactive]
+    volumes:
+      - ./test/firebase-auth.json:/app/transition/test/firebase-auth.json:ro
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:9099/emulator/v1/projects/demo-synapse-cutover/config',
+          { headers: { Authorization: 'Bearer owner' }, signal: AbortSignal.timeout(1500) })
+          .then(response => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1));
+      interval: 2s
+      timeout: 2s
+      start_period: 10s
+      retries: 40
+    networks: [isolated, signup]
 
   database-test:
     extends: { file: compose.yaml, service: database-test }
@@ -16,28 +33,37 @@ services:
       signup: { aliases: [database-test] }
 
   tests:
-    extends: { file: ../integration/user-migration/compose.yaml, service: tests }
+    image: ${MAIN_IMAGE:-ygo-synapse:local}
+    init: true
     depends_on:
-      emulators: { condition: service_healthy }
+      auth-test: { condition: service_healthy }
       database-test: { condition: service_healthy }
     command:
       - node
       - --test
       - --test-concurrency=1
       - transition/test/prepare-production.test.cjs
-      - functions/test/coordinatedCutover.integration.js
+      - functions/test/adminSupabaseSessions.integration.js
+      - functions/test/cardApiSupabase.integration.js
+      - functions/test/supabaseMembershipCoordination.integration.js
+      - functions/test/supabaseReleaseGate.integration.js
     environment:
+      NODE_ENV: test
+      GCLOUD_PROJECT: demo-synapse-cutover
+      FIREBASE_AUTH_EMULATOR_HOST: auth-test:9099
       NODE_PATH: /app/functions/node_modules:/opt/browser-tools/node_modules
       TEST_ADMIN_DATABASE_URL: postgres://postgres:local_test_only@database-test:5432/demo_synapse_transition_test
     volumes:
       - ./api:/app/transition/api:ro
       - ./production.example.json:/app/transition/production.example.json:ro
+      - ./test/auth-emulator.cjs:/app/transition/test/auth-emulator.cjs:ro
       - ./test/prepare-production.test.cjs:/app/transition/test/prepare-production.test.cjs:ro
+    networks: [isolated]
 
   signup-tests:
     extends: { service: tests }
     depends_on: !override
-      emulators: { condition: service_healthy }
+      auth-test: { condition: service_healthy }
       database-signup: { condition: service_healthy }
     command: [node, --test, functions/test/supabaseSignup.integration.js]
     networks: !override [signup]

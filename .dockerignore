@@ -35,10 +35,6 @@
 !integration/
 !integration/read/
 !integration/read/*
-!integration/user-storage/
-!integration/user-storage/*
-!integration/user-migration/
-!integration/user-migration/*
 !transition/
 !transition/compose.yaml
 !transition/api/
@@ -53,7 +49,6 @@
 # 비밀값 없는 운영 준비 양식. 실제 설정/산출물은 이 폴더에 넣지 않는다.
 !operations/
 !operations/user-storage/
-!operations/user-storage/production.example.json
 !operations/user-storage/database.rules.json
 !operations/user-storage/Dockerfile
 !operations/user-storage/Dockerfile.dockerignore

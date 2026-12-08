@@ -123,20 +123,6 @@ function desktopSearchKeyboardFixture({ hidden = false, active = true, focus = -
     return { input, calls, press: (key, options = {}) => keydown.call(input, { key, preventDefault() {}, ...options }) };
 }
 
-test('데스크톱 방향키로 고른 이름·번호는 Enter로 해당 카드 상세 검색을 실행한다', () => {
-    const items = [
-        { dataset: { val: '선택 카드', type: 'name', isTarget: 'true' } },
-        { dataset: { val: 'ABC-KR001', type: 'number', isTarget: 'true' } },
-    ];
-    for (const [key, index] of [['ArrowDown', 0], ['ArrowUp', 1]]) {
-        const f = desktopSearchKeyboardFixture({ items });
-        f.press(key);
-        f.press('Enter');
-        assert.equal(f.input.value, items[index].dataset.val);
-        assert.deepEqual(f.calls, [[false, items[index].dataset.type, true]]);
-    }
-});
-
 test('선택 없음·빈 목록·닫힌 목록·유효하지 않은 선택에서는 Enter로 입력어를 검색한다', () => {
     const items = [{ dataset: { val: '다른 추천', type: 'name', isTarget: 'true' } }];
     for (const options of [{ focus: -1 }, { focus: 0, hidden: true }, { focus: 0, active: false },

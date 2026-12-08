@@ -2,7 +2,6 @@ const { readSourceFile } = require('./sourceFile');
 // 실제 계정·운영 쓰기 없이 인증 경계와 로컬/운영 분기를 검증한다.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const transport = require('../services/adminActionTransport');
@@ -274,28 +273,6 @@ test('공개 카드 검색은 사용자 로그인 없이 유지한다',async()=>
   assert.equal(res.code,200);assert.equal(res.body.cid,'42');assert.equal(f.calls.length,0);
 });
 
-test('로컬 인벤토리 수정은 실제로 검증한 UID의 기존 저장 경로만 사용한다',async()=>{
-  for(const valid of [true,false]){
-    const f=fixture({env:{FUNCTIONS_EMULATOR:'true'},tokenError:valid?undefined:'auth/id-token-expired'}),res=response();
-    const paths=[];let saves=0;
-    const data={version:3,amount:1,locations:{},rarities:{},cards:{}};
-    f.config.admin.storage=()=>({bucket:()=>({file:name=>{paths.push(name);return{
-      getMetadata:async()=>[{generation:'1'}],download:async()=>[Buffer.from(JSON.stringify(data))],save:async()=>{saves++;},
-    };}})});
-    const migration={prepareInventoryV2:async()=>{},inventoryMigrationStatus:()=>({status:'complete'})};
-    const storage=load('utils/inventoryStorage.js',{'../config/firebase':f.config,'../services/inventoryMigrationService':migration});
-    const routes=load('routes/inventory.js',{
-      'firebase-functions/v2/https':{onRequest:(_,handler)=>handler},'../config/firebase':f.config,
-      '../utils/auth':f.helpers,'../utils/common':{},'../scrapers/cardScraper':{},'../services/inventoryCardLookup':{},
-      '../utils/inventoryStorage':{...storage,processMoveCards:inventory=>{inventory.amount=2;return[];}},
-      '../services/cardQueryService':{},'../services/inventoryMigrationService':migration,'../utils/indexStorage':{},
-    },f.env);
-    await routes.moveCards(request({uid:'other-user',moves:[{cardNo:'TEST',qty:1}]}),res);
-    assert.equal(res.code,valid?200:401);assert.equal(saves,valid?1:0);
-    assert.ok(paths.every(name=>name==='users/verified-user/inventory.json'));
-    assert.equal(f.env.FUNCTIONS_EMULATOR,'true');
-  }
-});
 test('기본 Firebase 초기화는 운영 키 파일을 읽지 않고 로컬 저장소 설정을 유지한다',()=>{
   const env={FUNCTIONS_EMULATOR:'true',FIRESTORE_EMULATOR_HOST:'localhost:5003',FIREBASE_STORAGE_EMULATOR_HOST:'localhost:5004'};
   const before={...env},apps=[{name:'[DEFAULT]'}],defaultDb={};
@@ -318,21 +295,44 @@ test('운영 공통 초기화는 Firestore를 생성하지 않고 호환 DB 접�
     }
   }
 });
-test('멤버십 CSV 관리자 업로드도 실제 현재 권한을 확인한 뒤에만 데이터에 접근한다',async()=>{
-  for(const allowed of [false,true]){
-    const f=fixture({claims:allowed?{role:'admin'}:{}}),res=response();
-    const routes=load('routes/integration.js',{
-      'firebase-functions/v2/https':{onRequest:(_,handler)=>handler},'../config/firebase':f.config,
-      '../utils/auth':f.helpers,'../utils/safeError':{safeErrorSummary},
-      '../services/adminActionTransport':{forwardAdminRequest:async()=>false},'../integrations/googleSheets':{},'../integrations/discord':{},
-      '../services/adminActionLog':{...require('../services/adminActionLog'),
-        auditAdminAction:require('../services/adminActionLog').createAdminAuditor({emit(){}})},
-      'node:crypto':require('node:crypto'),
-      '../services/membershipCsvRepository': {getMembershipCsvStore:()=>({})},
-      '../services/membershipCsvService': {createFirestoreMembershipCsvStore:()=>({}),createMembershipCsvService:()=>({preview:async()=>{f.writes.push('preview');return{};},apply:async(_,uid)=>{assert.equal(uid,'verified-user');f.writes.push('apply');return{count:1};}}),},
-    });
-    await routes.uploadMembershipCsv(request({members:[{channelId:'synthetic-channel'}]}),res);
-    assert.equal(res.code,allowed?200:403);assert.equal(f.writes.length,allowed?2:0);
+test('Supabase 멤버십 CSV 업로드는 접근과 반영 전에 현재 관리자 권한을 검사한다', async () => {
+  const { createSupabaseLegacyCsvHandler } = require('../services/adminMembershipCsv');
+  for (const scenario of [
+    { role: 'none', status: 403, calls: [] },
+    { role: 'admin', revoke: true, status: 401, calls: ['prepare'] },
+    { role: 'admin', status: 200, calls: ['prepare', 'apply'] },
+  ]) {
+    const claims = { role: scenario.role };
+    const f = fixture({ claims }), res = response();
+    const routes = load('routes/integration.js', {
+      'firebase-functions/v2/https': { onRequest: (_, handler) => handler },
+      'firebase-functions/params': { defineSecret: name => ({ name }) },
+      '../config/firebase': f.config,
+      '../config/membershipDriveSync': { resolveSupabaseRosterConfig: () => ({ backend: 'supabase' }) },
+      '../utils/auth': f.helpers,
+      '../utils/safeError': { safeErrorSummary },
+      '../services/adminActionTransport': { forwardAdminRequest: () => assert.fail('운영 프록시 호출 금지') },
+      '../integrations/googleSheets': {},
+      '../services/adminActionLog': { auditAdminAction: (_entry, work) => work() },
+      '../services/adminMembershipCsv': {
+        createSupabaseLegacyCsvHandler: options => createSupabaseLegacyCsvHandler({
+          ...options,
+          createCsv: () => ({
+            async applyLatest(_body, uid, authorize) {
+              assert.equal(uid, 'verified-user');
+              f.writes.push('prepare');
+              if (scenario.revoke) claims.role = 'none';
+              await authorize();
+              f.writes.push('apply');
+              return { count: 1 };
+            },
+          }),
+        }),
+      },
+    }, { MEMBERSHIP_DRIVE_ROSTER_BACKEND: 'supabase' });
+    await routes.uploadMembershipCsv(request({ members: [{ channelId: 'synthetic-channel' }] }), res);
+    assert.equal(res.code, scenario.status);
+    assert.deepEqual(f.writes, scenario.calls);
   }
 });
 test('로컬 전달부터 운영 공지 인증까지 연결하여 검증 실패와 정상 저장을 구분한다',async()=>{

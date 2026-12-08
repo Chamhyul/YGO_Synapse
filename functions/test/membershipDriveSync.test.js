@@ -41,10 +41,6 @@ function setup(text = csv(), data = memory()) {
   const run = createMembershipDriveSync({ store: data.store, drive, folderId, now: () => Date.parse('2026-10-27T00:10:00Z') });
   return { ...data, drive, run, file: () => file, replace: value => { file = value; }, downloads: () => downloads };
 }
-test('기본 비활성은 Drive·DB·외부 SDK를 만들지 않는다', async () => {
-  const forbidden = () => { throw Error('호출 금지'); };
-  assert.deepEqual(await createMembershipDriveSyncHandler({ env: {}, createRuntime: forbidden, createDrive: forbidden, log: forbidden })(), { status: 'disabled' });
-});
 test('운영 활성화는 관리형 공통 writer와 별도 동일 프로젝트 reader만 허용한다', () => {
   assert.equal(resolveMembershipDriveSyncConfig(env).enabled, true);
   for (const patch of [{ MEMBERSHIP_DRIVE_SYNC_ENABLED: 'yes' }, { K_SERVICE: '' }, { K_REVISION: '' },

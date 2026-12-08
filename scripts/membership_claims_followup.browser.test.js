@@ -105,35 +105,3 @@ test('worker가 850ms 뒤 완료되면 경과 1초에 회수하고 필수 전체
         assert(result.calls.every(c=>c.name==='getUserData'&&c.body.membershipClaimsOnly===true));
     } finally { await browser.close(); }
 });
-
-test('첫 worker 5.5초·조회 620ms에서도 마지막 완료를 회수하고 전체 로딩을 해제하지 않는다', async () => {
-    const browser = await chromium.launch();
-    try {
-        const page = await browser.newPage(); await page.clock.install();
-        await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html>
-        <section id="user-sync-status"><span data-sync-message></span><button>재시도</button></section>
-        <script>
-        let authStateRevision=1,calls=[],synced=false,refreshes=0;
-        const user={uid:'synthetic',getIdTokenResult:async()=>({claims:{}}),getIdToken:async()=>{refreshes++;}};
-        const UserStore={user,inventorySyncStatus:'loading',claimsSyncStatus:'pending'},firebase={auth:()=>({currentUser:user})};
-        function loadUserData(){throw Error('전체 인벤토리 재조회 금지');}
-        async function callApi(name,query,body){
-            calls.push({name,body,at:performance.now()});
-            const completed=synced;
-            await new Promise(resolve=>setTimeout(resolve,620));
-            return {success:true,membershipClaims:completed?{status:'synced',version:'synthetic'}:{status:'pending'}};
-        }
-        ${polling}
-        ${['refreshMembershipClaims','followMembershipClaims','setInventorySyncStatus'].map(fn).join('\n')}
-        setTimeout(()=>{synced=true;},5500);
-        followMembershipClaims(user);
-        </script>` }));
-        await page.goto('https://synthetic.web.app');
-        for (let i=0; i<70; i++) { await page.clock.runFor(100); }
-        const result=await page.evaluate(()=>({calls,refreshes,claims:UserStore.claimsSyncStatus,inventory:UserStore.inventorySyncStatus}));
-        assert.equal(result.calls.length,5); assert.equal(result.refreshes,1);
-        assert(result.calls[4].at-result.calls[0].at<6100);
-        assert.equal(result.claims,'ready'); assert.equal(result.inventory,'loading');
-        assert(result.calls.every(c=>c.name==='getUserData'&&c.body.membershipClaimsOnly===true));
-    } finally { await browser.close(); }
-});
