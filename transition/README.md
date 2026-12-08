@@ -181,8 +181,13 @@ Cloud Run Job `ygo-supabase-auto-full`은 한국 시간04:00에10개 언어, `yg
 ```sh
 docker compose -f transition/compose.yaml build api
 docker compose -f transition/compose.yaml up -d --no-deps api
-docker compose -f transition/compose.yaml --profile test up -d database-test
-docker compose -f transition/compose.yaml --profile test run --rm --no-deps tests node --test
+```
+
+PostgreSQL 검사는 기본 CI와 같은 목록을 별도 Compose 프로젝트에서 실행한다.
+
+```sh
+docker compose -p ygo-sql-validation -f transition/compose.yaml --profile test up --abort-on-container-exit --exit-code-from tests tests
+docker compose -p ygo-sql-validation -f transition/compose.yaml --profile test down
 ```
 
 백룡의 원격 수동 수집은 아래 명령으로 실행한다. 완료 여부와 오류는 Job 실행 상태·로그에서 확인한다.

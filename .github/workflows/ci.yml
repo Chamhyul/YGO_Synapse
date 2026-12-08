@@ -1,5 +1,14 @@
 name: Docker validation
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      include_legacy:
+        description: Run archived Firebase, card compatibility and migration checks
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -18,25 +27,38 @@ jobs:
       - run: docker run --rm --network none --shm-size=1g ygo-synapse:ci browser-test
       - run: docker build -t ygo-card-service:ci card-service
       - run: docker run --rm --network none -e NODE_ENV=test ygo-card-service:ci node --test test/read.test.js test/compat.test.js
-      - name: Read API integration
+      - name: Build PostgreSQL test image
+        run: docker compose -f transition/compose.yaml build api
+      - name: PostgreSQL API integration
+        run: docker compose -p ygo-sql-validation -f transition/compose.yaml --profile test up --abort-on-container-exit --exit-code-from tests tests
+      - name: Clean PostgreSQL integration containers
+        if: always()
+        run: docker compose -p ygo-sql-validation -f transition/compose.yaml --profile test down
+      - name: Archived compatibility tests
+        if: github.event_name == 'workflow_dispatch' && inputs.include_legacy
+        run: docker run --rm --network none ygo-synapse:ci legacy-test
+      - name: Archived Read API integration
+        if: github.event_name == 'workflow_dispatch' && inputs.include_legacy
         env:
           MAIN_IMAGE: ygo-synapse:ci
           CARD_IMAGE: ygo-card-service:ci
         run: docker compose -f integration/read/compose.yaml up --abort-on-container-exit --exit-code-from tests
-      - name: User storage RTDB integration
+      - name: Archived User storage RTDB integration
+        if: github.event_name == 'workflow_dispatch' && inputs.include_legacy
         env:
           MAIN_IMAGE: ygo-synapse:ci
         run: docker compose -f integration/user-storage/compose.yaml up --abort-on-container-exit --exit-code-from tests
-      - name: User data migration and writer rehearsal
+      - name: Archived User data migration and writer rehearsal
+        if: github.event_name == 'workflow_dispatch' && inputs.include_legacy
         env:
           MAIN_IMAGE: ygo-synapse:ci
         run: docker compose -f integration/user-migration/compose.yaml up --abort-on-container-exit --exit-code-from tests
       - name: Clean integration containers
-        if: always()
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.include_legacy
         run: docker compose -f integration/read/compose.yaml down
       - name: Clean user storage integration containers
-        if: always()
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.include_legacy
         run: docker compose -f integration/user-storage/compose.yaml down
       - name: Clean migration rehearsal containers
-        if: always()
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.include_legacy
         run: docker compose -f integration/user-migration/compose.yaml down
