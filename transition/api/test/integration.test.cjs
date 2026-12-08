@@ -495,30 +495,79 @@ test('같은 시트 저장 두 건이 겹치면 한 번 읽고 같은 결과로 
   assert.equal((await bootstrap(session)).summary.quantity,'6');
 }));
 
-test('변경분은 새 위치와 실제 저장 ID·최종 수량을 포함하고 과거 영수증은 변경분을 반환하지 않는다', async () => withImportCoverage(async () => {
+test('변경분은 다른 카드명 원문을 분리하고 과거 영수증은 변경분을 반환하지 않는다', async () => withImportCoverage(async () => {
   const session=await demo();
   const data={name:'첫 이름',no:'SYN-001',qty:2,loc:'새 위치'};
   const body={importRequestId:'c'.repeat(32),data:[data]};
-  const save=body=>post(session,importRoute('file',body,'0')+'&inventoryView=delta',body);
+  const save=(body,view='delta-v2')=>post(session,importRoute('file',body,'0')+'&inventoryView='+view,body);
   const first=await save(body);
   assert.equal(first.status,200,JSON.stringify(first));
   assert.equal(first.body.updatedItems,undefined);
   const change=first.body.inventoryDelta, firstList=await bootstrap(session);
   const location=firstList.locations.find(item=>item.name===data.loc);
   const row=firstList.items.find(item=>item.locationId===location.id);
-  assert.deepEqual(change,{fromRevision:'0',revision:'1',locations:[location],items:[
-    {id:row.id,locationId:location.id,quantity:'2',printingId:null,variantId:null},
+  assert.deepEqual(change,{version:2,fromRevision:'0',revision:'1',locations:[location],items:[
+    {...row,catalogNumber:null,sourceLocale:null,sourceImageCiid:null,sourceImageVariant:null},
   ]});
   const next=await save({importRequestId:'d'.repeat(32),data:[{...data,name:'다른 이름',qty:3}]});
   assert.equal(next.status,200);
-  assert.deepEqual(next.body.inventoryDelta,{fromRevision:'1',revision:'2',locations:[],items:[
-    {id:row.id,locationId:location.id,quantity:'5',printingId:null,variantId:null,name:'첫 이름'},
+  const second=next.body.inventoryDelta;
+  assert.deepEqual([second.version,second.fromRevision,second.revision,second.locations],[2,'1','2',[]]);
+  assert.notEqual(second.items[0].id,row.id);
+  assert.equal(second.items[0].quantity,'3');
+  assert.equal(second.items[0].importDetails.name,'다른 이름');
+  assert.deepEqual((await bootstrap(session)).items.filter(item=>item.locationId===location.id)
+    .map(item=>[item.importDetails.name,item.quantity]).sort(),[['다른 이름','3'],['첫 이름','2']]);
+  const legacy=await save({importRequestId:randomUUID().replaceAll('-',''),data:[data]},'delta');
+  assert.deepEqual(legacy.body.inventoryDelta,{fromRevision:'2',revision:'3',locations:[],items:[
+    {id:row.id,locationId:location.id,quantity:'4',printingId:null,variantId:null},
   ]});
   assert.equal(next.body.importedItems[0].qty,3);
   assert.equal((await save(body)).body.inventoryDelta,undefined);
   const receipt=await importStatus(session,'file',body);
   assert.equal(receipt.body.result.updatedItems[0].qty,2);
   assert.equal(receipt.body.result.inventoryDelta,undefined);
+}));
+
+test('카탈로그 참조는 무번호 수록과 겹친 번호를 복원하며 어긋난 ID와 미매칭 원문은 분리한다', async () => withImportCoverage(async () => {
+  const session=await demo();
+  const {rows:variants}=await admin.query(`select v.id::text as variant,p.cid::text,p.id::text as printing,
+    v.artwork_source_id::text as source,v.rarity_id::text as rarity,r.display_code as code,
+    a.official_ciid::text as illustration,coalesce(p.number,'번호 없음') as number,l.name
+    from catalog.printing_variants v join catalog.card_printings p on p.id=v.printing_id
+    join catalog.rarities r on r.id=v.rarity_id join catalog.artwork_sources a on a.id=v.artwork_source_id
+    join catalog.card_localizations l on l.cid=p.cid and l.locale='ko'
+    where p.pid in ('demo-early-a','demo-early-b','141402000','141402001') order by p.id,v.id`);
+  assert.equal(variants.length,4);
+  const toRow=({variant,cid,printing,source,rarity,code,illustration,number,name})=>({
+    name,no:number,rare:code,illust:illustration,qty:2,loc:'복원 위치',catalogRef:`v1:${variant}:${cid}:${printing}:${source}:${rarity}`,
+  });
+  const exact=variants.map(toRow);
+  const missing={...exact[0],name:'원문 보존',catalogRef:'v1:unmatched'};
+  const stale={...exact[1],name:'오래된 참조',catalogRef:exact[1].catalogRef.replace(/:\d+$/,':999')};
+  const repeated={...exact[0],name:'같은 변형의 다른 표기',qty:3};
+  const body={importRequestId:randomUUID().replaceAll('-',''),data:[...exact,missing,stale,repeated]};
+  const first=await post(session,importRoute('file',body,'0')+'&inventoryView=delta-v2',body);
+  assert.equal(first.status,200,JSON.stringify(first));
+  assert.equal(first.body.importedCount,7);
+  assert.equal(first.body.importedQty,15);
+  const expected=variants.map((variant,index)=>({
+    variantId:variant.variant, printingId:variant.printing, artworkSourceId:variant.source, rarityId:variant.rarity,
+    sourceCiid:Number(variant.illustration), quantity:String(exact[index].qty+(index===0?repeated.qty:0)), name:variant.name,
+  }));
+  for(const row of [missing,stale])expected.push({
+    variantId:null, printingId:null, artworkSourceId:null, rarityId:null, sourceCiid:null, quantity:String(row.qty), name:row.name,
+  });
+  const summarize=({variantId,printingId,artworkSourceId,rarityId,sourceCiid,quantity,importDetails})=>({
+    variantId, printingId, artworkSourceId, rarityId, sourceCiid, quantity, name:importDetails.name,
+  });
+  const byVariant=new Map(expected.map(item=>[item.variantId??item.name,item]));
+  const deltaItems=first.body.inventoryDelta.items;
+  assert.equal(deltaItems.length,expected.length);
+  assert.deepEqual(new Map(deltaItems.map(summarize).map(item=>[item.variantId??item.name,item])),byVariant);
+  const stored=(await bootstrap(session)).items.filter(item=>item.locationName==='복원 위치');
+  assert.equal(stored.length,expected.length);
+  assert.deepEqual(new Map(stored.map(summarize).map(item=>[item.variantId??item.name,item])),byVariant);
 }));
 
 test('가져오기는 반복 위치를 재사용하고 새 위치 번호를 처음 나타난 순서로 부여한다', async () => withImportCoverage(async () => {

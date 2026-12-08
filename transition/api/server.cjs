@@ -263,7 +263,7 @@ function createServer({ config, database, authentication, repository, loadNotice
         res.writeHead(204,{'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Content-Type,Authorization,X-Firebase-AppCheck'});return res.end();
       }
       // 공개 준비 요청에도 기존 허용 Origin 정책을 적용한다. 응답은 인증·DB 접근 권한이 아니다.
-      if (req.method === 'GET' && endpoint === '/api/v2/environment') return json(200,{success:true,environment:config.environment,authMode:config.mode,nameAutocompleteContinuation:true,
+      if (req.method === 'GET' && endpoint === '/api/v2/environment') return json(200,{success:true,environment:config.environment,authMode:config.mode,nameAutocompleteContinuation:true,inventoryCsvReferenceVersion:1,
         ...(config.environment==='production'&&config.mode==='firebase'?{loginReadDirectVersion:1}:{}),
         membershipProviders:Object.keys(membershipWriter?.providers || {})});
       if (endpoint === '/api/v2/notices') return req.method === 'GET' ? json(200, await loadNotices()) : json(405, {success:false,code:'METHOD_NOT_ALLOWED'});
@@ -512,7 +512,8 @@ function createServer({ config, database, authentication, repository, loadNotice
         }
         const { result, applied } = prior ? {result:prior,applied:false}
           : await repository.importInventory(uid,source,body,identity,generation,readSheet);
-        return json(200,importResultView(result,{delta:url.searchParams.get('inventoryView')==='delta',applied}));
+        const view=url.searchParams.get('inventoryView');
+        return json(200,importResultView(result,{delta:view==='delta'||view==='delta-v2',fullDelta:view==='delta-v2',applied}));
       }
       if(req.method==='POST'&&endpoint==='/api/v2/preferences')return json(200,{success:true,preferences:await repository.preferences(uid,await readBody(req))});
       if(req.method==='POST'&&endpoint==='/api/v2/profile'){const body=await readBody(req);if(Object.keys(body).some(k=>k!=='nickname'))return json(400,{success:false,code:'INVALID_COMMAND'});return json(200,{success:true,profile:await repository.nickname(uid,body.nickname)});}

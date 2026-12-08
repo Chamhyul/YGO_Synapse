@@ -42,11 +42,6 @@ test('새 확인을 시작한 뒤 이전 not_required 응답이 새 요청을 �
     assert.deepEqual(f.states, ['checking', 'checking']); assert.equal(f.timers.size, 1);
     await f.tick(); assert.deepEqual(f.states, ['checking', 'checking', 'ready']); assert.equal(f.refreshed(), 1);
 });
-test('후속 완료 확인은 pending 뒤 서버·토큰 확정 시에만 안내를 해제한다', async () => {
-    const f = fixture({ responses: [{ success: true, membershipClaims: { status: 'pending' } }, synced] });
-    f.start(); assert.deepEqual(f.states, ['checking']); await f.tick(); await f.tick();
-    assert.deepEqual(f.states, ['checking', 'ready']); assert.equal(f.bodies.length, 2); assert.equal(f.refreshed(), 1); assert.equal(f.timers.size, 0);
-});
 test('첫 확인은 예약 대기 없이 시작하고 완료된 worker는 추가 조회 없이 회수한다', async () => {
     const f = fixture({ responses: [synced] }); f.start();
     assert.equal([...f.timers.values()][0].ms, 0);
@@ -65,6 +60,7 @@ test('worker 완료 직전을 놓친 응답은 긴 backoff 전에 새 서버 증
     assert.equal([...f.timers.values()][0].ms, 250);
     await f.tick(); assert.deepEqual(f.states, ['checking', 'ready']);
     assert.equal(f.refreshed(), 1); assert.equal(f.bodies.length, 2);
+    assert.equal(f.timers.size, 0);
 });
 test('두 번째 pending은 다음 경과 시각에 fresh 증거를 확인하며 완료 전 토큰을 갱신하지 않는다', async () => {
     const pending = { success: true, membershipClaims: { status: 'pending' } };
@@ -110,11 +106,13 @@ test('정상 pending 뒤 오류가 나도 오류용 3/6/12초 대기는 소비�
     assert.deepEqual(f.states, ['checking', 'ready']);
 });
 test('오류·구형 응답·토큰 갱신 실패에는 빠른 확인을 추가하지 않는다', async () => {
-    const f = fixture({ responses: [new Error('synthetic'), {}, synced, synced], refresh: false }); f.start();
-    const waits = [];
-    while (f.timers.size) { waits.push([...f.timers.values()][0].ms); await f.tick(); }
-    assert.deepEqual(waits, [0, 3000, 6000, 12000]);
-    assert.equal(f.bodies.length, 4); assert.deepEqual(f.states, ['checking', 'pending']);
+    for (const third of [{ success: false }, synced]) {
+        const f = fixture({ responses: [new Error('synthetic'), {}, third, synced], refresh: false }); f.start();
+        const waits = [];
+        while (f.timers.size) { waits.push([...f.timers.values()][0].ms); await f.tick(); }
+        assert.deepEqual(waits, [0, 3000, 6000, 12000]);
+        assert.equal(f.bodies.length, 4); assert.deepEqual(f.states, ['checking', 'pending']);
+    }
 });
 test('빠른 확인 중 계정이 바뀌면 응답·토큰을 적용하지 않는다', async () => {
     let resolve;
@@ -123,11 +121,6 @@ test('빠른 확인 중 계정이 바뀌면 응답·토큰을 적용하지 않�
     f.start(); await f.tick(); await f.tick(); const running = f.tick();
     f.change(); resolve(synced); await running;
     assert.deepEqual(f.states, ['checking']); assert.equal(f.refreshed(), 0); assert.equal(f.timers.size, 0);
-});
-test('실패·구형 응답·토큰 실패는 제한4회 뒤 수동 재시도를 남긴다', async () => {
-    const f = fixture({ responses: [new Error('synthetic'), {}, { success: false }, synced], refresh: false });
-    f.start(); for (let i = 0; i < 4; i++) await f.tick();
-    assert.deepEqual(f.states, ['checking', 'pending']); assert.equal(f.timers.size, 0); assert.equal(f.bodies.length, 4);
 });
 test('계정 변경·로그아웃·새 인증은 이전 완료 확인을 적용하지 않는다', async () => {
     const f = fixture({ responses: [synced] }); f.start(); f.change(); await f.tick(); assert.deepEqual(f.states, ['checking']); assert.equal(f.bodies.length, 0);

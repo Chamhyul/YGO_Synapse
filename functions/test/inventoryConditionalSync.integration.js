@@ -1,6 +1,5 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict');
-const { performance } = require('node:perf_hooks');
 const { fixture, call } = require('./commonWriterFixture.cjs');
 async function setup() {
   const f = await fixture(); await f.binding.transition.initialize();
@@ -74,34 +73,6 @@ test('역전환·재전환 epoch가 바뀌면 전체 조회하며 기존 옵션 
     }
     const legacy = await call(f.user.getUserData, { method: 'GET' }); assert(Array.isArray(legacy.body.allCards)); assert(!Object.hasOwn(legacy.body, 'inventorySync'));
   } finally { await f.close(); }
-});
-
-test('합성 카드200개에서 조건부 조회는 본문 GET/전체 변환·전송량을 줄인다', async () => {
-  const f = await setup(); let original;
-  try {
-    await f.binding.inventoryRepository.updateInventoryWithRetry(f.uid, inv => {
-      inv.cards = Object.fromEntries(Array.from({ length: 200 }, (_, i) => ['SYN-' + i, { name: '합성 카드' + i, cid: String(1000+i), items: [{ qty: 1, loc: '합성 위치', rarity: 'N', illustration: '1' }] }]));
-      inv.amount = 200; inv.locations = { '합성 위치': Object.keys(inv.cards) }; inv.rarities = { N: 200 };
-    });
-    const token = (await read(f)).body.inventorySync.token, samples = [];
-    for (const conditional of [false, true]) {
-      const db = f.connection.targetDatabase; original = db.ref; let reads = 0, cardReads = 0, bytes = 0;
-      db.ref = path => { const ref = original(path), get = ref.get.bind(ref); ref.get = async (...args) => {
-        reads++; if (path.startsWith('inventoryCardVersions/')) cardReads++;
-        await new Promise(resolve => setTimeout(resolve, 25)); const value = await get(...args);
-        bytes += Buffer.byteLength(JSON.stringify(value.val())); return value;
-      }; return ref; };
-      const start = performance.now(), response = await call(f.user.getUserData, { body: conditional
-        ? { inventoryConditional: true, inventoryToken: token, membershipClaimsReadOnly: true } : { membershipClaimsReadOnly: true } });
-      const sample = { conditional, durationMs: Math.round((performance.now()-start)*1000)/1000, gets: reads, cardBodyGets: cardReads, readBytes: bytes, responseBytes: Buffer.byteLength(JSON.stringify(response.body)) };
-      db.ref = original; original = undefined; assert.equal(response.statusCode, 200);
-      if (conditional) { assert.equal(response.body.inventorySync.status, 'unchanged'); assert.equal(cardReads, 0); }
-      else assert.equal(response.body.allCards.length, 200);
-      samples.push(sample);
-    }
-    assert(samples[1].responseBytes < samples[0].responseBytes / 4); assert(samples[1].readBytes < samples[0].readBytes);
-    console.log(JSON.stringify({ event: 'synthetic_inventory_conditional_comparison', cards: 200, simulatedGetDelayMs: 25, actualOAuth: false, productionLatency: false, samples }));
-  } finally { if (original) f.connection.targetDatabase.ref = original; await f.close(); }
 });
 
 test('미확정 CID는 실제 RTDB 기한 전 본문을 생략하고 같은 revision이어도 기한부터 전체 준비한다', async () => {

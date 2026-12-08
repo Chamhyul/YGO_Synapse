@@ -6,6 +6,7 @@
 })(typeof window === 'object' ? window : globalThis, function () {
     'use strict';
     const headers = ['카드 이름', '카드 번호', '레어도', '수량', '보관 위치', '일러스트'];
+    const referenceHeader = '카탈로그 참조';
     const required = headers.filter(name => name !== '수량');
     const text = value => String(value ?? '').trim();
 
@@ -40,10 +41,11 @@
         const names = rows[0].map(value => text(value).replace(/^\uFEFF/, ''));
         const missing = required.filter(name => !names.includes(name));
         if (missing.length) throw new Error(`필수 항목이 누락되었습니다: ${missing.join(', ')}`);
-        for (const name of headers) {
+        const recognized = [...headers, referenceHeader];
+        for (const name of recognized) {
             if (names.indexOf(name) !== names.lastIndexOf(name)) throw new Error(`중복된 열을 확인해주세요: ${name}`);
         }
-        const column = Object.fromEntries(headers.map(name => [name, names.indexOf(name)]));
+        const column = Object.fromEntries(recognized.map(name => [name, names.indexOf(name)]));
         const legacyQuantity = column['수량'] < 0;
         const data = [];
         let skippedZeroCount = 0, totalQty = 0;
@@ -56,10 +58,15 @@
             const name = text(row[column['카드 이름']]);
             const no = text(row[column['카드 번호']]).toUpperCase();
             if (!name || !no) throw new Error(`${index + 2}행의 카드 이름과 카드 번호를 확인해주세요.`);
+            const catalogRef = text(row[column[referenceHeader]]);
+            if (catalogRef && !/^v1:(?:unmatched|[1-9]\d{0,17}(?::[1-9]\d{0,17}){4})$/.test(catalogRef)) {
+                throw Object.assign(new Error(`${index + 2}행의 카탈로그 참조 형식을 확인해주세요.`), { code: 'INVALID_CATALOG_REFERENCE' });
+            }
             totalQty += qty;
             if (!Number.isSafeInteger(totalQty)) throw new Error('총수량이 지원 범위를 초과했습니다.');
             data.push({ name, no, rare: text(row[column['레어도']]) || '기본', qty,
-                loc: text(row[column['보관 위치']]) || '미보관', illust: text(row[column['일러스트']]) || '1' });
+                loc: text(row[column['보관 위치']]) || '미보관', illust: text(row[column['일러스트']]) || '1',
+                ...(catalogRef && { catalogRef }) });
         });
         if (!data.length) throw new Error(skippedZeroCount ? `가져올 카드가 없습니다. 수량 0인 ${skippedZeroCount}개 행을 제외했습니다.` : '가져올 카드가 없습니다.');
         return { data, legacyQuantity, skippedZeroCount, totalQty };
@@ -81,10 +88,14 @@
             restQty: summary.slice(5).reduce((sum, item) => sum + item.qty, 0) };
     }
 
-    function toCsv(rows) {
+    function toCsv(rows, references) {
         const escape = value => `"${String(value ?? '').replace(/"/g, '""')}"`;
-        return '\uFEFF' + headers.join(',') + '\r\n' + rows.map(row =>
-            [row[0], row[1], row[2], row[3], row[4], row[5] || '1'].map(escape).join(',')).join('\r\n');
+        const columns = references ? [...headers, referenceHeader] : headers;
+        return '\uFEFF' + columns.join(',') + '\r\n' + rows.map((row, index) => {
+            const values = [row[0], row[1], row[2], row[3], row[4], row[5] || '1'];
+            if (references) values.push(references[index]);
+            return values.map(escape).join(',');
+        }).join('\r\n');
     }
     return { parseCsv, parseRows, summarize, toCsv };
 });

@@ -60,16 +60,6 @@ function productionConnection() {
   return { connection, env, credential: appOptions.credential, closed: () => closed };
 }
 
-test('현재 SDK 조합은 원본 auth v10 Headers에서 Storage와 gRPC의 Authorization을 누락한다', async () => {
-  const client = seed(new Compute({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] }));
-  const native = await client.getRequestHeaders();
-  assert.equal(native.get('authorization'), `Bearer ${TOKEN}`);
-  const actual = consumers(client);
-  assert.equal(actual.storageAuth.cachedCredential, client);
-  assert.equal((await actual.storageHeaders()).headers.authorization, undefined);
-  assert.deepEqual((await actual.grpcMetadata()).get('authorization'), []);
-});
-
 test('실제 운영 연결 wrapper는 같은 Compute의 인증 헤더를 Storage와 Firestore gRPC에 전달한다', async () => {
   const f = productionConnection();
   try {

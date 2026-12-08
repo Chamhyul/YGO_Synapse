@@ -88,6 +88,21 @@ test('잘못된 파일/UTF-8/빈 수량을 거부하고 0장 제외는 실행 �
   assert.match(f.element('migration-status-msg').textContent, /수량 0인 1개 행을 제외/);
   assert.equal(f.element('migration-exec-btn').disabled, true);
 });
+test('참조 파일은 지원 서버에서만 제출하며 구형 파일은 계속 선택할 수 있다',async()=>{
+  let sent;
+  const f=fixture({callApi:async(_action,_params,payload)=>{sent=payload;return done;}});
+  const backup=require('../public/data-transfer').toCsv([['가상 카드','번호 없음','SE',4,'검증용 장소','2']],['v1:10:42:13:8:4']);
+  f.context.openMigrationModal('file');
+  await f.choose(backup);
+  assert.equal(f.element('migration-exec-btn').disabled,true);
+  assert.match(f.element('migration-status-msg').textContent,/카탈로그 참조가 포함된 백업/);
+  await f.choose(csv);
+  assert.equal(f.element('migration-exec-btn').disabled,false);
+  f.context.AppBackend={id:'supabase',capabilities:{inventoryCsvReferences:true}};
+  await f.choose(backup);
+  await f.context.executeMigration();
+  assert.equal(sent.data[0].catalogRef,'v1:10:42:13:8:4');
+});
 test('이전 링크·탭·계정 응답으로 가져오기 버튼이 활성화되지 않는다', async () => {
   let resolve; const f = fixture({ callApi: () => new Promise(done => { resolve = done; }) });
   f.context.openMigrationModal('sheet');
@@ -143,21 +158,23 @@ test('전체 삭제도 진행 중 닫기를 차단하고 오류 이후 취소와
   assert.equal(f.element('data-clear-exec-btn').disabled, false);
   assert.equal(f.element('data-clear-status-msg').className, 'color-text-red');
 });
-test('결과는 5종·나머지 추가 매수, 전체 상세, 이스케이프와 구형 응답의 집계 한계를 표시한다', () => {
+test('가져오기 결과는 같은 CID의 수록을 합산하고 구형 영수증의 최종 보유량을 제외한다', () => {
   const f = fixture();
-  f.context.showMigrationResultModal({ importedItems: Array.from({ length: 7 }, (_, i) => ({ ...done.importedItems[0], cid: String(i), name: '<가상 카드>', qty: i + 1 })) });
-  assert.equal((f.element('migration-summary-body').innerHTML.match(/<li /g) || []).length, 5);
-  assert.equal(f.element('migration-detail-body').innerHTML, '');
-  assert.equal(f.element('migration-summary-rest').textContent, '그 외 13장');
-  f.context.toggleMigrationResultView('detail'); assert.equal(f.element('migration-summary-table-box').hidden, true);
-  assert.equal((f.element('migration-detail-body').innerHTML.match(/<tr>/g) || []).length, 7);
-  assert.match(f.element('migration-detail-body').innerHTML, /&lt;가상 카드&gt;/);
+  const first = { ...done.importedItems[0], qty: 2 };
+  const otherPrinting = { ...first, cardNo: 'TEST-JP002', name: '다른 언어 이름', qty: 3 };
+  f.context.showMigrationResultModal({ importedItems: [first, otherPrinting] });
+  const summary = f.element('migration-summary-body').innerHTML;
+  assert.match(summary, /가상 카드<\/span><span[^>]*>5장<\/span>/);
+  assert.doesNotMatch(summary, /다른 언어 이름/);
+  f.context.toggleMigrationResultView('detail');
+  const details = f.element('migration-detail-body').innerHTML;
+  assert.match(details, /TEST-KR001/);
+  assert.match(details, /TEST-JP002/);
   f.context.showMigrationResultModal({ updatedItems: [{ qty: 999 }] });
   assert.match(f.element('migration-success-text').textContent, /집계를 확인할 수 없습니다/);
-  assert.equal(f.element('migration-summary-body').textContent, '');
+  assert.equal(f.element('migration-summary-body').innerHTML, '');
   assert.equal(f.element('migration-summary-table-box').hidden, false);
   assert.equal(f.element('migration-detail-table-box').hidden, true);
-  assert.equal(f.element('migration-summary-body').innerHTML, '');
 });
 
 test('검증 후 계정을 바꾸면 이전 파일로 새 계정 가져오기를 실행하지 않는다', async () => {

@@ -901,18 +901,17 @@
             if (!row || !nameInput) return;
             await fetchCardByName(nameInput, true, item.cid);
             const illustration = row.querySelector('[data-field="illust"]');
-            if (illustration && item.artworkSlot) {
+            if (illustration && (item.artworkSlot || item.ciid) && root.AppBackend?.applyPhotoIllustration) {
+                root.AppBackend.applyPhotoIllustration(illustration,item);
+            } else if (illustration && item.artworkSlot) {
                 const options = JSON.parse(illustration.closest('.custom-select-wrapper')?.dataset.options || '[]');
                 if (options.some(option => String(option.val) === String(item.artworkSlot))) {
                     setIllustrationValue(illustration, String(item.artworkSlot));
                     root.AppBackend?.onSelectionChange?.(illustration);
                 }
             } else if (illustration && item.ciid) {
-                if (root.AppBackend?.applyPhotoIllustration) root.AppBackend.applyPhotoIllustration(illustration,item);
-                else {
-                    setIllustrationValue(illustration, String(item.ciid));
-                    illustration.dataset.raw = String(item.ciid);
-                }
+                setIllustrationValue(illustration, String(item.ciid));
+                illustration.dataset.raw = String(item.ciid);
             }
         }));
         if (mobile && typeof root.renderMobileCards === 'function') root.renderMobileCards();

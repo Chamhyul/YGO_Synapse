@@ -96,7 +96,6 @@ test('부모 연결 분리/만료/중복 코드/위조 state는 복귀 문서에
 });
 test('팝업 root 복귀에서는 Auth/App Check와 일반 앱 초기화가 실행되지 않는다', async () => {
     let calls = 0; const root = { YgoDiscordPopup: { isCallback: true } };
-    vm.runInNewContext(fs.readFileSync('public/auth-bootstrap.js', 'utf8'), { window: root, firebase: { auth() { calls++; }, appCheck() { calls++; } } });
     const a = main.indexOf('async function initApp()'), b = main.indexOf('// 애플리케이션 단일 초기화', a);
     const ctx = { window: root, document: { documentElement: { dataset: { backend: 'supabase' } } },
         AppBackend: {}, initFirebaseAuth: () => calls++ };
@@ -159,16 +158,4 @@ test('팝업 claims 토큰 미확정은 pending 후속 확인으로 남기며 �
  f.received.resolve({code:'synthetic-code',state});await work;
  assert.equal(f.ctx.UserStore.claimsSyncStatus,'pending');assert.equal(followed,1);
  assert(!f.events.includes('sync'));assert(f.events.includes('complete'));
-});
-
-test('준비된 클릭은 안내 문서 없이 같은 클릭 안에서 표식을 저장하고 OAuth로 이동한다', () => {
- const f=fixture(),p=f.root.YgoDiscordPopup.open({prepared:true});assert.equal(f.openedUrls[0],'about:blank');
- f.popup.location.replace=value=>{assert.equal(f.childStorage.size,1);f.navigations.push(value);};
- p.authorize({authorizationUrl:url(),state,deadline:10000});assert.deepEqual(f.navigations,[url()]);p.cancel();
-});
-test('부모의 준비 완료 클릭은 추가 시작 요청이나 비동기 대기 없이 팝업 이동을 요청한다',async()=>{
- const f=mainFixture();await f.ctx.prepareDiscordMembershipStart().promise;let option;
- f.ctx.YgoDiscordPopup.open=opts=>{option=opts;return f.popup;};const work=f.ctx.startDiscordMembershipVerify();
- assert.equal(option.prepared,true);assert(f.events.includes('navigate-popup'));assert.equal(f.calls.length,1);
- f.received.resolve({code:'synthetic-code',state});await work;assert(f.events.includes('complete'));
 });

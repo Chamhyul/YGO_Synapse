@@ -118,6 +118,9 @@ async function fixture(options={}){
   if(url.href==='https://apis.google.com/js/api.js'){
    return route.fulfill({contentType:'application/javascript',body:'window.gapi ||= { load() {} };'});
   }
+  if(options.popupWindow && url.hostname==='identitytoolkit.googleapis.com'){
+   return route.fulfill({json:{},headers:{'Access-Control-Allow-Origin':'*'}});
+  }
   if(url.pathname.startsWith('/api/')){
    const headers=route.request().headers();calls.push({origin:url.origin,method:route.request().method(),path:url.pathname,query:url.search,appCheck:headers['x-firebase-appcheck'],authorization:headers.authorization,cookie:headers.cookie});
    const corsHeaders={'Access-Control-Allow-Origin':options.pageOrigin||'https://ygo-synapse.web.app'};
@@ -210,7 +213,8 @@ async function fixture(options={}){
    const IS_LOCAL_DEV=false,UserStore={user:null,settings:{}},UIStore={currentRegion:'ko'},CardDataStore={masterJSON:{}},${options.realCache?'':'ClientCache={rebuildMasterIndexes(){if(CardDataStore.allCardNames?.length)fixture.indexCalls++;else fixture.emptyIndexCalls++;},registerCid(){}},'}cidMetaMemoryCache=new Map(),catalogCompleteMetadata=new WeakSet();
    ${options.realCache ? `${chosung}\n${fn('normalizeStr')}\nfunction refreshLocalLookups(){}\nlet rarityMappingRaw=[],rarityColMap={},rarityRows=[],rarityReverseMap={},rarityOrderMap={};\n${cacheClass}\nconst cardCacheInstance=new ClientCache();` : 'const cardCacheInstance={setAllKnownNames(){},setAllKnownNumbers(){}};'}
    const AutoLogoutManager={start:()=>true};
-   ${options.realCache ? fnFromSource('updateNormalizedNames',cacheApp) : 'function updateNormalizedNames(){}'}function updatePackNamesCache(){}function refreshNoticeReadState(){}function renderLinkedAccounts(){}function syncMembershipHeader(){}function checkAndHideInitialLoading(){showLoading(false);}function switchToMode(){}
+   ${options.realCache ? fnFromSource('updateNormalizedNames',cacheApp) : 'function updateNormalizedNames(){}'}function updatePackNamesCache(){}function refreshNoticeReadState(){}function renderLinkedAccounts(){}function syncMembershipHeader(){}function switchToMode(){}
+   ${options.realInitialLoading ? fn('checkAndHideInitialLoading') : 'function checkAndHideInitialLoading(){showLoading(false);}'}
    ${options.realCache ? `function scheduleInventoryMigration(){}function loadUserSettings(){}function updateTotals(){}function updateRarityInputs(){}function refreshCurrentSearchResult(){}\n${fn('applyUserData').replace('function applyUserData(', 'function applyRealUserData(')}` : ''}
    function applyUserData(data){${options.realCache?'applyRealUserData(data);':''}fixture.lastSnapshot=data;fixture.readyAt=performance.now();document.getElementById('applied').value=String(+document.getElementById('applied').value+1);showLoading(false);}
    function applyServiceAuthState(user){if(!user){delete UserStore.settings.membership;UserStore.sourceMembership=null;}UserStore.user=user;document.getElementById('home-auth-content').hidden=!user;showLoading(false);}
@@ -220,9 +224,23 @@ async function fixture(options={}){
    if(${!!options.controlledTimeouts}){fixture.deadlines=[];AbortSignal.timeout=()=>{const controller=new AbortController();fixture.deadlines.push(controller);return controller.signal;};}
    function showToast(message){fixture.notices??=[];fixture.notices.push(message);}
    let uiReady;const serviceUiReady=${options.holdUi?'new Promise(r=>uiReady=r)':'Promise.resolve()'};
-   const user={uid:${JSON.stringify(options.uid||'synthetic')},getIdToken:async force=>{if(fixture.idTokenError)throw{code:fixture.idTokenError};if(force){fixture.forceRefreshes=(fixture.forceRefreshes||0)+1;fixture.tokenVersion='synthetic-claim-version';}return ${JSON.stringify(options.idToken||'synthetic-id-token')};},getIdTokenResult:async()=>({claims:{ygoMembership:{version:fixture.tokenVersion}}})};
+   const claimTokenReady=${options.holdClaimToken?'new Promise(resolve=>{fixture.releaseClaimToken=resolve;})':'Promise.resolve()'};
+   const user={uid:${JSON.stringify(options.uid||'synthetic')},getIdToken:async force=>{if(fixture.idTokenError)throw{code:fixture.idTokenError};if(force){fixture.forceRefreshes=(fixture.forceRefreshes||0)+1;fixture.tokenVersion='synthetic-claim-version';}return ${JSON.stringify(options.idToken||'synthetic-id-token')};},getIdTokenResult:async()=>{await claimTokenReady;return{claims:{ygoMembership:{version:fixture.tokenVersion}}};}};
    let observer,popupResolve;const checkResolvers=[];
-   const auth={currentUser:fixture.restore?user:null,onAuthStateChanged(fn){fixture.observerCalls=(fixture.observerCalls||0)+1;observer=fn;queueMicrotask(()=>fn(auth.currentUser));},signInWithPopup(){fixture.popupCalls++;return new Promise((resolve,reject)=>{popupResolve=resolve;fixture.cancelPopup=()=>reject({code:'auth/popup-closed-by-user',message:'PRIVATE'});});},async signOut(){auth.currentUser=null;observer(null);}};
+   ${options.popupWindow ? `
+   const originalOpen=window.open;
+   ${options.popupWindow==='readonly' ? "Object.defineProperty(window,'open',{value:originalOpen,writable:false,configurable:true});" : ''}
+   fixture.openRestored=()=>window.open===originalOpen;
+   function exercisePopupWindow(){
+    const popup=window.open('about:blank','fixture-popup');
+    fixture.windowOpened=Boolean(popup);
+    if(!popup)throw {code:'auth/popup-blocked'};
+    fixture.popupRequests=Promise.all(['accounts:signInWithIdp','accounts:lookup'].map(action=>
+     fetch('https://identitytoolkit.googleapis.com/v1/'+action+'?key=PRIVATE').then(response=>response.json())))
+     .finally(()=>popup.close());
+   }
+   ` : ''}
+   const auth={currentUser:fixture.restore?user:null,onAuthStateChanged(fn){fixture.observerCalls=(fixture.observerCalls||0)+1;observer=fn;queueMicrotask(()=>fn(auth.currentUser));},signInWithPopup(){fixture.popupCalls++;fixture.popupActivated=navigator.userActivation.isActive;${options.popupWindow?'exercisePopupWindow();':''}return new Promise((resolve,reject)=>{popupResolve=resolve;fixture.cancelPopup=()=>reject({code:'auth/popup-closed-by-user',message:'PRIVATE'});});},async signOut(){auth.currentUser=null;observer(null);}};
    function getProviderInstance(){return{};}function callApi(...args){return AppBackend.request(...args);}function setInventorySyncStatus(status){UserStore.inventorySyncStatus=status;}
    const check=async force=>{fixture.appCheckForces.push(force);if(${Number(options.appCheckDelay)||0})await new Promise(r=>setTimeout(r,${Number(options.appCheckDelay)||0}));if(fixture.holdAppCheck)await new Promise(r=>checkResolvers.push(r));if(fixture.appError)throw fixture.appError;return{token:${JSON.stringify(options.appCheckToken||'synthetic-app-check')}};};
    fixture.activations=[];fixture.refreshes=[];
@@ -248,7 +266,8 @@ async function fixture(options={}){
    }else window.firebase=fixtureFirebase;
    window.YgoAuthBootstrap=YgoAuthBootstrap;
    fixture.releaseUi=()=>uiReady();fixture.releaseCheck=()=>{fixture.holdAppCheck=false;checkResolvers.splice(0).forEach(resolve=>resolve());};
-   fixture.completePopup=()=>{fixture.startedAt=performance.now();auth.currentUser=user;observer(user);popupResolve({user});};
+   function completePopup(){fixture.startedAt=performance.now();auth.currentUser=user;observer(user);popupResolve({user});}
+   fixture.completePopup=()=>fixture.popupRequests ? fixture.popupRequests.then(completePopup) : completePopup();
    fixture.notify=()=>observer(auth.currentUser);fixture.signOut=()=>auth.signOut();fixture.restoreUser=()=>{auth.currentUser=user;observer(user);};
    fixture.switchUser=()=>{auth.currentUser={uid:'other',getIdToken:async()=> 'synthetic-other'};observer(auth.currentUser);};
    fixture.state=()=>({uid:UserStore.user?.uid||null,claims:UserStore.claimsSyncStatus,pending:serviceLoginPending,checking:registrationCheckPending,failed:serviceLoginFailureCode});

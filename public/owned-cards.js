@@ -7,24 +7,29 @@
     const locationKey = value => String(value ?? '').trim() ? String(value) : '';
     const locationLabel = value => value || '위치 미지정';
 
-    function groupRows(rows, compareRarity = (a, b) => a.localeCompare(b)) {
+    function groupRows(rows, compareRarity = (a, b) => a.localeCompare(b), identifyRow) {
         const cards = new Map();
         for (const row of rows) {
-            const number = String(row[1] ?? '');
+            const identity = identifyRow?.(row);
+            const number = String(identity?.number ?? row[1] ?? '');
+            const key = identity?.printingKey ?? number;
             const rarity = String(row[2] ?? '').trim();
             const quantity = parseInt(row[3], 10) || 0;
             const location = locationKey(row[4]);
-            const illustration = String(row[5] || '기본').trim() || '기본';
-            if (!cards.has(number)) cards.set(number, {
-                number, name: String(row[0] || ''), cid: String(row[6] || ''), total: 0, locations: new Set(), rarities: new Set(), illustrations: new Map(),
+            const illustration = String(identity?.illustration || row[5] || '기본').trim() || '기본';
+            const artworkKey = identity?.artworkKey ?? illustration;
+            if (!cards.has(key)) cards.set(key, {
+                key, number, name: String(row[0] || ''), cid: String(row[6] || ''), total: 0, locations: new Set(), rarities: new Set(), illustrations: new Map(),
             });
-            const card = cards.get(number);
+            const card = cards.get(key);
             if (!card.cid && row[6]) card.cid = String(row[6]);
             card.total += quantity;
             card.locations.add(location);
             if (rarity) card.rarities.add(rarity);
-            if (!card.illustrations.has(illustration)) card.illustrations.set(illustration, new Map());
-            const locations = card.illustrations.get(illustration);
+            if (!card.illustrations.has(artworkKey)) {
+                card.illustrations.set(artworkKey, { illustration, itemId: identity?.itemId, locations: new Map() });
+            }
+            const { locations } = card.illustrations.get(artworkKey);
             if (!locations.has(location)) locations.set(location, { location, total: 0, quantities: new Map() });
             const item = locations.get(location);
             item.total += quantity;
@@ -34,12 +39,12 @@
             ...card,
             locations: [...card.locations],
             rarities: [...card.rarities].sort(compareRarity),
-            illustrations: [...card.illustrations].sort(([a], [b]) => {
+            illustrations: [...card.illustrations.values()].sort(({ illustration: a }, { illustration: b }) => {
                 if (a === b) return 0;
                 if (a === '기본') return -1;
                 if (b === '기본') return 1;
                 return a.localeCompare(b, undefined, { numeric: true });
-            }).map(([illustration, locations]) => ({ illustration, locations: [...locations.values()] })),
+            }).map(group => ({ ...group, locations: [...group.locations.values()] })),
         }));
     }
 
@@ -88,7 +93,7 @@
             }
             item.append(artwork, locations);
             list.appendChild(item);
-            images.push({ image, status, artwork, illustration: group.illustration });
+            images.push({ image, status, artwork, illustration: group.illustration, itemId: group.itemId });
         }
         return { list, images };
     }
@@ -101,7 +106,7 @@
         const card = entry.card;
         for (const slot of entry.images) {
             const current = () => !view.disposed && version === entry.imageVersion
-                && view.entries.get(entry.number) === entry && entry.detail.contains(slot.image);
+                && view.entries.get(entry.key) === entry && entry.detail.contains(slot.image);
             const missing = () => {
                 if (!current()) return;
                 slot.image.hidden = true;
@@ -111,7 +116,7 @@
             };
             slot.artwork.setAttribute('aria-busy', 'true');
             slot.image.addEventListener('error', missing);
-            Promise.resolve().then(() => load?.(card, slot.illustration)).then(result => {
+            Promise.resolve().then(() => load?.(card, slot.illustration, slot.itemId)).then(result => {
                 if (!current()) return;
                 if (result?.status !== 'loaded' || !result.url) { missing(); return; }
                 slot.image.src = result.url;
@@ -123,7 +128,7 @@
     }
 
     function updateConnections(view) {
-        const entries = [...view.list.children].map(item => view.entries.get(item.dataset.number));
+        const entries = [...view.list.children].map(item => view.entries.get(item.dataset.entryKey));
         entries.forEach((entry, i) => {
             entry.item.classList.toggle('is-joined-before', i > 0 && !entry.open && !entries[i - 1].open);
             entry.item.classList.toggle('is-joined-after', i < entries.length - 1 && !entry.open && !entries[i + 1].open);
@@ -215,6 +220,7 @@
         const { document } = view;
         const item = element(document, 'li', 'owned-card ui-stack-card color-text-000 shape-rounded003');
         item.dataset.number = card.number;
+        item.dataset.entryKey = card.key;
         const heading = element(document, 'div', 'owned-card__heading');
         const number = element(document, 'h3', 'owned-card__number', card.number || '번호 미지정');
         const locations = element(document, 'ul', 'owned-card__locations ui-chip-list');
@@ -238,7 +244,7 @@
         button.setAttribute('aria-expanded', 'false');
         button.setAttribute('aria-label', `${card.number || '번호 미지정'} 보유 상세 펼치기`);
         content.append(locations, detail, button);
-        const entry = { number: card.number, item, content, locations, quantity, button, label, detail, open: false, heightAnimation: null, panelAnimations: [], imageVersion: 0, imagesStarted: false, images: [] };
+        const entry = { key: card.key, number: card.number, numberLabel: number, item, content, locations, quantity, button, label, detail, open: false, heightAnimation: null, panelAnimations: [], imageVersion: 0, imagesStarted: false, images: [] };
         button.addEventListener('click', () => setExpanded(view, entry, !entry.open));
         item.addEventListener('click', event => {
             // 버튼의 기본 동작은 그대로 두고 카드 표면의 클릭 영역만 확장합니다.
@@ -286,15 +292,21 @@
             views.set(container, view);
         }
         view.options = options;
-        const cards = groupRows(rows, options.compareRarity);
-        const numbers = new Set(cards.map(card => card.number));
-        view.entries.forEach((entry, number) => {
-            if (!numbers.has(number)) { disposeEntry(view, entry); view.entries.delete(number); }
+        const cards = groupRows(rows, options.compareRarity, options.identifyRow);
+        const keys = new Set(cards.map(card => card.key));
+        view.entries.forEach((entry, key) => {
+            if (!keys.has(key)) { disposeEntry(view, entry); view.entries.delete(key); }
         });
         cards.forEach((card, i) => {
-            let entry = view.entries.get(card.number);
-            if (!entry) { entry = createEntry(view, card); view.entries.set(card.number, entry); }
+            let entry = view.entries.get(card.key);
+            if (!entry) { entry = createEntry(view, card); view.entries.set(card.key, entry); }
             cancelTransition(entry);
+            if (entry.number !== card.number) {
+                entry.number = card.number;
+                entry.item.dataset.number = card.number;
+                entry.numberLabel.textContent = card.number || '번호 미지정';
+                entry.button.setAttribute('aria-label', `${card.number || '번호 미지정'} 보유 상세 ${entry.open ? '닫기' : '펼치기'}`);
+            }
             entry.item.classList.toggle('color-surface-001', i % 2 === 0);
             entry.item.classList.toggle('color-surface-002', i % 2 === 1);
             entry.quantity.textContent = `${card.total}장`;

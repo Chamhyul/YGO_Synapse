@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <script src="backend/inventory-state.js?v=1-login-view" defer></script>
     <script src="card-name-autocomplete.js?v=20261119-jamo" defer></script>
-    <script src="backend/supabase.js?v=20261204-inventory-list-restore" defer></script>
+    <script src="backend/supabase.js?v=20261205-catalog-identity" defer></script>
     <!-- 기존 OAuth 복귀 주소는 유지하고, 팝업만 일반 앱 부팅 전에 분리한다. -->
     <script>
         (function () {
@@ -34,7 +34,7 @@
             } catch (_) { /* 일반 페이지의 인증 초기화는 그대로 진행한다. */ }
         })();
     </script>
-    <link rel="preload" as="script" href="script.js?v=20261202-location-actions" fetchpriority="high">
+    <link rel="preload" as="script" href="script.js?v=20261205-catalog-identity" fetchpriority="high">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
@@ -2010,7 +2010,7 @@
 
                             <div class="settings-data-actions__row">
                                 <span class="settings-data-actions__description color-text-001">사용자 정보를 완전히 삭제하고 탈퇴합니다.</span>
-                                <button type="button" class="ui-button color-danger settings-data-actions__button settings-data-actions__button--danger" onclick="deleteAccount()">계정 삭제</button>
+                                <button type="button" id="settings-delete-account" class="ui-button color-danger settings-data-actions__button settings-data-actions__button--danger" onclick="deleteAccount()">계정 삭제</button>
                             </div>
                         </div>
 
@@ -2474,29 +2474,29 @@
     <script src="feedback.js?v=20261125-ui-standardization" defer></script>
     <script src="onboarding.js?v=20261123-onboarding-ring-cleanup" defer></script>
     <script src="illustration-images.js?v=20261104-supabase" defer></script>
-    <script src="illustration-picker.js?v=20261125-ui-standardization" defer></script>
+    <script src="illustration-picker.js?v=20261205-catalog-identity" defer></script>
     <script src="photo-card-geometry.js?v=1" defer></script>
     <script src="photo-card-ui.js?v=20261130-candidate-strip" defer></script>
-    <script src="photo-card-search.js?v=20261202-keyboard-focus" defer></script>
+    <script src="photo-card-search.js?v=20261205-catalog-identity" defer></script>
     <script src="search-illustrations.js?v=20261125-style-audit" defer></script>
     <script src="catalog-filters.js?v=3-type-labels" defer></script>
     <script src="filter-editor.js?v=5-type-labels" defer></script>
     <script src="search-navigation.js?v=20261103-focus-navigation" defer></script>
-    <script src="management-results.js?v=184-import-details" defer></script>
-    <script src="data-transfer.js?v=178-data-dialogs" defer></script>
+    <script src="management-results.js?v=20261205-catalog-identity" defer></script>
+    <script src="data-transfer.js?v=179-catalog-reference" defer></script>
     <script src="import-attempt.js?v=2" defer></script>
     <script src="spreadsheet-loader.js?v=1" defer></script>
     <script src="overlays.js?v=20261202-keyboard-focus" defer></script>
-    <script src="catalog-search.js?v=20261125-ui-standardization" defer></script>
-    <script src="owned-cards.js?v=156-owned-detail-colors" defer></script>
+    <script src="catalog-search.js?v=20261205-catalog-identity" defer></script>
+    <script src="owned-cards.js?v=20261205-catalog-identity" defer></script>
     <script src="auth-session.js?v=2" defer></script>
     <script src="authentication-result.js?v=3" defer></script>
     <script src="admin-session.js?v=5" defer></script>
     <script src="documents.js?v=3-document-list-overlay" defer></script>
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
-    <script src="registration-lookup.js?v=20261202-pack-editions" defer></script>
-    <script src="script.js?v=20261202-location-actions" defer></script>
+    <script src="registration-lookup.js?v=20261205-catalog-identity" defer></script>
+    <script src="script.js?v=20261205-catalog-identity" defer></script>
     <div id="inventory-illustration-tooltip" class="inventory-illustration-tooltip color-surface-001 color-text-001 shape-rounded002 shadow-medium" role="tooltip" hidden></div>
     <!-- 인벤토리 필터 팝업 -->
     <section id="inventory-filter-popup" data-overlay-size="small" class="catalog-filter-editor ui-overlay ui-overlay__panel ui-overlay--popup color-surface-001 color-text-001 shape-rounded003 shadow-medium" role="dialog" tabindex="-1" hidden>

@@ -1,10 +1,11 @@
 'use strict';
 const {test,before,after}=require('node:test'),assert=require('node:assert/strict'),http=require('node:http');
-const {Pool}=require('pg'),{Readable}=require('node:stream'),{performance}=require('node:perf_hooks');
+const {Pool}=require('pg'),{Readable}=require('node:stream');
 const {gunzipSync,brotliDecompressSync}=require('node:zlib'),{createHash}=require('node:crypto');
 const {createDatabase}=require('../db.cjs'),{createRepository}=require('../repository.cjs');
 const {createServer}=require('../server.cjs'),{createLocalPreview,previewOrigin}=require('../local-preview.cjs');
 let db,admin,repository,api,proxy,sql=0,sqlActive=0,sqlPeak=0,checks=0,oldOrigins,legacyBatches=false;
+const upstreamRequestOrigin='https://ygo-synapse--supabase-transition-k3pcjmzo.web.app';
 const ids=Array.from({length:1000},(_,i)=>String(800001+i));
 const groups=Array.from({length:40},(_,index)=>({index,cids:ids.slice(index*25,index*25+25)}));
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -40,12 +41,13 @@ before(async()=>{
   if(args.length)return connect(...args);
   return connect().then(client=>({query:async(...params)=>{sql++;sqlActive++;sqlPeak=Math.max(sqlPeak,sqlActive);try{return await client.query(...params);}finally{sqlActive--;}},release:()=>client.release()}));
  };
- repository=createRepository(db);oldOrigins=process.env.TRANSITION_ALLOWED_ORIGINS;process.env.TRANSITION_ALLOWED_ORIGINS=previewOrigin;
+ repository=createRepository(db);oldOrigins=process.env.TRANSITION_ALLOWED_ORIGINS;process.env.TRANSITION_ALLOWED_ORIGINS=upstreamRequestOrigin;
  api=createServer({config:{mode:'firebase',webRoot:require('node:path').join(__dirname,'../../../public')},database:{close:async()=>{}},repository:{...repository,inventoryCardBatches:async(body,options)=>{if(!legacyBatches)return repository.inventoryCardBatches(body,options);const result=[];for(const group of body.groups)result.push({index:group.index,...await repository.registrationCards({locale:body.locale,cids:group.cids,includeDetails:true,inventoryOnly:true})});return{groups:result};}},
   authentication:{verifyAppCheck:async token=>{checks++;if(token!=='synthetic-check')throw Object.assign(Error('APPCHECK_REQUIRED'),{status:401});}}});
  await new Promise(r=>api.server.listen(0,'127.0.0.1',r));
  proxy=createLocalPreview({webRoot:require('node:path').join(__dirname,'../../../public'),upstreamOrigin:previewOrigin,allowedOrigins:['http://localhost:5005'],fetchImpl:()=>{throw Error('unexpected unencoded remote request');},fetchEncodedImpl:(url,{method,headers,body,signal})=>new Promise((resolve,reject)=>{
   assert.equal(url.origin,previewOrigin);
+  assert.equal(headers.Origin,upstreamRequestOrigin);
   const req=http.request({hostname:'127.0.0.1',port:api.server.address().port,path:url.pathname+url.search,method,headers,signal},res=>resolve({status:res.statusCode,headers:new Headers(res.headers),body:Readable.toWeb(res)}));
   req.on('error',reject);req.end(body);
  })});await new Promise(r=>proxy.server.listen(0,'127.0.0.1',r));
@@ -71,7 +73,7 @@ function request(path,body,{encoding='gzip',token='synthetic-check'}={}){
    'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload),'Accept-Encoding':encoding,...(token?{'X-Firebase-AppCheck':token}:{})}},res=>{
    const chunks=[];res.on('data',c=>chunks.push(c));res.on('error',reject);res.on('end',()=>{
     const wire=Buffer.concat(chunks),enc=res.headers['content-encoding'],body=enc==='gzip'?gunzipSync(wire):enc==='br'?brotliDecompressSync(wire):wire;
-    resolve({status:res.statusCode,headers:res.headers,body:JSON.parse(body),wireBytes:wire.length,decodedBytes:body.length});
+    resolve({status:res.statusCode,headers:res.headers,body:JSON.parse(body),wireBytes:wire.length});
    });
   });req.on('error',reject);req.end(payload);
  });
@@ -98,30 +100,26 @@ test('5005→실제 API→제한 DB 계정 경로도 App Check 누락·위조를
  assert.equal(identity.status,200);
  for(const encoding of ['gzip','br']){const value=await request('/api/v2/catalog/inventory-batches',body,{encoding});assert.equal(value.headers['content-encoding'],encoding);assert.deepEqual(value.body,identity.body);assert(value.wireBytes<identity.wireBytes);assert.equal(value.headers['cache-control'],'no-store');}
 });
-test('1000종은 기존10 HTTP·전체 응답을 보존하면서80→20 SQL로 줄이고 5005 시간을 교차 계측한다',async t=>{
+test('1000종은 기존 10회 HTTP와 전체 응답을 보존하면서 SQL을 80회에서 20회로 줄인다',async()=>{
  async function load(mode){
   legacyBatches=mode==='before';
   const beforeSql=sql,beforeChecks=checks,results=new Array(40);sqlPeak=0;
-  let next=0,wireBytes=0,decodedBytes=0;
-  const width=4,requests=Math.ceil(groups.length/width),start=performance.now();
+  let next=0;
+  const width=4,requests=Math.ceil(groups.length/width);
   await Promise.all(Array.from({length:2},async()=>{
    while(next<requests){const first=next++*width,selected=groups.slice(first,first+width);
     const response=await request('/api/v2/catalog/inventory-batches',{locale:'ko',groups:selected,...(mode==='after'?{wireFormat:'shared-rarities-v1'}:{})});
-    assert.equal(response.status,200);assert.equal(response.headers['content-encoding'],'gzip');wireBytes+=response.wireBytes;decodedBytes+=response.decodedBytes;
+    assert.equal(response.status,200);assert.equal(response.headers['content-encoding'],'gzip');
     const received=mode==='after'?hydrate(response.body).groups:response.body.groups;
     received.forEach(group=>results[group.index]=group);
    }
   }));
   assert.equal(sql-beforeSql,mode==='before'?80:20);assert.equal(checks-beforeChecks,requests);assert(sqlPeak<=2);
-  return{mode,milliseconds:+(performance.now()-start).toFixed(2),requests,sql:sql-beforeSql,checks:checks-beforeChecks,sqlPeak,wireBytes,decodedBytes,resultHash:hash(results)};
+  return hash(results);
  }
- const rows=[];
- for(let round=0;round<6;round++)for(const mode of round%2?['after','before']:['before','after']){const value=await load(mode);if(round)rows.push({...value,round});}
- assert.equal(new Set(rows.map(row=>row.resultHash)).size,1);
- const summary=['before','after'].map(mode=>{
-  const sample=rows.filter(row=>row.mode===mode),times=sample.map(r=>r.milliseconds).sort((a,b)=>a-b);
-  return{mode,samples:sample.length,medianMs:times[2],requests:sample[0].requests,sql:sample[0].sql,checks:sample[0].checks,sqlPeak:sample[0].sqlPeak,wireBytes:sample[0].wireBytes,decodedBytes:sample[0].decodedBytes,resultHash:sample[0].resultHash};
- });
- legacyBatches=false;
- t.diagnostic(JSON.stringify({method:'isolated Docker; actual HTTP local preview→API→restricted PostgreSQL; synthetic1000 cards/10locale names; gzip both versions, no injected delay, 1warmup+5 interleaved samples; no production OAuth/App Check issuance',summary,rows}));
+ try {
+  assert.equal(await load('after'),await load('before'));
+ } finally {
+  legacyBatches=false;
+ }
 });

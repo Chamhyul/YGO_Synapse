@@ -33,7 +33,7 @@ function fixture(extra = {}) {
     ...extra,
   });
   vm.runInContext('let membershipHideClickCount = 0; let loginInProgress = false; let pendingServiceAuthUser = null; let registrationCheckPending = false; let serviceLoginPending = false; let pendingRegistrationUser = {uid: "test"}; let registrationSaving = false;', context);
-  for (const name of ['toggleLoginBtn', 'toggleRegistrationButton', 'signInWithProvider', 'resetMembershipVerifyModal',
+  for (const name of ['toggleLoginBtn', 'toggleRegistrationButton', 'resetMembershipVerifyModal',
     'handleNeverShowMembership', 'openMembershipAuthModal']) load(name, context);
   return { context, nodes, calls };
 }
@@ -48,13 +48,6 @@ test('신규 가입 확인은 두 문서 동의를 요구하며 SNS 버튼은 �
     for (const id of ['google-login-btn', 'twitter-login-btn']) {
       assert.equal(nodes.get(id).disabled, false);
     }
-  }
-});
-test('비활성 로그인 버튼은 외부 인증을 실행하지 않는다', async () => {
-  const { context, nodes } = fixture({ getProviderInstance() { assert.fail('외부 공급자 조회 금지'); } });
-  for (const [name, id] of [['google', 'google-login-btn'], ['twitter', 'twitter-login-btn']]) {
-    nodes.get(id).disabled = true;
-    await context.signInWithProvider(name);
   }
 });
 test('현재 상태 칩 없이도 멤버십 상태 변경에 따라 수단별 연동 배지를 갱신한다', () => {

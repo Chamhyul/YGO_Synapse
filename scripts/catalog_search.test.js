@@ -7,14 +7,12 @@ const CatalogFilters = require('../public/catalog-filters.js');
 const source = fs.readFileSync(path.join(__dirname, '../public/catalog-search.js'), 'utf8');
 const norm = value => String(value).replace(/\s+/g, '').toLowerCase();
 const appSource = fs.readFileSync(path.join(__dirname, '../public/script.js'), 'utf8');
+const backendSource = fs.readFileSync(path.join(__dirname, '../public/backend/supabase.js'), 'utf8');
 
 function fixture(names = [], numbers = [], owned = []) {
     const context = vm.createContext({ CatalogFilters, URLSearchParams, normalizeStr: norm, searchSequence: 1,
         findCidByNameOrNo: () => null, getCardNameByNumber: () => '', cidMetaMemoryCache: new Map(),
-        ClientCache: { registerCid() {} }, fetchCardsMetaBatch: async cids => {
-            for (const cid of cids) context.cidMetaMemoryCache.set(String(cid), { info: { 10: 1 }, cachedAt: Date.now() });
-            return Object.fromEntries(cids.map(cid => [String(cid), context.cidMetaMemoryCache.get(String(cid))]));
-        },
+        ClientCache: { registerCid() {} },
         mergeCardMetaToCache(cid, data) { context.cidMetaMemoryCache.set(String(cid), { info: data.rawSlot, cachedAt: Date.now() }); },
         CardDataStore: { allCardNamesNormalized: names.map(original => ({ original, normalized: norm(original), chosung: norm(original) })), allCardNumbers: numbers },
         cardCacheInstance: { getOwnedNamesSet: () => new Set(owned), getOwnedNumbersSet: () => new Set(owned),
@@ -31,46 +29,26 @@ test('번호는 공백을 제외한 6자부터, 이름은 길이와 무관하게
     assert.deepEqual(Array.from(c.collectCatalogMatches(' ABCDE- '), x => x.val), ['ABCDE-001']);
 });
 
-test('CID 응답 전후 모두 CID 없는 보유 행을 포함하고 같은 행을 중복 합산하지 않는다', () => {
+test('Supabase 미매칭 보유량은 동명 카드 후보 순서가 바뀌어도 별도로 유지한다', () => {
     const c = fixture();
-    c.cardCacheInstance.getInventory = () => [
-        ['카드 A', 'ABC-KR001', '', 2, '서랍', '', '7'],
-        ['카드 A', 'ABC-KR002', '', 3, '상자', '', null],
-        ['Card A', 'ABC-EN001', '', 4, '상자', '', '7'],
-        ['카드 A', 'ABC-KR999', '', 9, '상자', '', '99'],
-    ];
-    const pending = c.getCatalogQuantityIndexes([{ cid: null, name: '카드 A', number: null }]);
-    assert.equal(pending.nameQuantities.get(norm('카드 A')), 14);
-    const resolved = c.getCatalogQuantityIndexes([{ cid: '7', name: '카드 A', number: 'ABC-KR002' }]);
-    assert.equal(resolved.quantities.get('7'), 9);
-    assert.equal(resolved.quantities.get('99'), 9);
-});
-
-test('구형 CID 응답은 세부 정보를 보충하고 연결 캐시만 있어도 재확인한다', async () => {
-    const c = fixture(['카드 A']);
-    let lookup = 0, metadata = 0;
-    c.callApi = async () => { lookup++; return { success: true, results: { '카드 A': ['7'] } }; };
-    c.fetchCardsMetaBatch = async cids => {
-        metadata++;
-        c.cidMetaMemoryCache.set('7', { info: { 10: 2 }, cachedAt: Date.now() });
-        return { '7': c.cidMetaMemoryCache.get('7') };
-    };
-    await c.resolveCatalogMatches(c.collectCatalogMatches('카드'), 1);
-    assert.equal(c.cidMetaMemoryCache.get('7').info[10], 2);
-    c.cidMetaMemoryCache.clear();
-    await c.resolveCatalogMatches(c.collectCatalogMatches('카드'), 1);
-    assert.equal(lookup, 1); assert.equal(metadata, 2);
-});
-
-test('검색 응답에 동봉된 메타데이터로 추가 조회 없이 결과 행의 카드 종류를 판별한다', async () => {
-    const c = fixture(['카드 A']);
-    vm.runInContext(appSource.slice(appSource.indexOf('function mergeCardMetaToCache('),
-        appSource.indexOf('async function fetchCardMetaWithCache(')), c);
-    c.callApi = async () => ({ success: true, results: { '카드 A': ['7'] }, metadata: { '7': { 0: ['카드 A', [], {}], 10: 2 } } });
-    c.fetchCardsMetaBatch = async () => { throw new Error('중복 조회'); };
-    const [card] = await c.resolveCatalogMatches(c.collectCatalogMatches('카드'), 1);
-    assert.equal(card.cid, '7');
-    assert.equal(c.getCatalogNormalizedMeta(card).kind, 'trap');
+    const owned = ['동명 카드', 'SET-001', '1', 2, '서랍', '1', '7'];
+    const unmatched = ['동명 카드', 'SET-001', '원문', 4, '상자', '1', null];
+    c.AppBackend = { id: 'supabase' };
+    c.cardCacheInstance.getInventory = () => [owned, unmatched];
+    c.cardCacheInstance._ownedByCid = new Map([['7', [owned]]]);
+    c.findCidByNameOrNo = () => assert.fail('표시값으로 CID를 추정했다');
+    const cards = ['7', '8'].map(cid => ({ cid, name: '동명 카드', number: 'SET-001' }));
+    for (const candidates of [cards, cards.toReversed()]) {
+        const indexes = c.getCatalogQuantityIndexes(candidates);
+        assert.equal(indexes.quantities.size, 1);
+        assert.equal(indexes.quantities.get('7'), 2);
+        assert.equal(indexes.numberQuantities.get(norm('SET-001')), 4);
+    }
+    vm.runInContext(appSource.slice(appSource.indexOf('function getInventoryRowsByCidOrName('),
+        appSource.indexOf('function refreshCurrentSearchResult(')), c);
+    assert.deepEqual(Array.from(c.getInventoryRowsByCidOrName('7', '동명 카드', 'SET-001')), [owned]);
+    assert.deepEqual(Array.from(c.getInventoryRowsByCidOrName('8', '동명 카드', 'SET-001')), []);
+    assert.deepEqual(Array.from(c.getInventoryRowsByCidOrName(null, '동명 카드', 'SET-001')), [unmatched]);
 });
 
 test('이름 100개·번호 50개 이후에도 검색하고 보유 우선 순위를 적용한다', () => {
@@ -90,103 +68,45 @@ test('번호 목록 갱신 시 정규화 캐시도 새 목록을 따른다', () 
     assert.equal(c.collectCatalogMatches('abcdef').length, 2);
 });
 
-test('이름과 번호가 겹쳐도 CID당 하나이며 각 필터의 일치 상태를 보존한다', () => {
-    const c = fixture();
-    const matches = [{ type: 'name', val: '카드 A' }, { type: 'number', val: 'ABCDEF-001' }, { type: 'name', val: '미보유 카드' }];
-    const links = new Map([['name:카드 A', [{ cid: '1', name: '카드 A' }]],
-        ['number:ABCDEF-001', [{ cid: '1', name: '카드 A' }]],
-        ['name:미보유 카드', [{ cid: '2', name: '미보유 카드' }]]]);
-    const items = c.groupCatalogResults(matches, links);
-    assert.equal(items.length, 2);
-    assert.equal(items[0].nameMatch, true);
-    assert.equal(items[0].numberMatch, true);
-    assert.equal(items[0].number, 'ABCDEF-001');
-    assert.equal(items[1].cid, '2');
-});
+function useSupabaseSearch(c, search, renderCatalogResults) {
+    Object.assign(c, {
+        UIStore: { mode: 'search' },
+        renderCatalogResults,
+        refreshPublicDataQuietly: async () => {},
+        callApi: () => assert.fail('기존 검색 API를 호출했다'),
+        client: { search },
+    });
+    vm.runInContext(backendSource.slice(backendSource.indexOf('async function loadCatalog('),
+        backendSource.indexOf('const suggestionSequences')), c);
+    c.AppBackend = { id: 'supabase', loadCatalog: c.loadCatalog };
+}
 
-test('전체 후보를 40개 단위로 연결하고 다음 검색에서 연결 캐시를 재사용한다', async () => {
-    const c = fixture(Array.from({ length: 85 }, (_, i) => `카드 ${i}`));
-    const calls = [];
-    c.callApi = async (_, params, body) => {
-        calls.push(body.names.length + body.numbers.length);
-        return { success: true, results: Object.fromEntries(body.names.map(n => [n, [n]])), numberResults: {} };
-    };
-    const matches = c.collectCatalogMatches('카드');
-    assert.equal((await c.resolveCatalogMatches(matches, 1)).length, 85);
-    assert.deepEqual(calls, [40, 40, 5]);
-    await c.resolveCatalogMatches(matches, 1);
-    assert.equal(calls.length, 3);
-});
-
-test('늦게 도착한 이전 검색 응답은 결과에 반영하지 않는다', async () => {
-    const c = fixture(['카드']);
-    c.callApi = async () => { c.searchSequence = 2; return { success: true, results: { 카드: ['1'] } }; };
-    assert.equal(await c.resolveCatalogMatches(c.collectCatalogMatches('카드'), 1), null);
-});
-
-test('번호 조회 API가 준비되지 않았으면 빈 검색 결과로 오인하지 않는다', async () => {
-    const c = fixture([], ['ABCDEF-001']);
-    c.callApi = async () => ({ success: true, results: {} });
-    await assert.rejects(c.resolveCatalogMatches(c.collectCatalogMatches('abcdef'), 1), /다시 시도/);
-});
-
-test('DB 응답 전에 로컬 결과를 표시하고 실패하더라도 목록을 유지한다', async () => {
-    const c = fixture(['카드 A', '카드 B']);
-    const renders = [];
-    let fail;
-    Object.assign(c, { UIStore: { mode: 'home' }, switchToMode(mode) { c.UIStore.mode = mode; },
-        renderCatalogResults: state => renders.push({ count: state.items.length, pending: state.pending, error: state.error }),
-        refreshPublicDataQuietly: async () => {}, callApi: () => new Promise((_, reject) => { fail = reject; }) });
-    const pending = c.showCatalogSearch('카드', 'auto', 1, true);
-    assert.equal(renders[0].count, 2);
-    assert.equal(renders[0].pending, true);
-    fail(new Error('오프라인')); await pending;
-    assert.equal(renders.at(-1).count, 2);
-    assert.equal(renders.at(-1).pending, false);
-    assert.match(renders.at(-1).error, /일부 카드/);
-});
-
-test('CID와 메타데이터 응답이 함께 반영되고 중복 카드가 합쳐진다', async () => {
-    const c = fixture(['abcdef 카드'], ['ABCDEF-001']);
-    const updates = [];
-    let reply;
-    c.callApi = () => new Promise(resolve => { reply = resolve; });
-    const pending = c.resolveCatalogMatches(c.collectCatalogMatches('abcdef'), 1, items => updates.push(items));
-    assert.equal(updates[0].length, 2);
-    reply({ success: true, results: { 'abcdef 카드': ['7'] },
-        numberResults: { 'ABCDEF-001': [{ cid: '7', name: 'abcdef 카드' }] },
-        metadata: { '7': { 0: ['abcdef 카드'], 10: 1 } } });
-    const items = await pending;
-    assert.equal(items.length, 1);
-    assert.equal(items[0].nameMatch, true);
-    assert.equal(items[0].numberMatch, true);
-    assert.equal(c.cidMetaMemoryCache.get('7').info[10], 1);
-    assert.equal(updates.at(-1).length, 1);
-});
-
-test('로컬 CID와 최신 메타데이터가 있으면 즉시 합치고 DB 요청을 생략한다', async () => {
-    const c = fixture(['abcdef 카드'], ['ABCDEF-001']);
-    c.findCidByNameOrNo = () => '7';
-    c.cidMetaMemoryCache.set('7', { name: 'abcdef 카드', info: { 10: 1 }, cachedAt: Date.now() });
-    c.callApi = () => { throw new Error('DB 요청 금지'); };
-    const items = await c.resolveCatalogMatches(c.collectCatalogMatches('abcdef'), 1);
-    assert.equal(items.length, 1);
-    assert.equal(items[0].number, 'ABCDEF-001');
-});
-
-test('이전 검색 응답은 새 검색 결과를 덮어쓰지 않는다', async () => {
+test('Supabase 검색은 다음 페이지를 이어 붙이고 늦은 이전 응답을 화면에 반영하지 않는다', async () => {
     const c = fixture(['카드 A', '카드 B']);
     const replies = [];
     const renders = [];
-    Object.assign(c, { UIStore: { mode: 'search' }, renderCatalogResults: state => renders.push(state.query),
-        refreshPublicDataQuietly: async () => {}, callApi: () => new Promise(resolve => replies.push(resolve)) });
+    useSupabaseSearch(c, (query, { after }) => new Promise(resolve => replies.push({ query, after, resolve })),
+        state => renders.push({ query: state.query, pending: state.pending, cids: Array.from(state.items, item => item.cid) }));
+
     const first = c.showCatalogSearch('카드 A', 'auto', 1, true);
     c.searchSequence = 2;
     const second = c.showCatalogSearch('카드 B', 'auto', 2, true);
-    replies[0]({ success: true, results: { '카드 A': ['1'] } }); await first;
-    assert.deepEqual(renders, ['카드 A', '카드 B']);
-    replies[1]({ success: true, results: { '카드 B': ['2'] } }); await second;
-    assert.equal(renders.at(-1), '카드 B');
+    const card = (cid, name) => ({ cid, name, matchedNames: [name], matchedNumbers: [] });
+    replies[1].resolve({ cards: [{ ...card('2', '카드 B'), matchedNumbers: ['TEST-B'] }], next: '2' });
+    await new Promise(setImmediate);
+    assert.deepEqual(replies.map(({ query, after }) => [query, after]), [['카드 A', '0'], ['카드 B', '0'], ['카드 B', '2']]);
+    replies[0].resolve({ cards: [card('1', '카드 A')] });
+    await first;
+    replies[2].resolve({ cards: [card('3', '카드 B 추가 수록')] });
+    await second;
+    assert.equal(c.lastSearchState.items[0].nameMatch, true);
+    assert.equal(c.lastSearchState.items[0].numberMatch, true);
+    assert.equal(c.lastSearchState.items[0].number, 'TEST-B');
+    assert.deepEqual(renders, [
+        { query: '카드 B', pending: true, cids: ['2'] },
+        { query: '카드 B', pending: true, cids: ['2', '3'] },
+        { query: '카드 B', pending: false, cids: ['2', '3'] },
+    ]);
 });
 
 function desktopSearchKeyboardFixture({ hidden = false, active = true, focus = -1, items = [] } = {}) {
@@ -475,34 +395,34 @@ test('데스크톱 칩 삭제와 기본 대상 초기화는 즉시 적용하고 
     assert.match(link.href, /^#search\?cid=/);
 });
 
-test('부분 메타를 보충한 완료 응답만 실제 값 없음으로 판정하고 실패한 캐시를 완료 처리하지 않는다', async () => {
+test('Supabase 검색에서 실패한 부분 캐시와 값이 없는 완료 응답을 구분한다', async () => {
     const c = fixture(['카드 A']);
-    c.findCidByNameOrNo = () => '7';
+    const searchState = { type: 'broad', query: '카드 A', items: [], pending: true, error: '' };
     c.cidMetaMemoryCache.set('7', { info: { 10: 0 }, cachedAt: Date.now() });
     const state = CatalogFilters.create(); state.attack = { from: 0, to: 0 };
     const card = { cid: '7', nameMatch: true };
-    assert.equal(CatalogFilters.evaluate(card, state, c.getCatalogNormalizedMeta(card)), 'pending');
-    c.fetchCardsMetaBatch = async () => ({});
-    await assert.rejects(c.resolveCatalogMatches(c.collectCatalogMatches('카드'), 1));
-    assert.equal(CatalogFilters.evaluate(card, state, c.getCatalogNormalizedMeta(card)), 'pending');
-    c.fetchCardsMetaBatch = async () => ({ '7': c.cidMetaMemoryCache.get('7') });
-    await c.resolveCatalogMatches(c.collectCatalogMatches('카드'), 1);
-    assert.equal(CatalogFilters.evaluate(card, state, c.getCatalogNormalizedMeta(card)), 'miss');
-});
-
-test('한 이름 조회 묶음이 실패해도 뒤 묶음까지 확인하고 부분 결과를 유지한다', async () => {
-    const c = fixture(Array.from({ length: 85 }, (_, i) => `카드 ${i}`));
-    let calls = 0; const progress = [];
-    c.callApi = async (_, params, body) => {
-        calls++;
-        if (calls === 1) throw new Error('첫 묶음 실패');
-        return { success: true, results: Object.fromEntries(body.names.map(name => [name, [name]])),
-            metadata: Object.fromEntries(body.names.map(name => [name, { 10: 0, 11: [0] }])) };
-    };
-    await assert.rejects(c.resolveCatalogMatches(c.collectCatalogMatches('카드'), 1, items => progress.push(items)), /첫 묶음/);
-    assert.equal(calls, 3);
-    assert.equal(progress.at(-1).filter(item => item.cid).length, 45);
-    assert.equal(progress.at(-1).length, 85);
+    let fails = true;
+    Object.assign(c, {
+        lastSearchState: searchState, state: { summaries: new Map() },
+        cardFor: () => null, metadata: value => ({ info: value.info }), index() {},
+        api: async url => {
+            assert.match(url, /^search\?/);
+            if (fails) throw new Error('합성 검색 오류');
+            return { cards: [{ cid: '7', name: '카드 A', matchedNames: ['카드 A'], matchedNumbers: [], info: { 10: 0 } }] };
+        },
+    });
+    vm.runInContext(backendSource.slice(backendSource.indexOf(' async function search('),
+        backendSource.indexOf(' async function searchAutocomplete(')), c);
+    useSupabaseSearch(c, c.search, () => {});
+    const evaluate = () => CatalogFilters.evaluate(card, state, c.getCatalogNormalizedMeta(card));
+    assert.equal(evaluate(), 'pending');
+    await c.resumeCatalogSearch(searchState, 1);
+    assert.match(searchState.error, /일부 카드/);
+    assert.equal(evaluate(), 'pending');
+    fails = false;
+    await c.resumeCatalogSearch(searchState, 1);
+    assert.equal(searchState.error, '');
+    assert.equal(evaluate(), 'miss');
 });
 
 test('목록 복귀 후 미완료 조회를 재개해도 적용 필터·페이지·표시 수량을 초기화하지 않는다', async () => {
@@ -511,31 +431,20 @@ test('목록 복귀 후 미완료 조회를 재개해도 적용 필터·페이�
         page: 2, pageSize: 50, pending: true };
     state.filters.kind = ['monster'];
     const renders = [];
-    Object.assign(c, { lastSearchState: state, UIStore: { mode: 'search' }, renderCatalogResults: () => renders.push(true),
-        callApi: async (_, params, body) => ({ success: true, results: Object.fromEntries(body.names.map(name => [name, [name]])),
-            metadata: Object.fromEntries(body.names.map(name => [name, { 10: 0, 11: [0] }])) }) });
+    c.lastSearchState = state;
+    const cursors = [];
+    useSupabaseSearch(c, async (query, { after }) => {
+        assert.equal(query, '카드');
+        cursors.push(after);
+        const offset = Number(after);
+        return { cards: Array.from({ length: after === '0' ? 40 : 25 }, (_, i) =>
+            ({ cid: String(offset + i + 1), name: `카드 ${offset + i}`, matchedNames: ['카드'], matchedNumbers: [] })),
+            next: after === '0' ? '40' : null };
+    }, value => renders.push(value.items.length));
     await c.resumeCatalogSearch(state, 1);
     assert.deepEqual(state.filters.kind, ['monster']); assert.equal(state.page, 2); assert.equal(state.pageSize, 50);
-    assert.equal(state.items.length, 65); assert.equal(state.pending, false); assert.ok(renders.length > 0);
-});
-
-test('메타데이터 force 보충은 부분 캐시를 조회하며 실패한 100개 묶음 뒤의 성공만 반환한다', async () => {
-    const c = fixture();
-    const begin = appSource.indexOf('async function fetchCardsMetaBatch(');
-    const end = appSource.indexOf('\n/**', begin);
-    vm.runInContext(appSource.slice(begin, end), c);
-    c.console = { warn() {} };
-    let calls = 0;
-    c.callApi = async (_, params, body) => {
-        calls++;
-        if (calls === 1) throw new Error('첫 묶음 실패');
-        return { success: true, results: Object.fromEntries(body.cids.map(cid => [cid, { 10: 0 }])) };
-    };
-    const cids = Array.from({ length: 105 }, (_, i) => String(i));
-    cids.forEach(cid => c.cidMetaMemoryCache.set(cid, { info: { 10: 0 }, cachedAt: Date.now() }));
-    const response = await c.fetchCardsMetaBatch(cids, { force: true });
-    assert.equal(calls, 2); assert.equal(Object.keys(response).length, 5);
-    assert.equal(Object.hasOwn(response, '0'), false); assert.ok(response['104']);
+    assert.equal(state.items.length, 65); assert.equal(state.pending, false);
+    assert.deepEqual(cursors, ['0', '40']); assert.deepEqual(renders, [40, 65, 65]);
 });
 
 test('CID를 확인하지 못한 로컬 후보를 확정 카드 총수로 표시하지 않는다', () => {

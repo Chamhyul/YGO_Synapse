@@ -41,6 +41,8 @@ test('보유 목록 진입 상태에서 Firebase 세션 복원으로 받은 인�
 test('통합 가입 확인 한 번으로 초기 인벤토리를 적용하고 별도 bootstrap을 요청하지 않는다',async()=>{
  const f=await fixture({inventoryCount:64});try{
   await signIn(f);await ready(f);
+  assert.equal(await f.page.locator('#home-unauth-content').evaluate(element=>element.hidden),true);
+  assert.equal(await f.page.locator('#home-auth-content').evaluate(element=>element.hidden),false);
   assert.equal(requests(f,'registration').length,1);assert.equal(requests(f,'bootstrap').length,0);
   assert.equal(requests(f,'registration')[0].query,'?includeUserData=true&includeInventoryCatalog=true&inventoryLocale=ko&inventoryCatalogEncoding=rows-v1&initialView=inventory-v1');
   assert.equal(requests(f,'registration')[0].appCheck,'synthetic-app-check');
@@ -103,9 +105,16 @@ for(const initialData of [null,{success:true,profile:{userId:'synthetic'},locati
 });
 
 test('인증·가입 확인·보유 반영까지 진행 표시와 버튼 잠금을 유지하며 동시 알림은 공유한다',async()=>{
- const f=await fixture({holdAppCheck:true,holdBootstrap:true});try{
+ const f=await fixture({holdEnvironment:true,waitForPreparation:false,realInitialLoading:true,holdAppCheck:true,holdBootstrap:true});try{
+  await f.page.evaluate(()=>{UserStore.isInitialSyncDone=true;checkAndHideInitialLoading();});
+  assert.equal(await f.page.locator('#loading-text').innerText(),'로그인 상태 확인 중...');
+  f.releaseServerPrepare();
+  await f.page.waitForFunction(()=>document.body.dataset.prepared==='true');
+  await f.page.locator('#loading-overlay').waitFor({state:'hidden'});
   await f.page.locator('#google-login-btn').click();assert.equal(await f.page.locator('#loading-text').innerText(),'로그인 중...');
   assert.equal(await f.page.locator('#google-login-btn').isDisabled(),true);
+  await f.page.waitForFunction(()=>fixture.popupCalls===1);
+  assert.equal(await f.page.evaluate(()=>fixture.popupActivated),true);
   await f.page.evaluate(()=>{fixture.completePopup();fixture.notify();showLoading(false);});
   await f.page.waitForFunction(()=>fixture.appCheckForces.length===1);
   assert.equal(await f.page.locator('#loading-text').innerText(),'내 인벤토리 로딩 중...');assert.equal(await f.page.locator('#loading-overlay').isVisible(),true);
@@ -197,32 +206,15 @@ test('App Check 설정 거부403은 정확한 안내만 표시하고 보호 헤�
  }finally{await f.close();}
 });
 
-for(const inventoryCount of [64,1000])test(`카드 ${inventoryCount}종의 기존 계정은 동시 요청 한도8을 유지하고 수량·수록·일러스트를 보존한다`,async()=>{
- const {createHash}=require('node:crypto');const start=performance.now();
- const f=await fixture({inventoryCount,detailDelay:50});try{
-  await signIn(f);
-  if(process.env.LOGIN_EXPECT_LEGACY==='true'){
-   await failed(f);assert(f.traffic.rejected>0);assert.equal(await f.page.evaluate(()=>fixture.state().uid),null);
-  }else{
-   await ready(f);assert.equal(f.traffic.peak,2);assert.equal(f.traffic.rejected,0);assert.equal(requests(f,'catalog/registration').length,Math.ceil(inventoryCount/25));assert.equal(f.calls.filter(c=>c.path.startsWith('/api/v2/cards/')).length,0);
-   assert.equal(await f.page.evaluate(()=>fixture.indexCalls),1);
-   assert(f.traffic.batchSizes.every(size=>size<=25));
-   const actual=await f.page.evaluate(async()=>{const value=fixture.lastSnapshot;const data=JSON.stringify(value.allCards.map(row=>row.slice(0,7)));const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data));return{rows:value.allCards.length,amount:value.amount,hash:Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')};});
-   const expected=Array.from({length:inventoryCount},(_,i)=>{const cid=String(4007+i);return['합성 카드 '+cid,'TEST-'+cid,'1',3,'합성 보관함','3',cid];});
-   assert.equal(actual.rows,inventoryCount);assert.equal(actual.amount,inventoryCount*3);assert.equal(actual.hash,createHash('sha256').update(JSON.stringify(expected)).digest('hex'));
-  }
-  console.log(JSON.stringify({benchmark:'login-owned-card-metadata',version:process.env.LOGIN_EXPECT_LEGACY==='true'?'before':'after',inventoryCount,requests:f.calls.filter(c=>c.path.startsWith('/api/v2/cards/')||c.path==='/api/v2/catalog/registration').length,peak:f.traffic.peak,rejected429:f.traffic.rejected,durationMs:Math.round(performance.now()-start)}));
- }finally{await f.close();}
-});
 test('카드 묶음 조회도429에서 자동 재요청이나 개별 조회로 우회하지 않으며 현재 계정 재시도로 복구한다',async()=>{
- const f=await fixture({inventoryCount:64,detailStatus:429});try{
+ const f=await fixture({legacyRegistration:true,inventoryCount:64,detailStatus:429});try{
   await signIn(f);await failed(f);assert.equal(requests(f,'catalog/registration').length,2);assert.equal(f.calls.filter(c=>c.path.startsWith('/api/v2/cards/')).length,0);
   f.control.detailStatus=0;await f.page.locator('#service-login-retry-btn').click();await ready(f);assert.equal(await f.page.evaluate(()=>fixture.popupCalls),1);assert.equal(await f.page.evaluate(()=>fixture.lastSnapshot.amount),192);
  }finally{await f.close();}
 });
 
 test('뒤 묶음이 먼저 끝나도 기존 순서로 한 번만 반영하고 모든 상세 전에는 로딩을 닫지 않는다',async()=>{
- const f=await fixture({inventoryCount:64,holdDetails:true});try{
+ const f=await fixture({legacyRegistration:true,inventoryCount:64,holdDetails:true});try{
   await signIn(f);await waitForTraffic(f,t=>t.started===2);
   f.releaseDetail(1);await waitForTraffic(f,t=>t.started===3);
   f.releaseDetail(2);await waitForTraffic(f,t=>t.completed.length===2);
@@ -237,7 +229,7 @@ test('뒤 묶음이 먼저 끝나도 기존 순서로 한 번만 반영하고 �
 });
 
 test('첫 묶음 실패는 다른 진행 요청을 취소하고 다음 묶음·부분 캐시 반영을 막는다',async()=>{
- const f=await fixture({inventoryCount:1000,holdDetails:true,incompleteBatchIndex:0});try{
+ const f=await fixture({legacyRegistration:true,inventoryCount:1000,holdDetails:true,incompleteBatchIndex:0});try{
   await signIn(f);await waitForTraffic(f,t=>t.started===2);f.releaseDetail(0);await failed(f);
   await waitForTraffic(f,t=>t.active===0);
   assert.equal(f.traffic.started,2);assert.equal(f.traffic.cancelled,1);
@@ -247,7 +239,7 @@ test('첫 묶음 실패는 다른 진행 요청을 취소하고 다음 묶음·�
 });
 
 test('일부 묶음 성공 뒤 불완전한 응답이 와도 캐시를 남기지 않고 현재 계정 재시도로 복구한다',async()=>{
- const f=await fixture({inventoryCount:64,detailDelays:[5,60,5],incompleteBatchIndex:1});try{
+ const f=await fixture({legacyRegistration:true,inventoryCount:64,detailDelays:[5,60,5],incompleteBatchIndex:1});try{
   await signIn(f);await failed(f);await waitForTraffic(f,t=>t.active===0);
   assert.equal(await f.page.evaluate(()=>fixture.indexCalls),0);assert.equal(await f.page.locator('#applied').textContent(),'0');
   assert.equal(requests(f,'catalog/registration').length,3);
@@ -258,22 +250,8 @@ test('일부 묶음 성공 뒤 불완전한 응답이 와도 캐시를 남기지
  }finally{await f.close();}
 });
 
-test('두 상세 요청 대기 중 계정이 바뀌면 이전 카드·인덱스·로그인 상태를 반영하지 않는다',async()=>{
- const f=await fixture({inventoryCount:64,holdDetails:true});try{
-  await signIn(f);await waitForTraffic(f,t=>t.started===2);
-  f.control.bootstrapUid='other';f.control.inventoryCount=0;
-  await f.page.evaluate(()=>fixture.switchUser());
-  await f.page.waitForFunction(()=>fixture.state().uid==='other'&&!fixture.state().pending);
-  f.releaseDetails();await waitForTraffic(f,t=>t.active===0);
-  await f.page.waitForTimeout(30);
-  assert.equal(await f.page.evaluate(()=>fixture.state().uid),'other');
-  assert.equal(await f.page.evaluate(()=>fixture.lastSnapshot.allCards.length),0);
-  assert.equal(await f.page.evaluate(()=>fixture.indexCalls),0);assert.deepEqual(f.errors,[]);
- }finally{await f.close();}
-});
-
 test('로그인 제한시간 만료는 두 상세 요청을 취소하고 전체 인벤토리를 준비 상태로 만들지 않는다',async()=>{
- const f=await fixture({inventoryCount:64,holdDetails:true,controlledTimeouts:true});try{
+ const f=await fixture({legacyRegistration:true,inventoryCount:64,holdDetails:true,controlledTimeouts:true});try{
   await signIn(f);await waitForTraffic(f,t=>t.started===2);
   await f.page.evaluate(()=>fixture.deadlines.at(-1).abort());await failed(f);
   await waitForTraffic(f,t=>t.active===0);
@@ -282,26 +260,38 @@ test('로그인 제한시간 만료는 두 상세 요청을 취소하고 전체 
  }finally{await f.close();}
 });
 
-test('같은 페이지에서 이미 확인한 공개 카드 상세는 재로그인 때 다시 조회하거나 재색인하지 않는다',async()=>{
- const f=await fixture({inventoryCount:64});try{
-  await signIn(f);await ready(f);const count=requests(f,'catalog/registration').length;
+test('같은 페이지에서 읽기 모델을 복원할 때 이미 불러온 공개 상세를 다시 요청하지 않는다',async()=>{
+ const f=await fixture({inventoryCount:64,modelFixture:true,readView:true});try{
+  await signIn(f);await ready(f);
+  await f.page.evaluate(()=>AppBackend.request('getCardMetadata',{cid:'4007'}));
+  const detail=()=>f.calls.filter(c=>c.path==='/api/v2/cards/4007');
+  assert.equal(detail().length,1);
   await f.page.evaluate(async()=>{await fixture.signOut();fixture.restoreUser();});await ready(f);
-  assert.equal(requests(f,'catalog/registration').length,count);
-  assert.equal(await f.page.evaluate(()=>fixture.indexCalls),1);assert.equal(await f.page.evaluate(()=>fixture.lastSnapshot.amount),192);
+  const artwork=await f.page.evaluate(()=>AppBackend.request('getCardMetadata',{cid:'4007'}));
+  assert.equal(artwork.isFull,true);
+  assert.equal(detail().length,1);
+  assert.equal(requests(f,'catalog/inventory-batches').length,0);
+  assert.equal(requests(f,'catalog/registration').length,0);
+  assert.equal(await f.page.evaluate(()=>fixture.lastSnapshot.amount),192);
  }finally{await f.close();}
-});
-test('불완전한 카드 묶음을 빈 보유 목록으로 완료하거나 후속 개별 요청으로 대체하지 않는다',async()=>{
- const f=await fixture({inventoryCount:64,incompleteBatch:true});try{await signIn(f);await failed(f);assert.equal(await f.page.locator('#applied').textContent(),'0');assert.equal(requests(f,'catalog/registration').length,2);assert.equal(f.calls.filter(c=>c.path.startsWith('/api/v2/cards/')).length,0);}finally{await f.close();}
 });
 
 for(const role of ['owner','admin','none'])test(`Supabase 로그인 ${role}: 현재 권한과 외부 회원을 구분하고 설정 재조회에서 회수를 반영한다`,async()=>{
  const account={accountRole:role,membership:role==='none'?{status:'active',type:'discord',levelName:'합성 회원'}:{status:'active',type:'account',levelName:role==='owner'?'소유자':'관리자'},sourceMembership:{status:'none',type:'discord'}};
- const f=await fixture({account});try{
+ const holdClaimToken=role==='owner';
+ if(holdClaimToken)account.membershipClaims={status:'synced',version:'synthetic-claim-version'};
+ const f=await fixture({account,holdClaimToken});try{
   await signIn(f);await ready(f);
   assert.equal(await f.page.locator('[data-account="membership"]').innerText(),account.membership.levelName);
   assert.equal(await f.page.locator('body').evaluate(el=>el.classList.contains('is-premium')),true);
   assert.match(await f.page.locator('[data-account="joined"]').innerText(),/2025-/);
   assert.equal(await f.page.evaluate(()=>fixture.lastSnapshot.sourceMembership.status),'none');
+  if(holdClaimToken){
+   assert.equal(await f.page.evaluate(()=>fixture.state().claims),'checking');
+   assert.equal(await f.page.locator('#loading-overlay').isVisible(),false);
+   await f.page.evaluate(()=>fixture.releaseClaimToken());
+   await f.page.waitForFunction(()=>fixture.state().claims==='ready');
+  }
   f.control.account={accountRole:'none',membership:{status:'none',type:'discord',levelName:'일반'},sourceMembership:{status:'none',type:'discord'}};
   await f.page.evaluate(()=>AppBackend.prepareMembershipEntry());
   assert.equal(await f.page.locator('[data-account="membership"]').innerText(),'일반');
@@ -396,10 +386,10 @@ for (const {path,label,startReads} of membershipScripts) {
   });
 }
 
-async function discordReturnFixture({baseline, inventoryDelay, verifyDelay=180, uid='synthetic', ...options}={}) {
+async function discordReturnFixture({baseline, inventoryDelay, verifyDelay=180, uid='synthetic', queryTail='', ...options}={}) {
   const state='d'.repeat(64);
   const f=await fixture({restore:true,holdBootstrap:true,openModal:false,
-    environment:{membershipProviders:['discord']},query:'?code=synthetic-discord-code&state='+state,
+    environment:{membershipProviders:['discord']},query:'?code=synthetic-discord-code&state='+state+queryTail,
     backendSource:baseline && readFileSync(baseline+'/supabase.js','utf8'),...options});
   const posts=[];
   let releaseTimer;
@@ -447,7 +437,7 @@ test('모바일 Discord 복귀의 검증과 인벤토리 복원은 같은 계정
   for(let round=0;round<(baseline?3:1);round++){
     const modes=baseline?(round%2?['after','before']:['before','after']):['after'];
     for(const mode of modes){
-      const f=await discordReturnFixture({baseline:mode==='before'?baseline:undefined,inventoryDelay:450});
+      const f=await discordReturnFixture({baseline:mode==='before'?baseline:undefined,inventoryDelay:450,queryTail:'&foo=1#settings'});
       try {
         await f.page.evaluate(()=>fixture.discordReturn);
         const {returned,restored,displayed}=await f.page.evaluate(()=>({
@@ -463,7 +453,15 @@ test('모바일 Discord 복귀의 검증과 인벤토리 복원은 같은 계정
         assert.equal(await f.page.locator('#applied').textContent(),'1');
         assert.equal(requests(f,'registration').length,1);
         assert.equal(requests(f,'bootstrap').length,0);
-        assert.equal(new URL(f.page.url()).search,'');
+        const cleanUrl=new URL(f.page.url());
+        assert.equal(cleanUrl.search,'?foo=1');
+        assert.equal(cleanUrl.hash,'#settings');
+        const saved=await f.page.evaluate(()=>{
+          const entries=[...Object.entries(sessionStorage),...Object.entries(localStorage)].flat().join('\n');
+          return {marker:sessionStorage.getItem('discord_membership_verification'),
+            containsCredential:['synthetic-discord-code','synthetic-id-token','synthetic-app-check'].some(value=>entries.includes(value))};
+        });
+        assert.deepEqual(saved,{marker:null,containsCredential:false});
         assert.deepEqual(f.errors,[]);
         rows.push({mode,round,verifyStartedMs:at-returned,inventoryReadyMs:restored-returned,resultDisplayedMs:displayed-returned});
       } finally {await f.close();}

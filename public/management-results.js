@@ -13,7 +13,7 @@
         invalid_qty: '수량 오류', insufficient_qty: '보유 수량 부족',
         no_inventory: '해당 보유 항목 없음', same_loc: '동일한 보관 위치',
         loading: '번호 검색 중', server_error: '서버 처리 실패',
-        unconfirmed_result: '처리 결과 확인 필요'
+        unconfirmed_result: '처리 결과 확인 필요', not_attempted: '이전 작업 확인 후 다시 시도'
     };
     const reasonText = reason => reasons[reason] || '처리 결과 확인 필요';
     const pendingDetails = new WeakMap();
@@ -33,14 +33,16 @@
         return requests.map((request, index) => {
             const result = byIndex.get(index);
             const requestedQty = Number(request.moveQty ?? request.qty);
-            const confirmed = response?.success && !duplicate.has(index) && result
-                && result.status === 'success' && Number.isSafeInteger(result.qty)
-                && result.qty > 0 && result.qty === requestedQty;
+            const hasProcessedQuantity = response?.success && !duplicate.has(index) && result
+                && Number.isSafeInteger(result.qty) && result.qty > 0;
+            const confirmed = hasProcessedQuantity && result.status === 'success' && result.qty === requestedQty;
+            const partial = hasProcessedQuantity && result.status === 'partial' && result.qty < requestedQty
+                && Object.hasOwn(reasons, result.failReason);
             const failReason = confirmed ? null : !response?.success ? (response ? 'server_error' : 'unconfirmed_result')
-                : result?.status === 'fail' && reasons[result.failReason]
+                : partial || (result?.status === 'fail' && Object.hasOwn(reasons, result.failReason))
                     ? result.failReason : 'unconfirmed_result';
-            return { ...request, status: confirmed ? 'success' : 'fail',
-                qty: confirmed ? result.qty : requestedQty, processedQty: confirmed ? result.qty : 0,
+            return { ...request, status: confirmed ? 'success' : partial ? 'partial' : 'fail',
+                qty: confirmed ? result.qty : requestedQty, processedQty: confirmed || partial ? result.qty : 0,
                 failReason, errorMessage: errorMessage || (!response?.success ? response?.message || '' : '') };
         });
     }
@@ -49,7 +51,7 @@
         const success = new Map(), failures = new Map();
         let successCount = 0, totalQty = 0, failCount = 0;
         for (const item of items) {
-            if (item.status === 'success') {
+            if (item.status === 'success' || item.status === 'partial') {
                 const qty = Number(item.processedQty ?? item.moveQty ?? item.qty);
                 if (!Number.isSafeInteger(qty) || qty <= 0) throw new Error('확인된 처리 수량이 필요합니다.');
                 const name = String(item.name ?? item.cardName ?? '');
@@ -58,7 +60,8 @@
                 success.get(key).qty += qty;
                 totalQty += qty;
                 successCount++;
-            } else {
+            }
+            if (item.status !== 'success') {
                 const reason = reasonText(item.failReason);
                 failures.set(reason, (failures.get(reason) || 0) + 1);
                 failCount++;
@@ -89,7 +92,8 @@
             const locationError = ['no_loc', 'no_target_loc'].includes(reason);
             const illustration = item.illustration ?? item.another;
             const qty = fail ? item.moveQty ?? item.qty : item.processedQty ?? item.moveQty ?? item.qty;
-            const quantity = Number.isFinite(Number(qty)) ? `${qty}장` : '-';
+            const quantity = item.status === 'partial' ? `${qty}장 중 ${item.processedQty}장 처리`
+                : Number.isFinite(Number(qty)) ? `${qty}장` : '-';
             const location = operation === 'move' ? `${item.currentLoc || '미선택'} → ${item.targetLoc || '미선택'}` : item.loc || '-';
             const illustrationText = illustrationError ? '미선택' : formatIllustration?.(illustration) || '-';
             return `<tr>${cell('sequence', item.no || index + 1)}${cell('name', item.name ?? item.cardName ?? '-')}`

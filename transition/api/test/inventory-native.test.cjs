@@ -1,7 +1,6 @@
 'use strict';
 const {test,before,after}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
 const {Pool}=require('pg'),{createDatabase}=require('../db.cjs'),{createRepository}=require('../repository.cjs');
-const {performance}=require('node:perf_hooks'),{gzipSync}=require('node:zlib');
 const reference=require('./fixtures/bootstrap-reference.cjs');
 let db,admin,repository,uid;
 const plain=value=>JSON.parse(JSON.stringify(value));
@@ -39,30 +38,18 @@ test('같은 항목 행에서 만든 호환 집계도 안전 정수 범위를 �
  try{const value=await repository.bootstrap(uid),old=await reference(db,uid);assert.deepEqual(value.summary,old.summary);assert.equal(value.summary.quantity,'9007199254740993');}
  finally{await admin.query('delete from app.inventory_items where id=$1',[item.id]);}
 });
-test('같은 합성 DB에서 초기 조회 전후 시간·전체 응답·압축 크기를 교차 측정한다',async t=>{
- const summary=[];
- for(const count of [1,1000]){
-  if(count===1000)await admin.query(`insert into app.inventory_items(user_id,location_id,quantity,unresolved_details)
-   select $1,(select id from app.storage_locations where user_id=$1 order by position,id limit 1),1,
-    jsonb_build_object('name','합성 비교 '||n,'number','SYNTH-'||n,'rarity','기본','illustration','1') from generate_series(1,999) n`,[uid]);
-  try{
-   const samples={before:[],after:[]};let referenceData;
-   for(let round=0;round<8;round++)for(const version of round%2?['after','before']:['before','after']){
-    const start=performance.now();const value=version==='before'?await reference(db,uid):await repository.bootstrap(uid);
-    if(round)samples[version].push(performance.now()-start);
-    const {inventoryCatalogVersion,inventoryCatalogBatchVersion,inventoryCatalogWireVersion,...data}=value;
-    if(version==='before')referenceData=plain(data);else assert.deepEqual(plain(data),referenceData);
-   }
-   const json=Buffer.from(JSON.stringify(referenceData));
-   for(const version of ['before','after'])summary.push({items:count,version,samples:samples[version].length,
-    medianMs:+samples[version].sort((a,b)=>a-b)[3].toFixed(3),selects:version==='before'?5:2,
-    jsonBytes:json.length,gzipBytes:gzipSync(json,{level:3}).length});
-  }finally{if(count===1000)await admin.query('delete from app.inventory_items where user_id=$1 and variant_id is null',[uid]);}
+test('보유 항목 1000건의 초기 조회는 기존 전체 응답을 보존한다',async()=>{
+ await admin.query(`insert into app.inventory_items(user_id,location_id,quantity,unresolved_details)
+  select $1,(select id from app.storage_locations where user_id=$1 order by position,id limit 1),1,
+   jsonb_build_object('name','합성 비교 '||n,'number','SYNTH-'||n,'rarity','기본','illustration','1') from generate_series(1,999) n`,[uid]);
+ try {
+  const expected=await reference(db,uid);
+  const {inventoryCatalogVersion,inventoryCatalogBatchVersion,inventoryCatalogWireVersion,...data}=await repository.bootstrap(uid);
+  assert.equal(data.items.length,1000);
+  assert.deepEqual(plain(data),plain(expected));
+ } finally {
+  await admin.query('delete from app.inventory_items where user_id=$1 and variant_id is null',[uid]);
  }
- const full=(await repository.registrationCards({locale:'ko',cids:['4007'],includeDetails:true})).cards;
- const compact=(await repository.registrationCards({locale:'ko',cids:['4007'],includeDetails:true,inventoryOnly:true})).cards;
- t.diagnostic(JSON.stringify({method:'isolated Docker PostgreSQL, actual restricted role, no injected latency, 1 warmup +7 interleaved samples, exact full response equality',summary,
-  cardProjection:{fullBytes:Buffer.byteLength(JSON.stringify(full)),compactBytes:Buffer.byteLength(JSON.stringify(compact))}}));
 });
 test('통합 조회는 다른 UID를 노출하지 않고 프로필 없는 빈 인벤토리·삭제 상태를 보존한다',async()=>{
  const other='demo-'+randomUUID().replaceAll('-','');

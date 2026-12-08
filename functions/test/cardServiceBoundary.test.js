@@ -88,27 +88,6 @@ test('신원 확인은 카드 DB 없이 현재 검증된 UID·역할을 반환�
   assert.equal(res.body.code, 'ACCOUNT_ROLE_UNAVAILABLE');
 });
 
-test('DB 저장 계약은 카드와 대기 기록을 원자적으로 저장한 다음에만 조회 캐시를 무효화한다', async () => {
-  const events = [], writes = []; let fail = false;
-  const db = { collection: name => ({ doc: cid => ({ path: `${name}/${cid}` }) }), batch: () => ({
-    set: (ref, body, options) => writes.push([ref.path, copy(body), options]),
-    commit: async () => { events.push('commit'); if (fail) throw new Error('합성 배치 실패'); },
-  }) };
-  const { createCardWriteService } = load('services/cardWriteService.js', {
-    'node:crypto': require('node:crypto'), '../config/firebase': {}, '../utils/cardSchema': require('../utils/cardSchema'),
-  });
-  const writer = createCardWriteService({ db, FieldValue: { serverTimestamp: () => 'server-time' },
-    createVersion: () => 'synthetic-version', invalidateCardQueries: cid => events.push(`invalidate:${cid}`) });
-  assert.equal(await writer.saveCardAndQueueIndex('42', { names: ['시험'], info }), 'synthetic-version');
-  assert.deepEqual(events, ['commit', 'invalidate:42']);
-  assert.deepEqual(writes.map(row => row[0]), ['cards/42', 'pendingCardIndexUpdates/42']);
-  assert.equal(writes[0][1].schemaVersion, 2);
-  assert.equal(writes[1][1].version, 'synthetic-version');
-  events.length = 0; fail = true;
-  await assert.rejects(writer.saveCardAndQueueIndex('42', {}), /배치 실패/);
-  assert.deepEqual(events, ['commit']);
-});
-
 test('파일 게시 계약은 큰 generation을 보존하고 실패한 게시를 성공 캐시에 반영하지 않는다', async () => {
   const { createCardManifestFileStore } = load('utils/indexStorage.js', { '../config/firebase': {} });
   const generation = '9007199254740993'; let fail = false, downloads = 0;

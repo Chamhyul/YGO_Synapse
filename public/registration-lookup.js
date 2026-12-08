@@ -458,7 +458,7 @@
         });
         // 카드 조회는 일반 등록 입력란과 동일한 번호·이름 처리로 이어지며, 기존 행을 다시 렌더링하지 않는다.
         void Promise.allSettled(pending.map(async ({ row, card, name, number }) => {
-            if (card.cardNo) await fetchCardByNumber(number, true);
+            if (card.cardNo) await fetchCardByNumber(number, true, card.printingId ? { cid: card.cid, printingId: card.printingId } : undefined);
             else await fetchCardByName(name, true, card.cid, card.unresolved);
             if (mobile && row.isConnected) updateMobileCardDisplay(row);
         }));

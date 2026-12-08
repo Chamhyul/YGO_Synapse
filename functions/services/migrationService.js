@@ -5,7 +5,7 @@ const text = value => String(value ?? '').trim();
 const invalid = message => Object.assign(new Error(message), { code: 'INVALID_IMPORT' });
 
 // 파일·시트 모두 저장 전에 전체 행을 검증한다. 없는 수량 열과 빈 수량은 구분한다.
-function validateImportData(data) {
+function validateImportData(data, { catalogReferences = false } = {}) {
   if (!Array.isArray(data) || !data.length) throw invalid('가져올 카드가 없습니다.');
   const items = [];
   let skippedZeroCount = 0, legacyQuantity = false, totalQty = 0;
@@ -19,10 +19,14 @@ function validateImportData(data) {
     if (!qty) { skippedZeroCount++; return; }
     const name = text(item.name), no = text(item.no).toUpperCase();
     if (!name || !no) throw invalid(`${index + 1}번째 항목의 카드 이름과 번호를 확인해주세요.`);
+    const catalogRef = catalogReferences ? text(item.catalogRef) : '';
+    if (catalogRef && !/^v1:(?:unmatched|[1-9]\d{0,17}(?::[1-9]\d{0,17}){4})$/.test(catalogRef)) {
+      throw invalid(`${index + 1}번째 항목의 카탈로그 참조 형식을 확인해주세요.`);
+    }
     totalQty += qty;
     if (!Number.isSafeInteger(totalQty)) throw invalid('총수량이 지원 범위를 초과했습니다.');
     items.push({ name, no, rare: text(item.rare) || '기본', qty,
-      loc: text(item.loc) || '미보관', illust: text(item.illust) || '1' });
+      loc: text(item.loc) || '미보관', illust: text(item.illust) || '1', ...(catalogRef && { catalogRef }) });
   });
   if (!items.length) throw invalid(`가져올 카드가 없습니다. 수량 0인 ${skippedZeroCount}개 행을 제외했습니다.`);
   return { data: items, skippedZeroCount, legacyQuantity, totalQty };

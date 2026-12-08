@@ -166,11 +166,11 @@ HTTP는 실제 Express/합성 카드 또는 scoped demo Firestore를 주입한 �
 
 같은 `writerPlan.integration.js`는 페이지/진행점 ACK 유실과 새 SDK 재개, 마지막 확인 문서 다음부터의 조회, 지난 위치의 신규/수정/삭제 event 재생, 위치 변조·확정 페이지 누락의 차단/복원·같은 transfer ID 재개를 검사한다. native `snapshot()`을 검사에서 차단한 상태에서도 copy/activate/역전환이 동작하는지 확인한다. Storage의 실제 다음 페이지 토큰과 RTDB25개 페이지로 인벤토리-only 사용자를 보존하며, 미참여 writer가 지난 위치에 추가한 원본은 최종 대조에서 전환을 막는다.
 
-`writerCollection.test.js`는 불변 수집 페이지와 작은 진행점 CAS의 승인 유실/경합·도중 본문 후보 보존·손상/누락을, `writerSnapshotSource.test.js`는 이름-only 목록/지연 본문·cursor/도메인 경계를 검사한다. 확정 원본 페이지 재조회 생략과 보관 본문/페이지 체인의 재검증은 구분한다. 키/참조 정렬의 임시 공간·RTDB 부모 페이지/단일 CSV 본문·실자료/운영 성능과 업무 영수증/이력의 장기 보존은 별도 수용 대상이며 실제 운영 이전·writer 종료를 증명하지 않는다.
+`writerCollection.legacy.js`는 불변 수집 페이지와 작은 진행점 CAS의 승인 유실/경합·도중 본문 후보 보존·손상/누락을, `writerSnapshotSource.legacy.js`는 이름-only 목록/지연 본문·cursor/도메인 경계를 검사한다. 확정 원본 페이지 재조회 생략과 보관 본문/페이지 체인의 재검증은 구분한다. 키/참조 정렬의 임시 공간·RTDB 부모 페이지/단일 CSV 본문·실자료/운영 성능과 업무 영수증/이력의 장기 보존은 별도 수용 대상이며 실제 운영 이전·writer 종료를 증명하지 않는다.
 
 
 ## 제한 정렬·계획 사본 정리 검사
 
-`writerReferenceSort.test.js`는 제한 묶음/병합 순서·우선순위·Unicode·임시 공간 초과/소비 중단의 정리를 검사한다. `writerPlanCleanup.test.js`와 `writerPlan.integration.js`는 읽기 전용 후보 집계·frozen/미분류 자료 보호·지난 epoch 사본만 제거·삭제 ACK 유실·새 SDK/같은 ID 재개·장벽 중 writer 차단·보호 참조 주입 거부·영구 퇴역 표식·정리 후 역전환을 확인한다. 실제 CLI의 미리보기/적용과 후보25개 페이지/작은 삭제 배치도 demo SDK에서 검사한다.
+`writerReferenceSort.legacy.js`는 제한 묶음/병합 순서·우선순위·Unicode·임시 공간 초과/소비 중단의 정리를 검사한다. `writerPlanCleanup.legacy.js`와 `writerPlan.integration.js`는 읽기 전용 후보 집계·frozen/미분류 자료 보호·지난 epoch 사본만 제거·삭제 ACK 유실·새 SDK/같은 ID 재개·장벽 중 writer 차단·보호 참조 주입 거부·영구 퇴역 표식·정리 후 역전환을 확인한다. 실제 CLI의 미리보기/적용과 후보25개 페이지/작은 삭제 배치도 demo SDK에서 검사한다.
 
 `node integration/user-migration/measure-reference-sort.cjs`는 network none Docker에서만 사용하는 합성 참조 CPU/임시 파일 측정이다. 1천·1만·10만 고유 키와25% overlay를 기존 Map 정렬/제한 병합 정렬로 순서 반전3회 비교한다. 결과에는 count/digest·샘플 heap/RSS 증가량·시간·묶음/독자 수·임시 파일 최대 점유량만 담으며 원문/UID를 출력하지 않는다. 실제 운영 DB 비용/지연·임시 파일의 배포 환경 메모리 과금·전 사용자 자료 규모를 증명하지 않는다. 계획 정리는 실제 DB/운영에서 자동 실행하지 않는다.

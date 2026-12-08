@@ -172,17 +172,20 @@ async function resolveCatalogMatches(matches, sequence, onProgress = () => {}) {
 
 function getCatalogQuantityIndexes(items) {
     const quantities = new Map(), nameQuantities = new Map(), numberQuantities = new Map();
+    const usesCatalogIds = globalThis.AppBackend?.id === 'supabase';
     const nameCids = new Map(), numberCids = new Map();
-    for (const card of items) if (card.cid) {
+    if (!usesCatalogIds) for (const card of items) if (card.cid) {
         if (card.name) nameCids.set(normalizeStr(card.name), String(card.cid));
         if (card.number) numberCids.set(normalizeStr(card.number), String(card.cid));
     }
     for (const row of cardCacheInstance.getInventory()) {
         const qty = parseInt(row[3]) || 0;
         const name = normalizeStr(row[0]), number = normalizeStr(row[1]);
-        nameQuantities.set(name, (nameQuantities.get(name) || 0) + qty);
-        numberQuantities.set(number, (numberQuantities.get(number) || 0) + qty);
-        const cid = row[6] || findCidByNameOrNo(row[0], row[1]) || numberCids.get(number) || nameCids.get(name);
+        if (!usesCatalogIds || !row[6]) {
+            nameQuantities.set(name, (nameQuantities.get(name) || 0) + qty);
+            numberQuantities.set(number, (numberQuantities.get(number) || 0) + qty);
+        }
+        const cid = row[6] || (!usesCatalogIds && (findCidByNameOrNo(row[0], row[1]) || numberCids.get(number) || nameCids.get(name)));
         if (cid) quantities.set(String(cid), (quantities.get(String(cid)) || 0) + qty);
     }
     return { quantities, nameQuantities, numberQuantities };

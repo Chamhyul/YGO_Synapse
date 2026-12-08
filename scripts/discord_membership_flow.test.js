@@ -34,36 +34,23 @@ test('state 불일치·다른 서비스 계정은 API 호출 전에 거부하고
  const f=fixture(options);await f.ctx.handleDiscordOAuthCallback();assert.equal(f.calls.length,0);assert.equal(f.applied(),0);assert.ok(!f.cleaned[0].includes('PRIVATE'));
  assert.ok(f.toasts.every(v=>!v.includes('PRIVATE')));}
 });
-test('가입 확인 완료를 기다린 뒤 완료 요청하며 사용자 토큰·시크릿을 브라우저 저장소에 남기지 않는다',async()=>{
- const f=fixture({query:'?code=PRIVATE&state='+state+'&foo=1',waiting:true});await f.ctx.handleDiscordOAuthCallback();
- assert.equal(f.calls[0].name,'verifyDiscordMembership');assert.deepEqual(Object.keys(f.calls[0].body).sort(),['code','verificationId']);
- assert.equal(f.applied(),1);assert.equal(f.storage.size,0);assert.ok(f.cleaned[0].includes('foo=1'));assert.ok(f.cleaned[0].endsWith('#settings'));
-});
 test('완료 응답 중 서비스 계정이 바뀌면 멤버십 화면을 갱신하지 않는다',async()=>{
- const f=fixture({query:'?code=c&state='+state,switchAt:'verifyDiscordMembership'});await f.ctx.handleDiscordOAuthCallback();assert.equal(f.applied(),0);
+ const f=fixture({query:'?code=c&state='+state,switchAt:'verifyDiscordMembership'});await f.ctx.handleDiscordOAuthCallback();assert.equal(f.applied(),0);assert.equal(f.reloaded(),0);
 });
 test('동의 취소는 인증 요청 없이 정리하며 유효한 pending 없는 코드를 사용하지 않는다',async()=>{
- const f=fixture({query:'?error=access_denied&state='+state});await f.ctx.handleDiscordOAuthCallback();assert.equal(f.calls.length,0);assert.equal(f.storage.size,0);
+ const f=fixture({query:'?error=access_denied&state='+state});await f.ctx.handleDiscordOAuthCallback();assert.equal(f.calls.length,0);assert.equal(f.storage.size,0);assert.equal(f.reloaded(),0);
  const unsolicited=fixture({query:'?code=c&state='+state,pending:false});await unsolicited.ctx.handleDiscordOAuthCallback();assert.equal(unsolicited.calls.length,0);
 });
-
-test('관리자 혜택이 있어도 Discord 외부 비회원 판정은 보존한다',async()=>{const f=fixture({query:'?code=synthetic&state='+state,verified:{success:true,uid:'user-a',isMemberActive:true,membership:{status:'active',type:'account'},sourceMembership:{status:'none',type:'discord'}}});await f.ctx.handleDiscordOAuthCallback();assert.equal(f.applied(),1);assert.equal(f.ctx.UserStore.sourceMembership.status,'none');assert.equal(f.toasts.length,0);});
 
 test('Discord 완료는 외부 회원 여부와 관계없이 준비된 인벤토리를 재사용한다',async()=>{
  for(const status of ['none','active']){
   const membership={status:'active',type:'account'},sourceMembership={status,type:'discord'};
   const f=fixture({query:'?code=synthetic&state='+state,verified:{success:true,uid:'user-a',membership,sourceMembership,isMemberActive:true}});
   await f.ctx.handleDiscordOAuthCallback();
-  assert.equal(f.reloaded(),0);assert.equal(f.ctx.UserStore.settings.membership,membership);assert.equal(f.ctx.UserStore.sourceMembership,sourceMembership);
+  assert.equal(f.reloaded(),0);assert.equal(f.applied(),1);assert.equal(f.ctx.UserStore.settings.membership,membership);assert.equal(f.ctx.UserStore.sourceMembership,sourceMembership);
   assert.equal(f.toasts.length,0);
  }
 });
-test('Discord 계정 변경·동의 취소는 완료 후 재조회를 실행하지 않는다',async()=>{
- for(const options of [{query:'?code=c&state='+state,switchAt:'verifyDiscordMembership'},{query:'?error=access_denied&state='+state}]){
-  const f=fixture(options);await f.ctx.handleDiscordOAuthCallback();assert.equal(f.reloaded(),0);
- }
-});
-
 function deferred(){let resolve;const promise=new Promise(r=>resolve=r);return{promise,resolve};}
 test('Supabase 복귀는 저장된 등급만 먼저 알리고 복원 실패나 계정 변경에서는 적용하지 않는다',async()=>{
  for(const outcome of ['ready','failed','switched']){

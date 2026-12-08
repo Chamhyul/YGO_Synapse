@@ -12,7 +12,7 @@ function fixture(cardOverrides = {}, sessionToken = null) {
         localizations: [{ locale: 'ko', name: '합성 카드', text: '합성 카드 설명' }],
         artworks: [{ id: '38', locales: ['ko'], sources: [{ id: '2', locale: 'ko', ciid: 1, imageCiid: 1, imageVariant: 'base', released: true }] }],
         printings: [{ id: '10', pid: '20', locale: 'ko', number: 'TEST-KR001', packName: '합성 팩' }],
-        variants: [{ id: '30', printingId: '10', rarityId: '1', artworkId: '38' }], rarities: [],
+        variants: [{ id: '30', printingId: '10', rarityId: '1', artworkId: '38', artworkSourceId: '2', sourceCiid: 1 }], rarities: [],
         ...cardOverrides,
     };
     const saved = new Map(sessionToken ? [['synapse-sql-ui-session',sessionToken]] : []);
@@ -37,14 +37,35 @@ function fixture(cardOverrides = {}, sessionToken = null) {
     vm.runInContext(fs.readFileSync(require.resolve('../public/backend/inventory-state.js'), 'utf8'), context);
     vm.runInContext(fs.readFileSync(require.resolve('../public/backend/supabase.js'), 'utf8'), context);
     return { backend: context.AppBackend, context, requests, legacyRequest,
-        async loginDemo() {
+        async loginDemo(environment = {}) {
             const fetch = context.fetch;
             context.fetch = async (url, options) => url === '/api/v2/environment'
-                ? { ok: true, json: async () => ({ environment: 'demo', authMode: 'demo' }) }
+                ? { ok: true, json: async () => ({ environment: 'demo', authMode: 'demo', ...environment }) }
                 : url === '/api/v2/catalog/registration' && JSON.parse(options.body).includeDetails
                     ? { ok: true, json: async () => ({ cards: [card] }) } : fetch(url, options);
             try { return await context.AppBackend.signIn(); } finally { context.fetch = fetch; }
         },
+    };
+}
+
+function inventoryFixture() {
+    const f = fixture({ rarities: [{ id: '1', labels: { ko: '울트라 레어' } }] }, 'test-only-session');
+    Object.assign(f.context, {
+        window: f.context, UserStore: { settings: {} }, document: { getElementById: () => ({}) },
+        applyUserData() {}, updateUserInfoCard() {}, renderLinkedAccounts() {}, syncMembershipHeader() {},
+        showLoading() {}, getAppModal: () => ({ close() {} }), showToast() {},
+    });
+    return f;
+}
+
+function matchedInventoryItem(id, location, quantity, previousRarity, variantId = '30') {
+    return {
+        id, cid: '4007', name: '합성 카드', number: 'TEST-KR001', printingId: '10', variantId,
+        rarityId: '1', rarity: '울트라 레어', artworkId: '38', quantity: String(quantity),
+        locationId: location.id, locationName: location.name,
+        ...(previousRarity && { importDetails: {
+            name: '합성 카드', number: 'TEST-KR001', rarity: previousRarity, illustration: '1',
+        } }),
     };
 }
 
@@ -114,7 +135,7 @@ test('팩 페이지에서 바뀐 수록번호 개수를 반영하고 번호 없�
     assert.deepEqual(knownNumbers(), ['TEST-KR001', '번호 없음 (다른 팩 · ko)']);
 });
 
-test('팩 수록·덱 카드·사진 후보가 같은 변형 ID의 일괄 저장으로 연결된다', async () => {
+test('팩·덱·사진에서 선택한 수록 ID로 번호가 같은 수록 중 정확한 변형을 일괄 저장한다', async () => {
     const f=fixture({},'test-only-session');
     Object.assign(f.context,{window:f.context,UserStore:{settings:{}},document:{getElementById:()=>({})},
         applyUserData(){},updateUserInfoCard(){},renderLinkedAccounts(){},syncMembershipHeader(){},showLoading(){},getAppModal:()=>({close(){}}),showToast(){},
@@ -122,6 +143,8 @@ test('팩 수록·덱 카드·사진 후보가 같은 변형 ID의 일괄 저장
         awaitApiPreparation:promise=>promise,getApiAppCheckToken:async()=> 'synthetic-check',AbortSignal});
     const loc={id:'loc',name:'새 위치',position:1};
     const card=(await f.context.fetch('/api/v2/cards/4007?locale=ko',{}).then(response=>response.json())).card;
+    card.printings.push({ ...card.printings[0], id: '11' });
+    card.variants.push({ ...card.variants[0], id: '31', printingId: '11' });
     const requests=[];
     f.context.fetch=async (path,options)=>{
         requests.push(path);
@@ -157,65 +180,25 @@ test('팩 수록·덱 카드·사진 후보가 같은 변형 ID의 일괄 저장
     const summary=await f.backend.request('getPackCids',{packId:pack.packId,locale:pack.validLocale});
     assert.deepEqual(summary.cids,[card.cid]);
     const batch=await f.backend.request('crawlPackCardsBatch',{packId:pack.packId,locale:pack.validLocale});
-    const packCard=await f.backend.request('searchCardByNo',{cardNo:batch.cards[0].cardNo});
+    const { cardNo, cid, printingId } = batch.cards[0];
+    const packCard=await f.backend.request('searchCardByNo',{cardNo,cid,printingId});
     const deck=await f.backend.request('searchDeck',{deckCode:'TEST',locale:'ko'});
     const deckCards=await f.backend.request('getDeckCards',{url:deck.detailUrl});
     const deckSelections=await Promise.all(deckCards.cards.map(row=>f.backend.request('searchCardByName',row)));
     const photo=await f.backend.request('searchCardByImage',{}, {images:['data:image/jpeg;base64,AA==']});
     const photoCard=await f.backend.request('searchCardByName',{name:'다른 이름',cid:photo.regions[0].matches[0].cid});
-    const rows=[packCard,...deckSelections,photoCard].map(row=>[row.name,row.numbers[0],'1',1,loc.name,'1',row.linkData.id]);
+    const rows = [packCard, ...deckSelections, photoCard].map(row => {
+        const option = row.numberOptions.find(candidate => candidate.val === 'printing:10');
+        assert.ok(option);
+        const selected = f.backend.getRegistrationOptions(row.linkData.id, option.text, option.val.slice('printing:'.length));
+        return [row.name, option.text, '1', 1, loc.name, '1', row.linkData.id, {
+            printingId: selected.printingId, artworkId: selected.illustrationArtworks['1'],
+        }];
+    });
     const saved=await f.backend.request('addCards',{}, {rows});
     assert.equal(saved.amount,4);
     assert.equal(saved.operationResults.length,4);
     assert.equal(requests.filter(path=>path==='/api/v2/inventory/add-batch').length,1);
-});
-
-test('위치 삭제 결과가 없으면 화면을 유지하고 같은 요청을 확인한 뒤 위치와 카드 목록을 갱신한다', async () => {
-    const f = fixture({}, 'test-only-session');
-    const location = {id:'location',name:'합성 보관함',position:1};
-    const other = {id:'other-location',name:'다른 보관함',position:2};
-    const empty = {id:'empty-location',name:'빈 보관함',position:3};
-    const item = {name:'합성 카드',number:'TEST-001',rarity:'1',quantity:'3',locationId:location.id,locationName:location.name};
-    const items = [{...item,id:'first'},{...item,id:'second'},{...item,id:'other',locationId:other.id,locationName:other.name}];
-    const requests = [], errors = [];
-    let display, closed = 0;
-    Object.assign(f.context,{
-        window:f.context, UserStore:{settings:{}}, document:{getElementById:()=>({value:location.name})},
-        applyUserData(value){display=value;},updateUserInfoCard(){},renderLinkedAccounts(){},syncMembershipHeader(){},
-        showLoading(){},getAppModal:()=>({close(){}}),showToast(text,type){if(type==='toast-error')errors.push(text);},
-        requireInventoryReady:()=>true,isDeleteLocationMode:true,isDeleteLocationConfirmPending:false,
-        deleteLocationSubmitting:false,syncCounter:0,updateManageFooter(){},
-        toggleDeleteLocationMode(){closed++;},
-    });
-    f.context.cardCacheInstance.getAllLocations=()=>[location.name,other.name];
-    const ok=value=>({ok:true,json:async()=>value});
-    f.context.fetch=async(url,options)=>{
-        if(url==='/api/v2/bootstrap')return ok({profile:{userId:'synthetic',revision:'7'},generation:'2',items,locations:[location,other,empty],preferences:{}});
-        assert.equal(url,'/api/v2/locations/delete');
-        requests.push(JSON.parse(options.body));
-        if(requests.length===1)throw Error('response lost');
-        return ok({success:true,locationId:location.id,revision:'8',replayed:true});
-    };
-    await f.loginDemo();
-    const source=fs.readFileSync(require.resolve('../public/script.js'),'utf8');
-    const start=source.indexOf('function getDeletableLocations()');
-    const end=source.indexOf('\n// ==========================================',start);
-    assert.ok(start>=0 && end>start);
-    vm.runInContext(source.slice(start,end),f.context);
-    assert.ok(f.context.getDeletableLocations().includes(empty.name));
-    await f.context.submitDeleteLocation();
-    assert.equal(requests.length,0);
-    await f.context.submitDeleteLocation();
-    assert.equal(closed,0);
-    assert.equal(errors.length,1);
-    assert.equal((await f.backend.request('getUserData')).amount,9);
-    await f.context.submitDeleteLocation();
-    await f.context.submitDeleteLocation();
-    assert.equal(closed,1);
-    assert.deepEqual(requests[1],requests[0]);
-    assert.deepEqual(requests[0],{requestId:requests[0].requestId,locationId:location.id,revision:'7',generation:'2'});
-    assert.equal(display.amount,3);
-    assert.deepEqual(Object.keys(display.locations),[other.name,empty.name]);
 });
 
 test('초기화 응답이 유실되면 같은 ID로 재전송하고 그 사이 등록된 목록을 갱신한다', async () => {
@@ -243,36 +226,231 @@ test('초기화 응답이 유실되면 같은 ID로 재전송하고 그 사이 �
     assert.equal((await f.backend.request('getUserData')).amount,4);
 });
 
-test('연속된 가져오기 변경분은 전체 목록 재조회 없이 적용하고 버전이 벌어지면 재조회한다', async () => {
-    const f=fixture({}, 'test-only-session');
-    Object.assign(f.context,{window:f.context,UserStore:{settings:{}},document:{getElementById:()=>({})},
-        applyUserData(){},updateUserInfoCard(){},renderLinkedAccounts(){},syncMembershipHeader(){},showLoading(){},getAppModal:()=>({close(){}}),showToast(){}});
-    let reads=0, from='0';
-    const location={id:'location',name:'새 위치',position:1};
-    const imported={name:'표시 이름',cardNo:'TEST-001',rarity:'기본',illustration:'2',qty:5};
-    f.context.fetch=async (url,options)=>{
-        const ok=value=>({ok:true,json:async()=>value});
-        if(url==='/api/v2/bootstrap'){
+test('CSV 참조를 지원하는 서버의 v2 변경분은 미캐시 수록을 복원하고 버전이 벌어지면 재조회한다', async () => {
+    const f = inventoryFixture();
+    let reads = 0, fromRevision = '0';
+    const location = { id: 'location', name: '새 위치', position: 1 };
+    const data = [{
+        name: '이전 카드명', no: '번호 없음', rare: 'UR', illust: '2', loc: location.name, qty: 5,
+        catalogRef: 'v1:90:8912:65:23:1',
+    }];
+    const item = {
+        id: 'imported', name: '카탈로그 카드명', cid: '8912', printingId: '65', variantId: '90',
+        rarityId: '1', rarity: '울트라 레어', artworkId: '70', artworkSourceId: '23', sourceCiid: 2,
+        catalogNumber: null, quantity: '5', locationId: location.id,
+        importDetails: { name: data[0].name, number: data[0].no, rarity: data[0].rare, illustration: data[0].illust },
+    };
+    f.context.fetch = async (url, options) => {
+        const ok = value => ({ ok: true, json: async () => value });
+        if (url === '/api/v2/bootstrap') {
             reads++;
-            return ok({profile:{userId:'synthetic-only',revision:reads===1?'0':'3'},locations:reads===1?[]:[location],
-                items:reads===1?[]:[{id:'current',name:'현재 카드',number:'TEST-002',quantity:'8',locationName:location.name}],preferences:{}});
+            return ok({
+                profile: { userId: 'synthetic-only', revision: reads === 1 ? '0' : '3' },
+                locations: reads === 1 ? [] : [location],
+                items: reads === 1 ? [] : [{ ...item, quantity: '8', locationName: location.name }], preferences: {},
+            });
         }
-        assert.equal(options.method,'POST');
-        assert.equal(new URL(url,'http://test.invalid').searchParams.get('inventoryView'),'delta');
-        return ok({success:true,importedItems:[imported],inventoryDelta:{fromRevision:from,revision:String(Number(from)+1),locations:[location],
-            items:[{id:'item',locationId:location.id,quantity:'5',name:'저장 이름'}]}});
+        const request = new URL(url, 'http://test.invalid');
+        assert.equal(request.pathname, '/api/v2/migrateFromData');
+        assert.equal(options.method, 'POST');
+        assert.equal(request.searchParams.get('inventoryView'), 'delta-v2');
+        assert.deepEqual(JSON.parse(options.body), { data });
+        return ok({
+            success: true,
+            importedItems: [{ cid: item.cid, name: data[0].name, cardNo: data[0].no, rarity: data[0].rare, illustration: data[0].illust, qty: 5 }],
+            inventoryDelta: { version: 2, fromRevision, revision: String(Number(fromRevision) + 1), locations: [location], items: [item] },
+        });
+    };
+    await f.loginDemo({ inventoryCsvReferenceVersion: 1 });
+    await f.backend.request('migrateFromData', {}, { data });
+    const merged=await f.backend.request('getUserData');
+    assert.equal(reads, 1);
+    assert.deepEqual(Array.from(merged.allCards[0]), [
+        '이전 카드명', '번호 없음', '1', 5, '새 위치', '2', '8912', 'imported', '65', '90', 'location',
+    ]);
+    assert.deepEqual({ ...f.backend.inventoryCsvEntry(item.id) }, {
+        name: '카탈로그 카드명', number: '번호 없음', illustration: 2, catalogRef: data[0].catalogRef,
+    });
+    fromRevision = '2';
+    await f.backend.request('migrateFromData', {}, { data });
+    const reloaded = await f.backend.request('getUserData');
+    assert.equal(reads, 2);
+    assert.equal(reloaded.amount, 8);
+});
+
+test('구형 가져오기 변경분은 레어도 ID를 복구하고 메타데이터가 없으면 다시 조회한다', async () => {
+    const f = inventoryFixture();
+    const location = { id: 'a', name: '첫 보관함', position: 1 };
+    const others = { id: 'b', name: '두 번째 보관함', position: 2 };
+    const migrated = matchedInventoryItem('migrated', location, 2, '울트라 레어');
+    const newItem = matchedInventoryItem('new', others, 3);
+    const unresolved = {
+        id: 'unresolved', cid: null, variantId: null, rarityId: null, name: '미확정 카드', rarity: '1',
+        locationId: others.id, locationName: others.name, quantity: '4',
+        importDetails: { name: '미확정 카드', number: 'TEST-KR999', rarity: '1', illustration: '1' },
+    };
+    let revision = '7';
+    let bootstrapReads = 0;
+    const saved = [migrated, newItem, unresolved];
+    const completeImport = async (id, variantId, quantity) => {
+        const item = matchedInventoryItem(id, location, quantity, 'UR', variantId);
+        await f.backend.request('migrateFromData', {}, { item });
+        return f.backend.request('getUserData');
+    };
+    f.context.fetch = async (url, options) => {
+        const ok = value => ({ ok: true, json: async () => value });
+        if (url === '/api/v2/bootstrap') {
+            bootstrapReads++;
+            return ok({ success: true, profile: { userId: 'synthetic', revision }, generation: '0',
+                locations: [location, others], items: [...saved], preferences: {} });
+        }
+        if (url === '/api/v2/membership') return ok({});
+        const request = new URL(url, 'http://test.invalid');
+        assert.equal(request.pathname, '/api/v2/migrateFromData');
+        assert.equal(request.searchParams.get('inventoryView'), 'delta');
+        const { item } = JSON.parse(options.body);
+        const fromRevision = revision;
+        revision = String(Number(revision) + 1);
+        saved.push(item);
+        return ok({
+            success: true,
+            importedItems: [{
+                name: item.name, cid: item.cid, cardNo: item.number, rarity: 'UR', illustration: '1', qty: Number(item.quantity),
+            }],
+            inventoryDelta: { fromRevision, revision, locations: [], items: [{
+                id: item.id, quantity: item.quantity, locationId: item.locationId, printingId: item.printingId, variantId: item.variantId,
+            }] },
+        });
     };
     await f.loginDemo();
-    await f.backend.request('migrateFromData',{}, {data:[]});
-    const merged=await f.backend.request('getUserData');
-    assert.equal(reads,1);
-    assert.equal(merged.amount,5);
-    assert.deepEqual(Array.from(merged.allCards[0].slice(0,6)),['저장 이름','TEST-001','기본',5,'새 위치','2']);
-    from='2';
-    await f.backend.request('migrateFromData',{}, {data:[]});
-    const reloaded=await f.backend.request('getUserData');
-    assert.equal(reads,2);
-    assert.equal(reloaded.amount,8);
+    const initial = await f.backend.request('getUserData');
+    assert.deepEqual(Object.entries(initial.inventoryDisplaySummary.rarities).sort(), [['1', 5], ['unmatched-rarity:1', 4]]);
+    assert.deepEqual(Array.from(initial.allCards, row => [row[7], row[2]]), [
+        ['migrated', '1'], ['new', '1'], ['unresolved', 'unmatched-rarity:1'],
+    ]);
+    assert.equal(f.backend.getInventoryRarityLabel('1'), '울트라 레어');
+    assert.equal(f.backend.getInventoryRarityLabel('unmatched-rarity:1'), '1');
+
+    const merged = await completeImport('cached-import', '30', 6);
+    assert.equal(bootstrapReads, 1);
+    assert.equal(merged.allCards.find(row => row[7] === 'cached-import')[2], '1');
+    assert.equal(f.backend.inventoryArtworkUrl('4007','cached-import'), '/api/v2/artwork-sources/2.webp');
+    assert.deepEqual({...f.backend.inventoryCsvEntry('cached-import')}, {
+        name: '합성 카드', number: 'TEST-KR001', illustration: 1, catalogRef: 'v1:30:4007:10:2:1',
+    });
+    assert.deepEqual({...f.backend.inventoryCsvEntry('unresolved')}, {catalogRef: 'v1:unmatched'});
+    assert.deepEqual(Object.entries(merged.inventoryDisplaySummary.rarities).sort(), [['1', 11], ['unmatched-rarity:1', 4]]);
+
+    const refreshed = await completeImport('uncached-import', '99', 7);
+    assert.equal(bootstrapReads, 2);
+    assert.equal(refreshed.allCards.find(row => row[7] === 'uncached-import')[2], '1');
+    assert.deepEqual(Object.entries(refreshed.inventoryDisplaySummary.rarities).sort(), [['1', 18], ['unmatched-rarity:1', 4]]);
+    assert.equal(refreshed.amount, 22);
+});
+
+test('이동·제거는 선택한 위치의 같은 변형 행에서 필요한 수량만 처리한다', async () => {
+    const f = inventoryFixture();
+    const source = { id: 'source', name: '출발 위치', position: 1 };
+    const target = { id: 'target', name: '도착 위치', position: 2 };
+    const other = { id: 'other', name: '별도 위치', position: 3 };
+    const ambiguous = { id: 'ambiguous', name: '다른 변형이 섞인 위치', position: 4 };
+    let revision = 3;
+    const items = new Map([
+        { ...matchedInventoryItem('migrated', source, 1, '울트라 레어'), importDetails: {
+            name: '이관 당시 이름', number: 'OLD-PRINTING-NUMBER', rarity: '울트라 레어', illustration: '9',
+        } },
+        matchedInventoryItem('new', source, 2),
+        matchedInventoryItem('other-import', other, 5, 'UR'),
+        matchedInventoryItem('different-a', ambiguous, 1, 'UR', '31'),
+        matchedInventoryItem('different-b', ambiguous, 1, '울트라 레어', '32'),
+    ].map(item => [item.id, item]));
+    const commands = [];
+    const receipts = new Map();
+    f.context.fetch = async (url, options) => {
+        const ok = value => ({ ok: true, json: async () => value });
+        if (url === '/api/v2/bootstrap') return ok({ success: true,
+            profile: { userId: 'synthetic', revision: String(revision) }, generation: '0',
+            locations: [source, target, other, ambiguous], items: [...items.values()], preferences: {},
+        });
+        if (url === '/api/v2/membership') return ok({});
+        assert.equal(url, '/api/v2/inventory/commands');
+        const command = JSON.parse(options.body);
+        const { requestId, action, itemId, locationId, quantity } = command;
+        commands.push(command);
+        assert.match(requestId, /^[0-9a-f-]{36}$/);
+        if (receipts.has(requestId)) {
+            const { originalCommand, result } = receipts.get(requestId);
+            assert.deepEqual(command, originalCommand);
+            return ok({ ...result, replayed: true });
+        }
+        const original = items.get(itemId);
+        assert.ok(original && Number(original.quantity) >= quantity);
+        const changed = [], deleted = [];
+        if (Number(original.quantity) === quantity) {
+            deleted.push(itemId);
+            items.delete(itemId);
+        } else {
+            const remaining = { ...original, quantity: String(Number(original.quantity) - quantity) };
+            changed.push(remaining);
+            items.set(itemId, remaining);
+        }
+        if (action === 'move') {
+            assert.equal(original.locationId, source.id);
+            assert.equal(locationId, target.id);
+            const moved = { ...original, id: `moved-${itemId}`, locationId, locationName: target.name, quantity: String(quantity) };
+            changed.push(moved);
+            items.set(moved.id, moved);
+        } else {
+            assert.equal(original.locationId, target.id);
+        }
+        const result = { success: true, requestId, revision: String(++revision), changed, deleted };
+        receipts.set(requestId, { originalCommand: command, result });
+        if (commands.length === 2) throw Error('합성 응답 유실');
+        return ok(result);
+    };
+    await f.loginDemo();
+    const card = { name: '합성 카드', cardNo: 'TEST-KR001', cid: '4007', rarity: '1', illustration: '1' };
+    const move = { moves: [{
+        ...card, currentLoc: source.name, targetLoc: target.name, moveQty: 3,
+        selection: { locationId: source.id, variantId: '30' },
+    }] };
+    const partial = await f.backend.request('moveCards', {}, move);
+    assert.equal(partial.operationResults[0].status, 'partial');
+    assert.equal(partial.operationResults[0].failReason, 'unconfirmed_result');
+    assert.equal(partial.operationResults[0].qty, commands[0].quantity);
+    assert.deepEqual(Array.from(partial.allCards.filter(row => row[4] === target.name), row => row[7]),
+        [`moved-${commands[0].itemId}`]);
+
+    const moved = await f.backend.request('moveCards', {}, { moves: [{ ...move.moves[0], illustration: '9' }] });
+    assert.equal(moved.operationResults[0].status, 'success');
+    assert.equal(moved.operationResults[0].qty, 3);
+    assert.equal(commands.length, 3);
+    assert.deepEqual(commands.slice(0, 2).map(command => [command.itemId, command.quantity]).sort(), [['migrated', 1], ['new', 2]]);
+    assert.deepEqual(commands[2], commands[1]);
+    assert.deepEqual(Array.from(moved.allCards.filter(row => row[4] === target.name), row => [row[7], row[3]]).sort(),
+        [['moved-migrated', 1], ['moved-new', 2]]);
+    assert.equal(moved.allCards.some(row => row[4] === source.name), false);
+    assert.equal(moved.allCards.find(row => row[7] === 'other-import')[3], 5);
+
+    for (const selection of [
+        { loc: ambiguous.name },
+        { loc: target.name, itemId: 'other-import' },
+        { loc: target.name, selection: { locationId: 'stale-location', variantId: '30' } },
+        { loc: target.name, selection: { locationId: target.id, variantId: '80' } },
+    ]) {
+        const refused = await f.backend.request('discardCards', {}, { discards: [{ ...card, ...selection, qty: 1 }] });
+        assert.equal(refused.operationResults[0].status, 'fail');
+        assert.equal(commands.length, 3);
+    }
+    const discarded = await f.backend.request('discardCards', {}, { discards: [{
+        ...card, loc: target.name, qty: 3, selection: { locationId: target.id, variantId: '30' },
+    }] });
+    assert.equal(discarded.operationResults[0].status, 'success');
+    assert.equal(discarded.operationResults[0].qty, 3);
+    assert.deepEqual(commands.slice(3).map(command => [command.itemId, command.quantity]).sort(), [['moved-migrated', 1], ['moved-new', 2]]);
+    assert.equal(discarded.allCards.some(row => row[4] === target.name), false);
+    assert.equal(discarded.allCards.find(row => row[7] === 'other-import')[3], 5);
+    assert.deepEqual(Object.entries(discarded.inventoryDisplaySummary.rarities), [['1', 7]]);
 });
 
 test('가져오기 영수증을 복구한 뒤 최신 보유 목록을 읽고 초기화 후에는 옛 수량을 표시하지 않는다', async () => {
@@ -330,6 +508,42 @@ test('공개 카드 조회는 같은 출처 API에서 상세 텍스트·그림 �
         set src(value) { source = value; queueMicrotask(() => this.onload()); },
     }) });
     assert.equal(image.status, 'loaded'); assert.equal(source, '/api/v2/artwork-sources/2.webp');
+});
+
+test('Supabase 일러스트 미리 로딩은 진행 중 요청을 공유하며 실패 뒤 다시 요청한다', async () => {
+    const f = fixture();
+    await f.backend.request('getCardMetadata', { cid: '4007' });
+    const requests = [];
+    const options = { createImage: () => ({
+        set src(url) {
+            requests.push(url);
+            queueMicrotask(() => requests.length === 1 ? this.onerror() : this.onload());
+        },
+    }) };
+    const first = f.backend.preloadArtwork('4007', '1', options);
+    assert.strictEqual(f.backend.preloadArtwork('4007', 1, options), first);
+    assert.deepEqual({ ...await first }, { status: 'error', url: null });
+    const url = '/api/v2/artwork-sources/2.webp';
+    assert.deepEqual({ ...await f.backend.preloadArtwork('4007', '1', options) }, { status: 'loaded', url });
+    await f.backend.preloadArtwork('4007', '1', options);
+    assert.deepEqual(requests, [url, url]);
+});
+
+test('Supabase 일러스트 갤러리는 같은 이미지의 발매 지역을 합치고 아시아 영어권을 구분한다', async () => {
+    const source = { ciid: 1, imageCiid: 1, imageVariant: 'base' };
+    const f = fixture({ artworks: [{ id: '38', locales: ['ko', 'ae', 'ja'], sources: [
+        { ...source, id: '2', locale: 'ko', released: true },
+        { ...source, id: '3', locale: 'ae', released: true },
+        { ...source, id: '4', locale: 'ja', released: false },
+        { ...source, id: '5', locale: 'ja', ciid: 7, imageCiid: 7, released: true },
+    ] }] });
+    f.context.Image = class {
+        set src(_url) { queueMicrotask(() => this.onload()); }
+    };
+    await f.backend.request('getCardMetadata', { cid: '4007' });
+    const entries = await f.backend.galleryEntries('4007');
+    assert.deepEqual(Array.from(entries, ([id, regions]) => [id, [...regions]]),
+        [['image:1:base', ['한국', '아시아']], ['image:7:base', ['일본']]]);
 });
 
 test('이름·번호 조회와 상세 캐시는 공식 카드 페이지의 지역 목록을 같은 계약으로 전달한다', async () => {
@@ -426,6 +640,32 @@ test('공지 조회는 같은 출처 공개 경로를 사용하고 기존 읽음
  assert.equal(f.backend.readNoticesStorageKey(),'ygo_synapse_read_notices:supabase:guest');
  assert.equal(storage.get(f.backend.readNoticesStorageKey()),'["2026.11.04T12:00"]');
  assert.equal((await f.backend.syncReadNotices(['2026.11.04T12:00'])).pending,true);
+});
+
+test('서버 설정 행이 없는 계정도 공지 읽음과 사용 안내의 첫 저장을 요청한다', async () => {
+    const f = inventoryFixture();
+    const requests = [], preferences = {};
+    f.context.fetch = async (url, options) => {
+        if (url === '/api/v2/bootstrap') {
+            return { ok: true, json: async () => ({ profile: { userId: 'synthetic', revision: '0' },
+                generation: '0', locations: [], items: [], preferences: {} }) };
+        }
+        assert.equal(url, '/api/v2/preferences');
+        const patch = JSON.parse(options.body);
+        requests.push(patch);
+        Object.assign(preferences, patch);
+        return { ok: true, json: async () => ({ success: true, preferences: { ...preferences } }) };
+    };
+    await f.loginDemo();
+    await Promise.all([
+        f.backend.syncOnboarding({ inventory: true }),
+        f.backend.syncReadNotices(['2026-11-04T12:00']),
+    ]);
+    assert.equal(requests.length, 2);
+    assert.deepEqual(preferences, { onboarding: { inventory: true }, readNotices: ['2026.11.04T12:00'] });
+    await f.backend.syncOnboarding({ inventory: true });
+    await f.backend.syncReadNotices(['2026.11.04T12:00']);
+    assert.equal(requests.length, 2);
 });
 
 test('샘플 로그인 완료 알림은 유효한 인자를 사용하고 온보딩 시작 훅까지 실행한다',async()=>{

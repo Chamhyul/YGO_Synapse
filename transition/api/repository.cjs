@@ -18,13 +18,14 @@ function autocompleteKeys(query, hangul) {
   if (tokens.length === 1) return tokens;
   return [...new Set(tokens.slice(1).map((token, index) => tokens[index] + token))];
 }
-const itemSelect = `select i.id, i.variant_id::text as "variantId", v.rarity_id::text as "rarityId", i.location_id as "locationId", i.quantity::text,
+const itemProjection = `select i.id, i.variant_id::text as "variantId", v.rarity_id::text as "rarityId", i.location_id as "locationId", i.quantity::text,
   p.cid::text, p.id::text as "printingId", coalesce(i.import_details->>'number',p.number,i.unresolved_details->>'number') as number,
   p.number_status as "numberStatus", p.locale,
   case when i.import_key is not null then coalesce(i.import_details,i.unresolved_details) end as "importDetails",
   coalesce(l.name, i.unresolved_details->>'name', '미확인 카드') as name,
   coalesce(rl.label, native_rl.label, r.display_code, i.unresolved_details->>'rarity', '미확인') as rarity,
-  coalesce(src.artwork_id::text,'source:'||src.id::text) as "artworkId", src.id::text as "artworkSourceId", src.official_ciid as "sourceCiid", v.is_active as "isActive", s.name as "locationName", pk.name as "packName"
+  coalesce(src.artwork_id::text,'source:'||src.id::text) as "artworkId", src.id::text as "artworkSourceId", src.official_ciid as "sourceCiid", v.is_active as "isActive", s.name as "locationName", pk.name as "packName"`;
+const itemTables = `
   from app.inventory_items i join app.storage_locations s on s.id=i.location_id
   left join catalog.printing_variants v on v.id=i.variant_id
   left join catalog.artwork_sources src on src.id=v.artwork_source_id
@@ -34,6 +35,9 @@ const itemSelect = `select i.id, i.variant_id::text as "variantId", v.rarity_id:
   left join catalog.rarities r on r.id=v.rarity_id
   left join catalog.rarity_labels rl on rl.rarity_id=r.id and rl.locale='ko' and rl.is_preferred
   left join catalog.rarity_labels native_rl on native_rl.rarity_id=r.id and native_rl.locale=p.locale and native_rl.is_preferred`;
+const itemSelect = itemProjection + itemTables;
+const importItemSelect = itemProjection + `, p.number as "catalogNumber", src.locale as "sourceLocale",
+  src.image_ciid as "sourceImageCiid", src.image_variant as "sourceImageVariant"` + itemTables;
 const bootstrapStateSql=`
         select s.user_id as "userId",p.nickname,p.created_at as "createdAt",
           coalesce(h.revision,0)::text as revision,coalesce(h.generation,0)::text as generation,
@@ -198,7 +202,8 @@ function createRepository(db) {
       const state = await requireRegistered(client, uid);
       await requireImportCoverage(client);
       checkGeneration(state.generation, generation);
-      const result = await storeImportRows(client, uid, parsed, state.revision);
+      const result = await storeImportRows(client, uid, parsed, state.revision,
+        (connection,ids)=>items(connection,ids,importItemSelect));
       const completed = await client.query(`
         update app.inventory_import_receipts set status='completed',result=$3
         where user_id=$1 and operation_id=$2 and status='reserved'`, [uid,identity.operationId,result]);
@@ -222,9 +227,9 @@ function createRepository(db) {
     try { return await work; }
     finally { sheetImports.delete(key); }
   }
-  async function items(client, ids) {
+  async function items(client, ids, select = itemSelect) {
     const where = ids ? ' where i.id=any($1::uuid[])' : '';
-    return (await client.query(itemSelect + where + ' order by i.id', ids ? [ids] : [])).rows;
+    return (await client.query(select + where + ' order by i.id', ids ? [ids] : [])).rows;
   }
   async function summary(client) {
     return (await client.query(`select coalesce(sum(quantity),0)::text as quantity,

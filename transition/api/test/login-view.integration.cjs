@@ -1,5 +1,5 @@
 'use strict';
-const{test,before,after}=require('node:test'),assert=require('node:assert/strict'),{randomUUID,createHash}=require('node:crypto'),{Pool}=require('pg'),http=require('node:http'),{gunzipSync}=require('node:zlib'),{performance}=require('node:perf_hooks');
+const{test,before,after}=require('node:test'),assert=require('node:assert/strict'),{randomUUID,createHash}=require('node:crypto'),{Pool}=require('pg'),http=require('node:http'),{gunzipSync}=require('node:zlib');
 const{createDatabase}=require('../db.cjs'),{createRepository}=require('../repository.cjs'),{createServer}=require('../server.cjs'),model=require('../../../public/backend/inventory-state.js');
 let admin,db,repo,app,member;let businessQueries=0;const users=new Map(),locales=model.locales;
 const plain=x=>JSON.parse(JSON.stringify(x)),hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
@@ -91,15 +91,20 @@ test('새 HTTP 경로도 App Check·인증·입력을 검증하고 서버 UID만
  const value=await request(uid,'registration?includeUserData=true&initialView=inventory-v1&uid=foreign');assert.equal(value.status,200);assert.equal(value.body.initialView.profile.userId,uid);assert(!Object.hasOwn(value.body,'initialData'));assert(!JSON.stringify(value.body).includes('provider_account_id'));
  assert.equal((await db.withUser(uid,c=>c.query('select id from app.inventory_items where user_id=$1',[users.get(1000)]),{readOnly:true})).rows.length,0);
 });
-test('같은 합성 DB와 실제 압축 HTTP에서 기존 전체 결과를 보존하고 요청·크기·시간을 교차 비교한다',async t=>{
+test('보유 수량별 압축 HTTP의 표시 결과가 같고 초기 뷰는 HTTP 요청 한 번으로 반환한다',async t=>{
  const records=[];
- async function load(count,mode){const uid=users.get(count),queriesBefore=businessQueries,start=performance.now(),r=await request(uid,'registration?includeUserData=true&inventoryLocale=ko&'+(mode==='after'?'initialView=inventory-v1':'includeInventoryCatalog=true&inventoryCatalogEncoding=rows-v1'));assert.equal(r.status,200);let requests=1,wireBytes=r.wireBytes,decodedBytes=r.decodedBytes,rows;
+ async function load(count,mode){const uid=users.get(count),queriesBefore=businessQueries,r=await request(uid,'registration?includeUserData=true&inventoryLocale=ko&'+(mode==='after'?'initialView=inventory-v1':'includeInventoryCatalog=true&inventoryCatalogEncoding=rows-v1'));assert.equal(r.status,200);let requests=1,wireBytes=r.wireBytes,decodedBytes=r.decodedBytes,rows;
  if(mode==='after'){const view=r.body.initialView;rows=displayRows(view,model.projectedCards(model.validate(view,uid)),'ko');}
  else{const data=r.body.initialData,seed=data.inventoryCatalog,encoded=seed.rows;const decode=row=>!Array.isArray(row)?row:row[0]===-1?row.slice(1).map(decode):Object.fromEntries(encoded.schemas[row[0]].map((key,i)=>[key,decode(row[i+1])]));const groups=encoded?decode(encoded.data):seed.groups,cards=groups.flatMap(g=>g.cards.map(c=>({...c,rarities:g.rarities}))),ids=[...new Set(data.items.map(i=>i.cid).filter(Boolean))].slice(100),pending=[];
  for(let off=0;off<ids.length;off+=100){const group=[];for(let i=0;i<4&&off+i*25<ids.length;i++)group.push({index:i,cids:ids.slice(off+i*25,off+(i+1)*25)});pending.push(group);}
  let next=0;await Promise.all(Array.from({length:Math.min(2,pending.length)},async()=>{while(next<pending.length){const groups=pending[next++],value=await request(uid,'catalog/inventory-batches',{body:{groups,wireFormat:'shared-rarities-v1'}});assert.equal(value.status,200);requests++;wireBytes+=value.wireBytes;decodedBytes+=value.decodedBytes;cards.push(...value.body.groups.flatMap(g=>g.cards.map(c=>({...c,rarities:g.rarities}))));}}));rows=displayRows(data,cards,'ko');}
- return{mode,count,businessQueries:businessQueries-queriesBefore,ms:performance.now()-start,requests,wireBytes,decodedBytes,hash:hash(rows)};}
- for(const count of [0,1,64,100,1000]){await load(count,'before');await load(count,'after');for(let round=0;round<5;round++){const pair=[];for(const mode of round%2?['after','before']:['before','after']){const row=await load(count,mode);records.push({...row,round});pair.push(row);}assert.equal(pair[0].hash,pair[1].hash);assert.equal(pair.find(r=>r.mode==='after').requests,1);}}
- const summary=[];for(const count of [0,1,64,100,1000])for(const mode of ['before','after']){const rows=records.filter(r=>r.count===count&&r.mode===mode),times=rows.map(r=>r.ms).sort((a,b)=>a-b);summary.push({count,mode,medianMs:times[2],requests:rows[0].requests,businessQueries:rows[0].businessQueries,wireBytes:rows[0].wireBytes,decodedBytes:rows[0].decodedBytes});}
- t.diagnostic(JSON.stringify({method:'isolated Docker synthetic1000 cards,8printings/3variants,10names; actual gzip HTTP; 1warmup+5interleaved pairs; fake Firebase identity/AppCheck verification, no production speed claim',summary,equal:true}));
+ return{mode,count,businessQueries:businessQueries-queriesBefore,requests,wireBytes,decodedBytes,hash:hash(rows)};}
+ for(const count of [0,1,64,100,1000]){
+   const before=await load(count,'before');
+   const after=await load(count,'after');
+   assert.equal(after.hash,before.hash);
+   assert.equal(after.requests,1);
+   records.push(before,after);
+ }
+ t.diagnostic(JSON.stringify(records.map(({hash,...response})=>response)));
 });

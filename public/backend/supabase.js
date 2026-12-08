@@ -28,7 +28,26 @@ const client=(()=>{
  const printingById=(card,id)=>{if(!card)return;let map=printingsByCard.get(card);if(!map){map=new Map(card.printings.map(p=>[p.id,p]));printingsByCard.set(card,map);}return map.get(id);};
  const packNumberKey=p=>`${p.number||'번호 없음'} (${p.packName} · ${p.locale} · ${p.id})`.toUpperCase();
  const matchesNumber=(p,key)=>[numberKey(p),packNumberKey(p)].some(value=>value.toUpperCase()===String(key).toUpperCase());
- const printingFor=(card,key)=>card?.printings.find(p=>matchesNumber(p,key));
+ function registrationPrintings(card,key){
+  const value=String(key||'').trim().toUpperCase();
+  return card?.printings.filter(p=>value && (matchesNumber(p,value) || p.number?.toUpperCase()===value)) || [];
+ }
+ function registrationNumberOptions(card,printings){
+  const counts=new Map(),positions=new Map();
+  const labels=printings.map(p=>{
+   const label=numberKey(p);
+   counts.set(label,(counts.get(label)||0)+1);
+   return label;
+  });
+  return printings.map((printing,index)=>{
+   const label=labels[index];
+   if(counts.get(label)===1)return {val:`printing:${printing.id}`,text:label};
+   const rarities=[...new Set(card.variants.filter(v=>v.printingId===printing.id).map(v=>root.getLocalizedRarity?.(v.rarityId)).filter(Boolean))];
+   const position=(positions.get(label)||0)+1;
+   positions.set(label,position);
+   return {val:`printing:${printing.id}`,text:`${label} · 수록 ${position}${rarities.length?` (${rarities.join(', ')})`:''}`};
+  });
+ }
  const artworkSlots=new WeakMap();
  function slots(card){
   if(!card)return new Map();const locale=UIStore.currentRegion||'ko';let cache=artworkSlots.get(card);if(cache?.locale===locale)return cache.map;
@@ -112,21 +131,95 @@ const client=(()=>{
   membershipRequest=request;
   return request.promise;
  }
- function row(item){const card=cardFor(item.cid),p=printingById(card,item.printingId),raw=item.importDetails;return [raw?.name||item.name,raw?.number||(p?numberKey(p):item.number||'미확인 수록'),raw?.rarity||item.rarityId||item.rarity,Number(item.quantity),item.locationName,raw?.illustration||(item.artworkId?artSlot(card,{artworkId:item.artworkId}):'미확정'),item.cid||'',item.id,item.printingId,item.variantId,item.locationId];}
+ const unmatchedRarityPrefix='unmatched-rarity:';
+ function row(item){
+  const card=cardFor(item.cid),p=printingById(card,item.printingId),raw=item.importDetails;
+  const rarity=item.rarityId!=null ? String(item.rarityId)
+   : unmatchedRarityPrefix+(raw?.rarity || item.rarity || '미확인');
+  return [raw?.name||item.name,raw?.number||(p?numberKey(p):item.number||'미확인 수록'),rarity,Number(item.quantity),item.locationName,
+   raw?.illustration||(item.artworkId?artSlot(card,{artworkId:item.artworkId}):'미확정'),item.cid||'',item.id,item.printingId,item.variantId,item.locationId];
+ }
  function snapshot(){return store.cached(UIStore.currentRegion||'ko',buildSnapshot);}
+ function inventoryRarityLabel(key){
+  if(typeof key!=='string')return;
+  if(key.startsWith(unmatchedRarityPrefix))return key.slice(unmatchedRarityPrefix.length);
+  return snapshot().inventoryDisplaySummary.rarityLabels.get(key);
+ }
+ function inventoryCsvEntry(itemId){
+  const item=state.items.get(itemId);
+  if(!item)return;
+  if(item.variantId==null)return {catalogRef:'v1:unmatched'};
+  const card=cardFor(item.cid), printing=printingById(card,item.printingId);
+  const number=printing ? printing.number : item.catalogNumber===undefined ? item.number : item.catalogNumber;
+  const name=card?.localizations?.find(entry=>entry.locale===UIStore.currentRegion)?.name
+   || card?.localizations?.find(entry=>entry.locale===item.locale)?.name || item.name;
+  const ids=[item.variantId,item.cid,item.printingId,item.artworkSourceId,item.rarityId];
+  const catalogRef=ids.every(id=>/^[1-9]\d{0,17}$/.test(id)) && Number.isSafeInteger(item.sourceCiid) ? `v1:${ids.join(':')}` : undefined;
+  return {name,number:number||'번호 없음',illustration:item.sourceCiid, catalogRef};
+ }
+ function inventoryPrintingLabel(card,printingId){
+  const printing=printingById(card,printingId);
+  return printing ? numberKey(printing) : undefined;
+ }
+ function managementInventory(entries){
+  const groupsByIdentity=new Map();
+  for(const [item,fields] of entries){
+   const card=cardFor(item.cid), printing=printingById(card,item.printingId);
+   const base=String(printing ? printing.number || '번호 없음' : fields[1]).trim().toUpperCase();
+   const key=item.printingId!=null?'printing:'+item.printingId:'item:'+item.id;
+   const rank=printing ? 2 : item.importDetails ? 0 : 1;
+   if(!groupsByIdentity.has(key))groupsByIdentity.set(key,{rows:[],rank:-1});
+   const group=groupsByIdentity.get(key);
+   if(rank>group.rank)Object.assign(group,{base,rank,label:printing ? [printing.packName,printing.locale?.toUpperCase()].filter(Boolean).join(' · ') : fields[0]});
+   const variant=item.sourceCiid==null && item.variantId!=null ? card?.variants.find(entry=>entry.id===item.variantId) : null;
+   const sources=card?.artworks.find(art=>art.id===(item.artworkId ?? variant?.artworkId))?.sources;
+   const sourceId=item.artworkSourceId ?? variant?.artworkSourceId;
+   const source=sources?.find(art=>art.id===sourceId) ?? sources?.find(art=>art.locale===printing?.locale);
+   const illustration=item.variantId!=null ? String(item.sourceCiid ?? variant?.sourceCiid ?? source?.ciid ?? fields[5]) : fields[5];
+   const choice=fields.slice();
+   choice[5]=illustration;
+   group.rows.push(choice);
+  }
+  const byNumber=new Map();
+  for(const [key,group] of groupsByIdentity){
+   if(!byNumber.has(group.base))byNumber.set(group.base,[]);
+   byNumber.get(group.base).push([key,group]);
+  }
+  const cards=[],numbersByName=new Map(),usedNumbers=new Set();
+  for(const [base,groups] of byNumber){
+   for(const [,group] of groups.sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true}))){
+    const label=groups.length===1 ? base : `${base} (${group.label || '수록'})`;
+    let number=label, copy=1;
+    while(usedNumbers.has(number.toUpperCase()) || (number!==base && byNumber.has(number.toUpperCase())))number=`${label} · ${++copy}`;
+    usedNumbers.add(number.toUpperCase());
+    for(const fields of group.rows){
+     fields[1]=number;
+     cards.push(Object.freeze(fields));
+     if(!numbersByName.has(fields[0]))numbersByName.set(fields[0],new Set());
+     numbersByName.get(fields[0]).add(number.toUpperCase());
+    }
+   }
+  }
+  return {cards:Object.freeze(cards),numbers:[...usedNumbers].sort(),numbersByName};
+ }
  function buildSnapshot(){
-  const allCards=[],displayLocations=new Map(),rarities={};let amount=0;
+  const allCards=[],managementEntries=[],displayLocations=new Map(),kindKeys=new Set(),rarities={},rarityLabels=new Map();let amount=0;
   for(const item of state.items.values()){
    const fields=row(item);allCards.push(Object.freeze(fields));amount+=fields[3];
+   if(item.rarityId!=null && item.rarity)rarityLabels.set(fields[2],item.rarity);
    if(fields[3]>0){
-    const loc=String(fields[4]).trim(),number=String(fields[1]).trim().toUpperCase(),rarity=String(fields[2]).trim();
-    if(loc){if(!displayLocations.has(loc))displayLocations.set(loc,new Set());displayLocations.get(loc).add(number);}
+    const loc=String(fields[4]).trim(),rarity=String(fields[2]).trim();
+    const kind=item.printingId!=null ? 'printing:'+item.printingId : JSON.stringify([String(fields[0]).trim(),String(fields[1]).trim().toUpperCase()]);
+    kindKeys.add(kind);
+    managementEntries.push([item,fields]);
+    if(loc){if(!displayLocations.has(loc))displayLocations.set(loc,new Set());displayLocations.get(loc).add(kind);}
     if(rarity)rarities[rarity]=(rarities[rarity]||0)+fields[3];
    }
   }
   return {success:true,...state.account,nickname:state.profile?.nickname||state.profile?.userId||'',createdAt:state.profile?.createdAt||null,
    allCards:Object.freeze(allCards),amount,locations:Object.fromEntries(state.locations.map(l=>[l.name,[]])),rarities:{},
-   inventoryDisplaySummary:{version:1,amount,locations:Object.fromEntries([...displayLocations].map(([name,numbers])=>[name,[...numbers]])),rarities},
+   inventoryDisplaySummary:{version:1,amount,kindCount:kindKeys.size,locations:Object.fromEntries([...displayLocations].map(([name,kinds])=>[name,[...kinds]])),rarities,rarityLabels},
+   managementInventory:managementInventory(managementEntries),
    settings:{...state.preferences,nickname:state.profile?.nickname||state.profile?.userId||'',membership:state.account?.membership||{status:'unknown'}}};
  }
  function receive(value){
@@ -142,19 +235,41 @@ const client=(()=>{
   state.profile.revision=value.revision;snapshotRevision=value.revision;
  }
  function applyImportDelta({ inventoryDelta:change, importedItems }){
-  if(!change || !state.profile || state.pending.size || refreshedInventory!==inventoryRefresh
+  if(!change || (change.version!==undefined && change.version!==2) || !state.profile || state.pending.size || refreshedInventory!==inventoryRefresh
     || change.fromRevision!==state.profile.revision || change.revision!==String(BigInt(change.fromRevision)+1n)
     || !Array.isArray(importedItems) || !Array.isArray(change.items) || !Array.isArray(change.locations)
     || importedItems.length!==change.items.length)return false;
   const locations=new Map(state.locations.map(location=>[location.id,location]));
   for(const location of change.locations)locations.set(location.id,location);
   if(change.items.some(item=>!locations.has(item.locationId)))return false;
-  for(const [index,item] of change.items.entries()){
+  const imported=change.items.map((item,index)=>{
    const original=importedItems[index];
-   state.items.set(item.id,{...item,cid:original.cid,locationName:locations.get(item.locationId).name,importDetails:{
-    name:item.name??original.name,number:original.cardNo,rarity:original.rarity,illustration:original.illustration,
-   }});
-  }
+   const previous=state.items.get(item.id);
+   if(change.version===2){
+    if(!item.importDetails || (item.variantId!=null && (!item.rarityId || !item.artworkId || !item.artworkSourceId)))return null;
+    return {...item,locationName:locations.get(item.locationId).name};
+   }
+   const sameItem=previous?.variantId===item.variantId ? previous : undefined;
+   const card=cardFor(original.cid);
+   const cached=card?.variants?.find(variant=>variant.id===item.variantId);
+   const artworkId=item.artworkId ?? sameItem?.artworkId ?? cached?.artworkId;
+   const artworkSourceId=item.artworkSourceId ?? sameItem?.artworkSourceId ?? cached?.artworkSourceId;
+   const rarityId=item.rarityId ?? sameItem?.rarityId ?? cached?.rarityId;
+   // 구형 서버는 보유 변형 메타데이터를 생략한다. 정확한 그림·레어도를 복원할 수 없으면 전체를 조회한다.
+   if(item.variantId!=null && (rarityId==null || artworkId==null || artworkSourceId==null))return null;
+   const printing=printingById(card,item.printingId);
+   return {...sameItem,...item,rarityId,artworkId,artworkSourceId,
+    sourceCiid:item.sourceCiid ?? sameItem?.sourceCiid ?? cached?.sourceCiid,
+    rarity:item.rarity ?? sameItem?.rarity ?? cached?.rarity,
+    catalogNumber:printing?.number ?? sameItem?.catalogNumber,
+    cid:original.cid,locationName:locations.get(item.locationId).name,
+    importDetails:sameItem?.importDetails ?? {
+     name:item.name??original.name,number:original.cardNo,rarity:original.rarity,illustration:original.illustration,
+    },
+   };
+  });
+  if(imported.some(item=>item===null))return false;
+  for(const item of imported)state.items.set(item.id,item);
   state.locations=[...locations.values()].sort((a,b)=>a.position-b.position);
   state.profile.revision=change.revision;
   snapshotRevision=change.revision;
@@ -182,19 +297,22 @@ const client=(()=>{
   const linkLocale=cardLocales.includes(UIStore.currentRegion)?UIStore.currentRegion:cardLocales[0]||UIStore.currentRegion||'ko';
   return {success:true,cid:card.cid,name:card.name,info,isFull:card.inventoryOnly!==true,cachedAt:Date.now(),linkData:{id:card.cid,locale:linkLocale,locales:cardLocales},sqlArtworks:card.artworks};
  }
- function searchResult(card,key,matchedNumber){
+ function searchResult(card,key,matchedNumber,printingId){
   if(!card)return {success:false,isError:true,name:'카드 확인하세요',message:'카탈로그에서 카드를 찾을 수 없습니다.'};
-  const printings=card.printings.filter(p=>card.variants.some(v=>v.printingId===p.id)&&(matchedNumber ? p.number?.toUpperCase()===matchedNumber.toUpperCase() : !key?p.locale===UIStore.currentRegion:matchesNumber(p,key))),variants=card.variants.filter(v=>printings.some(p=>p.id===v.printingId));
+  const matching=printingId ? [printingById(card,printingId)] : key ? registrationPrintings(card,key) : null;
+  const printings=card.printings.filter(p=>card.variants.some(v=>v.printingId===p.id)&&(matching ? matching.includes(p) : matchedNumber ? p.number?.toUpperCase()===matchedNumber.toUpperCase() : p.locale===UIStore.currentRegion)),variants=card.variants.filter(v=>printings.some(p=>p.id===v.printingId));
   const number=p=>matchedNumber || (key && packNumberKey(p)===String(key).toUpperCase()) ? packNumberKey(p) : numberKey(p);
-  return {...metadata(card),numbers:printings.map(number),illustrations:[...new Set(variants.map(v=>artSlot(card,v)))],rarities:['레어도',...new Set(variants.map(v=>v.rarityId))],raritiesByNo:Object.fromEntries(printings.map(p=>[number(p),['레어도',...new Set(variants.filter(v=>v.printingId===p.id).map(v=>v.rarityId))]]))};
+  const numberOptions=registrationNumberOptions(card,matching?card.printings.filter(p=>card.variants.some(v=>v.printingId===p.id)):printings);
+  return {...metadata(card),numbers:printings.map(number),numberOptions,printingId:printings.length===1?printings[0].id:null,illustrations:[...new Set(variants.map(v=>artSlot(card,v)))],rarities:['레어도',...new Set(variants.map(v=>v.rarityId))],raritiesByNo:Object.fromEntries(printings.map(p=>[number(p),['레어도',...new Set(variants.filter(v=>v.printingId===p.id).map(v=>v.rarityId))]]))};
  }
- function registrationOptions(cid,number){
+ function registrationOptions(cid,number,printingId){
   const card=cardFor(cid);
   if(!card || card.projectionOnly || card.inventoryOnly)return;
-  number=String(number||'').trim();
-  const printingIds=new Set(card.printings.filter(p=>number && matchesNumber(p,number)).map(p=>p.id));
-  const variants=card.variants.filter(v=>printingIds.has(v.printingId));
-  return {illustrations:[...new Set(variants.map(v=>artSlot(card,v)))],
+  const candidates=printingId==null?registrationPrintings(card,number):[printingById(card,printingId)];
+  const printing=candidates.length===1?candidates[0]:null;
+  const variants=printing?card.variants.filter(v=>v.printingId===printing.id):[];
+  const illustrationArtworks=Object.fromEntries(variants.map(v=>[artSlot(card,v),v.artworkId]));
+  return {printingId:printing?.id ?? null,illustrationArtworks,illustrations:Object.keys(illustrationArtworks),
    rarities:['레어도',...new Set(variants.map(v=>v.rarityId))]};
  }
  function index(){
@@ -395,7 +513,8 @@ const client=(()=>{
   const card=await ensureCard(cid);
   const printings=card.printings.filter(p=>p.number?.toUpperCase()===number.toUpperCase()
    && card.variants.some(v=>v.printingId===p.id));
-  return {name:card.name,number:printings.length===1?(numberCounts.get(number)===1?printings[0].number:packNumberKey(printings[0])):null,multiple:printings.length>1};
+  const printing=printings.length===1?printings[0]:null;
+  return {name:card.name,number:printing?numberKey(printing):null,printingId:printing?.id,multiple:printings.length>1};
  }
  async function find(query){const result=await search(query,{limit:100});await Promise.all(result.cards.map(c=>ensureCard(c.cid)));return result.cards.map(c=>cardFor(c.cid));}
  async function resolveDeckCardIds(names){
@@ -518,10 +637,16 @@ const client=(()=>{
   if(typeof OnboardingManager !== 'undefined')OnboardingManager.authChanged(true);return user;
  }
  async function command(input,pendingKey){
-  const token=state.token, epoch=resetEpoch;
+  const token=state.token, epoch=resetEpoch, sessionEpoch=store.root.session.epoch;
   let pending=state.pending.get(pendingKey);if(!pending){pending={...input,requestId:crypto.randomUUID()};state.pending.set(pendingKey,pending);}
   const forget=()=>{if(state.pending.get(pendingKey)===pending)state.pending.delete(pendingKey);};
-  try{const value=await api('inventory/commands',pending);forget();if(token===state.token && epoch===resetEpoch)delta(value);return value;}catch(error){if(error.status&&error.status<500)forget();throw error;}
+  try{
+   const value=await api('inventory/commands',pending);
+   if(!value?.success || value.requestId!==pending.requestId || typeof value.revision!=='string' || !/^\d+$/.test(value.revision)
+    || !Array.isArray(value.changed) || !Array.isArray(value.deleted))throw Error('저장 결과를 확인할 수 없습니다.');
+   if(token===state.token && epoch===resetEpoch && sessionEpoch===store.root.session.epoch)delta(value);
+   forget();return value;
+  }catch(error){if(error.status&&error.status<500)forget();throw error;}
  }
  async function location(name){let found=state.locations.find(l=>l.name===name);if(!found){const token=state.token,epoch=resetEpoch;found=(await api('locations',{name})).location;if(token!==state.token||epoch!==resetEpoch)throw Object.assign(Error('INVENTORY_GENERATION_CHANGED'),{status:409});state.locations=[...state.locations,found];}return found;}
  async function deleteLocation(name, expectedVersion){
@@ -567,7 +692,12 @@ const client=(()=>{
   for(const cid of new Set(rows.map(row=>String(row[6]||'')).filter(Boolean)))if(cardFor(cid)?.projectionOnly)await ensureCard(cid);
   const token=state.token, uid=state.profile?.userId;
   if(!token||!uid)throw Error('로그인 정보를 확인해 주세요.');
-  const pendingKey=JSON.stringify(['addCards',rows]);
+  const operationRows=rows.map(row=>{
+   const selection=row[7];
+   return selection?.printingId && selection.artworkId
+    ? [row[6],selection.printingId,selection.artworkId,row[2],row[3],row[4]] : row;
+  });
+  const pendingKey=JSON.stringify(['addCards',operationRows]);
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([uid,pendingKey])));
   const storageKey='synapse-sql-add-request:'+Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
   if(token!==state.token)throw Error('서비스 계정이 변경되었습니다.');
@@ -585,10 +715,12 @@ const client=(()=>{
     if(typeof attempt?.requestId!=='string' || typeof attempt.generation!=='string')throw Error();
     if(!saved)sessionStorage.setItem(storageKey,JSON.stringify(attempt));
    }catch(_){throw Error('등록 요청을 보관할 수 없습니다. 브라우저 저장 설정을 확인해 주세요.');}
-   payload={...attempt,rows:rows.map(([name,number,rarity,quantity,location,illustration,cid])=>{
-    const card=cardFor(cid)||state.cards.find(candidate=>candidate.name===name&&printingFor(candidate,number));
-    const printing=printingFor(card,number);
-    const variants=card?.variants.filter(v=>v.printingId===printing?.id&&v.rarityId===String(rarity)&&artSlot(card,v)===String(illustration))||[];
+   payload={...attempt,rows:rows.map(([name,number,rarity,quantity,location,illustration,cid,selection])=>{
+    const card=selection?cardFor(cid):cardFor(cid)||state.cards.find(candidate=>candidate.name===name&&registrationPrintings(candidate,number).length===1);
+    const candidates=selection?[printingById(card,selection.printingId)]:registrationPrintings(card,number);
+    const printing=candidates.length===1?candidates[0]:null;
+    const variants=printing?card.variants.filter(v=>v.printingId===printing.id&&v.rarityId===String(rarity)
+      && (selection ? v.artworkId===selection.artworkId : artSlot(card,v)===String(illustration))):[];
     return {variantId:variants.length===1?variants[0].id:null,location,quantity:Number(quantity)};
    })};
    state.pending.set(pendingKey,payload);
@@ -621,35 +753,89 @@ const client=(()=>{
    throw error;
   }
  }
+ function managementItems(request,qty){
+  if(!Number.isSafeInteger(qty) || qty<1)throw Error('INVALID_QUANTITY');
+  const target=request.selection, selectedLoc=request.currentLoc||request.loc;
+  if(target && (!target.locationId || Boolean(target.variantId)===Boolean(target.itemId)))throw Error('INVENTORY_ITEM_CHANGED');
+  const source=state.locations.find(location=>target?.locationId ? location.id===target.locationId : location.name===selectedLoc);
+  if(!source)throw Error('INVENTORY_ITEM_CHANGED');
+  const candidates=[...state.items.values()].filter(item=>{
+   if(item.locationId!==source.id || (request.itemId && request.itemId!==item.id))return false;
+   if(target)return target.variantId ? target.variantId===item.variantId : target.itemId===item.id && item.variantId==null;
+   if(request.cid && item.cid && String(item.cid)!==String(request.cid))return false;
+   const fields=row(item),name=request.name||request.cardName;
+   return (item.variantId!=null || !name || fields[0]===name)
+    && String(fields[1]).trim().toUpperCase()===String(request.cardNo).trim().toUpperCase()
+    && String(fields[2]).trim()===String(request.rarity) && String(fields[5]).trim()===String(request.illustration);
+  });
+  if((request.itemId || target) && !candidates.length)throw Error('INVENTORY_ITEM_CHANGED');
+  if(candidates.length>1 && (candidates[0].variantId==null || candidates.some(item=>item.variantId!==candidates[0].variantId))){
+   throw Error('AMBIGUOUS_INVENTORY_ITEM');
+  }
+  const parts=[];
+  let remaining=qty;
+  candidates.sort((a,b)=>Number(b.quantity)-Number(a.quantity) || a.id.localeCompare(b.id));
+  for(const item of candidates){
+   const quantity=Math.min(Number(item.quantity),remaining);
+   if(quantity>0)parts.push({itemId:item.id,quantity});
+   remaining-=quantity;
+   if(!remaining)break;
+  }
+  if(remaining)throw Error('INSUFFICIENT_QUANTITY');
+  return parts;
+ }
  async function management(action,data){
   const submitted=action==='moveCards'?data.moves:data.discards;const operationResults=[];
+  const operation=action==='moveCards'?'move':'discard';
+  const token=state.token, epoch=resetEpoch, sessionEpoch=store.root.session.epoch;
+  const current=()=>token===state.token && epoch===resetEpoch && sessionEpoch===store.root.session.epoch;
+  let needsConfirmation=false;
   for(const [requestIndex,entry]of submitted.entries()){
-   const r=Array.isArray(entry)?{name:entry[0],cardNo:entry[1],rarity:entry[2],qty:Number(entry[3]),loc:entry[4],illustration:entry[5],cid:entry[6]}:entry;
-   const qty=Number(r.moveQty??r.qty);const pendingKey=JSON.stringify([action,r]);
+   if(!current())break;
+   if(needsConfirmation){operationResults.push({requestIndex,status:'fail',failReason:'not_attempted',qty:0});continue;}
+   const r=Array.isArray(entry)?{name:entry[0],cardNo:entry[1],rarity:entry[2],qty:Number(entry[3]),loc:entry[4],illustration:entry[5],cid:entry[6],itemId:entry[7]}:entry;
+   const qty=Number(r.moveQty??r.qty);
+   const selection=r.selection ? [r.selection.locationId,r.selection.variantId,r.selection.itemId]
+    : [r.itemId,r.cid,r.name||r.cardName,r.cardNo,r.illustration,r.rarity,r.currentLoc||r.loc];
+   const planKey=JSON.stringify(['management',action,selection,r.targetLoc,qty]);
+   let plan=state.pending.get(planKey);
    try{
-    const source=state.locations.find(l=>l.name===(r.currentLoc||r.loc));
-    const requestedId=r.itemId??(Array.isArray(entry)?entry[7]:undefined);
-    const matches=item=>{
-     if(item.locationId!==source?.id)return false;
-     if(r.cid && String(item.cid)!==String(r.cid))return false;
-     const fields=row(item),name=r.name||r.cardName;
-     const sameName=!name || fields[0]===name || (!item.importDetails && cardFor(item.cid)?.localizations?.some(entry=>entry.name===name));
-     return sameName && fields[1].toUpperCase()===String(r.cardNo).toUpperCase()
-      && String(fields[2])===String(r.rarity) && fields[5]===String(r.illustration);
-    };
-    let item;
-    if(requestedId){
-     item=state.items.get(requestedId);
-     if(!item||!matches(item))throw Error('INVENTORY_ITEM_CHANGED');
-    }else{
-     const candidates=[...state.items.values()].filter(matches);
-     if(candidates.length>1)throw Error('AMBIGUOUS_INVENTORY_ITEM');
-     item=candidates[0];
+    if(!plan){
+     await inventorySnapshot();
+     if(!current())break;
+     const parts=managementItems(r,qty);
+     const locationId=operation==='move'?(await location(r.targetLoc)).id:undefined;
+     if(!current())break;
+     plan={parts,locationId,generation:state.generation,index:0,processedQty:0};
+     state.pending.set(planKey,plan);
     }
-    if(!item)throw Error('INSUFFICIENT_QUANTITY');
-    await command({action:action==='moveCards'?'move':'discard',itemId:item.id,quantity:qty,...(action==='moveCards'?{locationId:(await location(r.targetLoc)).id}:{})},pendingKey);
+    // 같은 변형이 한 위치에 여러 행으로 저장될 수 있다. 재시도는 동일한 행·수량으로 이어간다.
+    while(plan.index<plan.parts.length){
+     if(!current())break;
+     if(plan.generation!==state.generation)throw Error('INVENTORY_ITEM_CHANGED');
+     const part=plan.parts[plan.index];
+     await command({action:operation,...part,...(operation==='move'?{locationId:plan.locationId}:{})},JSON.stringify([planKey,plan.index]));
+     plan.processedQty+=part.quantity;
+     plan.index++;
+    }
+    if(!current())break;
+    state.pending.delete(planKey);
     operationResults.push({requestIndex,status:'success',qty});
-   }catch(error){operationResults.push({requestIndex,status:'fail',failReason:error.message==='INSUFFICIENT_QUANTITY'?'insufficient_qty':['AMBIGUOUS_INVENTORY_ITEM','INVENTORY_ITEM_CHANGED'].includes(error.message)?'invalid_no':!error.status||error.status>=500?'unconfirmed_result':'server_error',qty:0});}
+   }catch(error){
+    if(!current())break;
+    const code=error.code||error.message;
+    const failReason=code==='INSUFFICIENT_QUANTITY'?'insufficient_qty'
+     : ['AMBIGUOUS_INVENTORY_ITEM','INVENTORY_ITEM_CHANGED','NOT_FOUND'].includes(code)?'invalid_no'
+     : code==='INVALID_QUANTITY'?'invalid_qty':!error.status||error.status>=500?'unconfirmed_result':'server_error';
+    needsConfirmation=failReason==='unconfirmed_result';
+    if(needsConfirmation)inventoryRefresh++;
+    else {
+     state.pending.delete(planKey);
+     if(plan)state.pending.delete(JSON.stringify([planKey,plan.index]));
+    }
+    const processedQty=plan?.processedQty||0;
+    operationResults.push({requestIndex,status:processedQty?'partial':'fail',failReason,qty:processedQty});
+   }
   }
   return {...snapshot(),updatedItems:[],operationResults};
  }
@@ -743,7 +929,7 @@ const client=(()=>{
   }
   if(['migrateFromData','migrateFromSheet'].includes(action)){
    const token=state.token, search=new URLSearchParams(params);
-   if(data!=null)search.set('inventoryView','delta');
+   if(data!=null)search.set('inventoryView',state.inventoryCsvReferences?'delta-v2':'delta');
    const query=search.toString();
    const value=await api(action+(query?'?'+query:''),data??undefined);
    if(token===state.token && value.success && (data!=null || value.importRequest?.status==='completed') && !applyImportDelta(value))inventoryRefresh++;
@@ -755,16 +941,28 @@ const client=(()=>{
    await find(params.name||'');return searchResult(state.cards.find(c=>c.name===params.name||c.localizations?.some(l=>l.name===params.name)));
   }
   if(action==='searchCardByNo'){
-   let card=state.cards.find(c=>printingFor(c,params.cardNo));
-   if(!card||card.projectionOnly){await find(params.cardNo||'');card=state.cards.find(c=>!c.projectionOnly&&printingFor(c,params.cardNo));}
-   return searchResult(card,params.cardNo);
+   if(params.cid && params.printingId){
+    const card=await ensureCard(params.cid);
+    return searchResult(printingById(card,params.printingId)?card:null,params.cardNo,null,params.printingId);
+   }
+   let candidates=state.cards.filter(c=>!c.projectionOnly&&registrationPrintings(c,params.cardNo).length);
+   if(!candidates.length){await find(params.cardNo||'');candidates=state.cards.filter(c=>!c.projectionOnly&&registrationPrintings(c,params.cardNo).length);}
+   return searchResult(candidates.length===1?candidates[0]:null,params.cardNo);
   }
   if(action==='getCardMetadata'){const c=params.cid?await ensureCard(params.cid):(await find(params.name||params.cardNo||''))[0];return c?metadata(c):{success:false};}
   if(action==='getCardsMetaBatch'){const cards=await Promise.all((data?.cids||[]).map(ensureCard));return {success:true,results:Object.fromEntries(cards.map(c=>[c.cid,metadata(c).info]))};}
   if(action==='resolveCardNames')return {success:true,results:Object.fromEntries((data?.names||[]).map(name=>[name,state.cards.filter(c=>c.name===name).map(c=>c.cid)])),numberResults:Object.fromEntries((data?.numbers||[]).map(number=>[number,state.cards.filter(c=>c.printings.some(p=>numberKey(p)===number)).map(c=>({cid:c.cid,name:c.name}))])),metadata:Object.fromEntries(state.cards.map(c=>[c.cid,metadata(c).info]))};
   if(action==='addCards')return addCards(data.rows);
   if(['moveCards','discardCards'].includes(action))return management(action,data);
-  if(action==='updateUserSettings'){const token=state.token;const value=await api('preferences',data?.settings||{});if(token===state.token)state.preferences={...state.preferences,...value.preferences};return {success:true};}
+  if(action==='updateUserSettings'){
+   const token=state.token,epoch=store.root.session.epoch,settings=data?.settings||{};
+   const value=await api('preferences',settings);
+   if(token===state.token && epoch===store.root.session.epoch && value.preferences){
+    const applied=Object.fromEntries(Object.keys(settings).filter(key=>Object.hasOwn(value.preferences,key)).map(key=>[key,value.preferences[key]]));
+    state.preferences={...state.preferences,...applied};
+   }
+   return {success:true};
+  }
   if(action==='updateNickname'){state.profile={...state.profile,...(await api('profile',{nickname:data?.nickname||params.nickname})).profile};return {success:true,nickname:state.profile.nickname};}
   if(action==='searchPack'){
    const {packs}=await api('packs?'+new URLSearchParams({name:params.packName||''}),undefined,{includeToken:false});
@@ -791,8 +989,8 @@ const client=(()=>{
    return {success:true,cards:value.cards.map((card,i)=>{
     const selected=card.packPrintings[0];
     const printing=card.printings.find(p=>p.id===selected.id);
-    return {index:offset+i,cid:card.cid,name:card.name,
-     cardNo:selected.uniqueNumber?printing.number:packNumberKey(printing),info:metadata(card).info};
+    return {index:offset+i,cid:card.cid,name:card.name,printingId:printing.id,
+     cardNo:registrationNumberOptions(card,[printing])[0].text,info:metadata(card).info};
    }),nextOffset:offset+value.cards.length,isDone:offset+value.cards.length>=value.total};
   }
   if(action==='searchDeck'||action==='getDeckCards'){
@@ -806,8 +1004,8 @@ const client=(()=>{
   }
   return unavailable();
  }
- return {state,store,ready,login,loginFirebase,registration,dispatch,snapshot,metadata,artSlot,printingFor,registrationOptions,registrationSuggestions,registrationNumber,search,searchAutocomplete,ensureCard,resolveDeckCardIds,lookupPhotoCardNames,prepareMembershipEntry,requestMembership,applyMembershipResult,packSuggestions,fetchPackPage,
-  isQualifiedNumber:value=>state.cards.some(card=>card.printings.some(printing=>packNumberKey(printing)===value))};
+ return {inventoryPrintingLabel,state,store,ready,login,loginFirebase,registration,dispatch,snapshot,inventoryRarityLabel,inventoryCsvEntry,metadata,artSlot,registrationOptions,registrationSuggestions,registrationNumber,search,searchAutocomplete,ensureCard,resolveDeckCardIds,lookupPhotoCardNames,prepareMembershipEntry,requestMembership,applyMembershipResult,packSuggestions,fetchPackPage,
+  isQualifiedNumber:value=>state.cards.some(card=>card.printings.some(printing=>matchesNumber(printing,value)))};
 })();
 let registrationAppCheck;
 let previewPhotoAppCheck;
@@ -944,13 +1142,11 @@ function applyPhotoIllustration(input,item){
  const container=getActiveContainer(input);
  const rowData=JSON.parse(container?.dataset.cardData||'{}');
  if(String(rowData.linkData?.id)!==String(item.cid))return;
- const art=card.artworks.filter(candidate=>candidate.sources.some(source=>source.imageCiid===Number(item.ciid)&&source.imageVariant==='base'));
+ const art=card.artworks.filter(candidate=>item.artworkSlot
+   ? client.artSlot(card,{artworkId:candidate.id})===String(item.artworkSlot)
+   : candidate.sources.some(source=>source.imageCiid===Number(item.ciid)&&source.imageVariant==='base'));
  if(art.length!==1)return;
- const value=client.artSlot(card,{artworkId:art[0].id});
- const options=JSON.parse(input.closest('.custom-select-wrapper')?.dataset.options||'[]');
- if(!options.some(option=>String(option.val)===value))return;
- setIllustrationValue(input,value);
- onSelectionChange(input);
+ applyPageCardDataToRows({...rowData,photoArtworkId:art[0].id},container);
 }
 async function loadCatalog(state,sequence){
  const current=()=>sequence===searchSequence&&lastSearchState===state&&UIStore.mode==='search';
@@ -1004,8 +1200,20 @@ function inventoryArtworkUrl(cid, itemId) {
  if (!item?.artworkSourceId || String(item.cid) !== String(cid)) return null;
  const card = client.store.root.catalog.cards.get(String(cid));
  const artwork = card?.artworks.find(art => art.id === item.artworkId);
- const source = artwork?.sources.find(source => source.id === item.artworkSourceId);
+ const source = artwork?.sources.find(source => source.id === item.artworkSourceId) ?? {
+  id:item.artworkSourceId,cid:item.cid,locale:item.sourceLocale,ciid:item.sourceCiid,
+  imageCiid:item.sourceImageCiid,imageVariant:item.sourceImageVariant,
+ };
  return artworkImage(source)?.url ?? null;
+}
+
+function identifyOwnedRow(row) {
+ const item=client.state.items.get(row[7]);
+ if(!item?.printingId)return {printingKey:JSON.stringify(['original',row[0],row[1]])};
+ const catalog=client.store.root.catalog.cards.get(String(item.cid));
+ const number=client.inventoryPrintingLabel(catalog,item.printingId) || item.number || row[1];
+ const illustration=catalog && item.artworkId ? client.artSlot(catalog,item) : row[5];
+ return {printingKey:'printing:'+item.printingId,number,illustration,artworkKey:item.artworkSourceId,itemId:item.id};
 }
 
 function preloadArtwork(cid,id,options={}){
@@ -1044,10 +1252,16 @@ function onSelectionChange(input) {
  if(UIStore.mode!=='add'||input.dataset.field!=='illust')return;
  const container=getActiveContainer(input),data=JSON.parse(container?.dataset.cardData||'{}');
  const card=client.state.cards.find(c=>c.cid===String(data.linkData?.id));
- const number=(container?.querySelector('[data-field="no"]')?.value||'').trim();
- const p=client.printingFor(card,number);
- const art=card?.artworks.find(a=>Number(client.artSlot(card,{artworkId:a.id}))===Number(input.dataset.raw));
- const labels=[...new Set(card?.variants.filter(v=>v.printingId===p?.id&&v.artworkId===art?.id).map(v=>v.rarityId)||[])];
+ const selection=data.registrationSelection;
+ if(!selection)return;
+ const artworkId=data.illustrationArtworks?.[input.dataset.raw] ?? null;
+ data.registrationSelection={...selection,artworkId};
+ if(data.photoArtworkId===artworkId)delete data.photoArtworkId;
+ const serialized=JSON.stringify(data);
+ container.dataset.cardData=serialized;
+ const row=getRowFromInput(input);
+ if(row && row!==container)row.dataset.cardData=serialized;
+ const labels=[...new Set(card?.variants.filter(v=>v.printingId===selection.printingId&&v.artworkId===artworkId).map(v=>v.rarityId)||[])];
  const rare=container?.querySelector('[data-field="rare"]'),wrap=rare?.closest('.custom-select-wrapper');if(!wrap)return;
  wrap.dataset.options=JSON.stringify(labels.map(value=>({val:value,text:getLocalizedRarity(value)})));
  if(!labels.includes(rare.dataset.raw)){rare.value='';rare.dataset.raw='';}
@@ -1217,6 +1431,7 @@ function initAuth() {
   }
   client.state.auth=environment?.authMode==='firebase'?'firebase':'demo';
   client.state.nameAutocompleteContinuation=environment?.nameAutocompleteContinuation===true;
+  client.state.inventoryCsvReferences=environment?.inventoryCsvReferenceVersion===1;
   client.state.directLoginRead=productionHost && environment?.environment==='production'
    && environment.authMode==='firebase' && environment.loginReadDirectVersion===1;
   prepareLoginConnection();
@@ -1258,11 +1473,16 @@ async function preloadCard(cid, ids = []) {
 let onboardingSync = Promise.resolve();
 function syncOnboarding(value) {
  const token = client.state.token;
- if (!token || !client.state.preferences.onboarding) return Promise.resolve({pending:true});
+ const epoch = client.store.root.session.epoch;
+ if (!token || !client.state.profile) return Promise.resolve({pending:true});
  const keys = ['home','add','move','discard','inventory'];
  const patch = Object.fromEntries(keys.filter(key=>typeof value?.[key] === 'boolean').map(key=>[key,value[key]]));
- if (Object.keys(patch).every(key=>client.state.preferences.onboarding[key] === patch[key])) return Promise.resolve({success:true});
- onboardingSync = onboardingSync.catch(()=>{}).then(()=>token === client.state.token ? client.dispatch('updateUserSettings',{}, {settings:{onboarding:patch}}) : undefined);
+ onboardingSync = onboardingSync.catch(()=>{}).then(()=>{
+  if(token!==client.state.token || epoch!==client.store.root.session.epoch)return;
+  const saved=client.state.preferences.onboarding || {};
+  if(Object.keys(patch).every(key=>saved[key]===patch[key]))return {success:true};
+  return client.dispatch('updateUserSettings',{}, {settings:{onboarding:patch}});
+ });
  return onboardingSync;
 }
 let readSync = Promise.resolve();
@@ -1273,12 +1493,15 @@ function readNoticesStorageKey() {
 }
 function syncReadNotices(ids) {
  const token=client.state.token;
- // 구형 API에 미지원 필드를 보내지 않고, 적용된 bootstrap 응답부터 동기화한다.
- if(!token || !Array.isArray(client.state.preferences.readNotices))return Promise.resolve({pending:true});
+ const epoch=client.store.root.session.epoch;
+ if(!token || !client.state.profile)return Promise.resolve({pending:true});
  const patch=[...new Set(ids.filter(id=>typeof id==='string').map(id=>id.replace(/^(\d{4})-(\d{2})-(\d{2})T/,'$1.$2.$3T')).filter(id=>/^\d{4}\.\d{2}\.\d{2}T\d{2}:\d{2}$/.test(id)))].sort().reverse().slice(0,8);
- const same=patch.every(id=>client.state.preferences.readNotices.includes(id));
- if(same)return Promise.resolve({success:true});
- readSync=readSync.catch(()=>{}).then(()=>token===client.state.token?client.dispatch('updateUserSettings',{}, {settings:{readNotices:patch}}):undefined);
+ readSync=readSync.catch(()=>{}).then(()=>{
+  if(token!==client.state.token || epoch!==client.store.root.session.epoch)return;
+  const saved=client.state.preferences.readNotices || [];
+  if(patch.every(id=>saved.includes(id)))return {success:true};
+  return client.dispatch('updateUserSettings',{}, {settings:{readNotices:patch}});
+ });
  return readSync;
 }
 function getCardLinkData(cid) {
@@ -1358,14 +1581,17 @@ root.AppBackend = Object.freeze({
   get advertising(){return productionHost && client.state.auth==='firebase';},
   get accountLinking(){return productionHost && client.state.auth==='firebase';},
   get accountDeletion(){return productionHost && client.state.auth==='firebase';},
+  get inventoryCsvReferences(){return client.state.inventoryCsvReferences===true;},
   publicRefresh: false,
  }),
  syncOnboarding, readNoticesStorageKey, syncReadNotices, fetchNotices: () => client.dispatch('getNotices'),
  ready: client.ready, request: client.dispatch, initAuth, prepareSignIn, signIn, retrySignIn, signOut, refreshInitialData, notifyUnavailable,
  finishRegistration:client.loginFirebase,
  get inventoryState(){return {phase:client.store.root.session.phase,uid:client.store.root.session.uid,revision:client.state.profile?.revision,generation:client.state.generation,inventoryState:client.state.inventoryState};},
- getInventoryLocationNames:()=>client.state.locations.map(location=>location.name).sort(),
+ getInventoryLocationNames:()=>client.state.locations.map(location=>location.name).sort(), getInventoryRarityLabel:client.inventoryRarityLabel,
+ inventoryCsvEntry:client.inventoryCsvEntry,
  membershipEnabled:provider=>Boolean(client.state.firebaseUser && client.state.membershipProviders?.includes(provider)),
+ identifyOwnedRow,
  buildAuthPayload: () => ({}), refreshInventory: () => applyUserData(client.snapshot()),
  loadCatalog, prepareSuggestions, preloadArtwork, preloadCard, inventoryArtworkUrl, getCardLinkData, galleryEntries, galleryLabel, onSelectionChange,applyPhotoIllustration,
  getRegistrationOptions:client.registrationOptions, registrationSuggestions:client.registrationSuggestions, registrationNumber:client.registrationNumber,

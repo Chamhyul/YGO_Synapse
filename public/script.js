@@ -686,8 +686,9 @@ class ClientCache {
         this._syncingInventorySource = true;
         try {
             this._inventory = value.allCards;
+            this._managementInventory = value.managementInventory;
             this._summary = { amount: value.amount, locations: value.inventoryDisplaySummary.locations,
-                rarities: value.inventoryDisplaySummary.rarities };
+                rarities: value.inventoryDisplaySummary.rarities, kindCount: value.inventoryDisplaySummary.kindCount };
             this.refreshIndexes({ summaryComplete: true });
         } finally { this._syncingInventorySource = false; }
     }
@@ -931,6 +932,13 @@ class ClientCache {
     }
 
     getInventory() { this.syncInventorySource(); return this._inventory; }
+    getManagementInventory() { this.syncInventorySource(); return this._managementInventory?.cards ?? this._inventory; }
+    getManagementNumbers() { this.syncInventorySource(); return this._managementInventory?.numbers ?? this._sortedOwnedNumbers; }
+    getManagementNosByName(name) {
+        this.syncInventorySource();
+        return this._managementInventory ? [...(this._managementInventory.numbersByName.get(name) || [])].sort() : this.getNosByName(name);
+    }
+    getInventoryKindCount() { this.syncInventorySource(); return this._summary.kindCount ?? this._sortedOwnedNumbers.length; }
     getAllNames() { this.syncInventorySource(); return this._sortedNames; }
     getAllNamesNormalized() { this.syncInventorySource(); return this._sortedNamesNormalized; }
     getOwnedNumbers() { this.syncInventorySource(); return this._sortedOwnedNumbers; }
@@ -1277,19 +1285,20 @@ function refreshLocalLookups() {
 }
 
 function getLocalizedRarity(key) {
+    const fallback = () => globalThis.AppBackend?.getInventoryRarityLabel?.(key) ?? key;
     var idx = rarityReverseMap[key];
     if (idx === undefined) {
-        return key;
+        return fallback();
     }
 
     var row = rarityRows[idx];
-    if (!row) return key;
+    if (!row) return fallback();
 
     var colIdx = rarityColMap[UIStore.currentRegion];
-    if (colIdx === undefined) return key;
+    if (colIdx === undefined) return fallback();
 
     var val = row[colIdx];
-    if (!val || val === "") return key;
+    if (!val || val === "") return fallback();
 
     return val;
 }
@@ -1744,7 +1753,9 @@ function syncMembershipHeader(shouldShowVerify = null) {
     if (!verifyBtn || !authBtn) return;
     if (shouldShowVerify !== null) verifyBtn.dataset.membershipEligible = String(shouldShowVerify);
     const hadVerifyFocus = document.activeElement === verifyBtn;
-    const eligible = verifyBtn.dataset.membershipEligible === 'true';
+    const membershipEnabled = globalThis.AppBackend?.membershipEnabled;
+    const eligible = verifyBtn.dataset.membershipEligible === 'true'
+        && (!membershipEnabled || membershipEnabled('discord') || membershipEnabled('youtube'));
     const mobile = document.documentElement.classList.contains('is-mobile-device');
     verifyBtn.hidden = !eligible;
     let overflow = false;
@@ -3094,7 +3105,7 @@ function handleDiscardNameInput(input) {
     }
 
     // 보유한 번호가 단 1개인 경우 자동 기입 및 핸들러 트리거
-    const ownedNos = cardCacheInstance.getNosByName(nameVal);
+    const ownedNos = cardCacheInstance.getManagementNosByName(nameVal);
     if (ownedNos && ownedNos.length === 1 && noInput) {
         noInput.value = ownedNos[0];
         validateDiscardNoInput(noInput, true);
@@ -3157,7 +3168,7 @@ function updateDiscardIllustsDynamic(wrap) {
     const cardNoInp = target.querySelector('.discard-card-no, [data-field="no"]');
     const cardNo = cardNoInp ? cardNoInp.value.trim().toUpperCase() : "";
     if (!cardNo) return;
-    const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo);
+    const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo);
 
     const uniqueIllusts = [...new Set(matches.map(r => String(r[5] || "기본").trim()))].sort((a, b) => { if (a === "기본") return -1; if (b === "기본") return 1; return a.localeCompare(b, undefined, { numeric: true }); });
     const validIllusts = uniqueIllusts.filter(illust => checkDiscardIllustAvailability(cardNo, illust, row));
@@ -3174,7 +3185,7 @@ function updateMoveIllustsDynamic(wrap) {
     const cardNoInp = target.querySelector('.move-card-no, [data-field="no"]');
     const cardNo = cardNoInp ? cardNoInp.value.trim().toUpperCase() : "";
     if (!cardNo) return;
-    const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo);
+    const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo);
 
     const uniqueIllusts = [...new Set(matches.map(r => String(r[5] || "기본").trim()))].sort((a, b) => { if (a === "기본") return -1; if (b === "기본") return 1; return a.localeCompare(b, undefined, { numeric: true }); });
     const validIllusts = uniqueIllusts.filter(illust => checkMoveIllustAvailability(cardNo, illust, row));
@@ -3198,7 +3209,7 @@ function handleDiscardIllustChange(input) {
         return;
     }
     const dbIllust = selectedIllust;
-    const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === dbIllust);
+    const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === dbIllust);
     updateDiscardRarities(row, matches);
 
     if (document.documentElement.classList.contains('is-mobile-device')) {
@@ -3249,7 +3260,7 @@ function updateDiscardRaritiesDynamic(wrap) {
     const rare = rareInput ? (rareInput.dataset.raw || rareInput.value) : "";
     if (!cardNo || !illust || !rare) return;
 
-    const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust && String(r[2]).trim() === rare);
+    const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust && String(r[2]).trim() === rare);
     const uniqueRares = [...new Set(matches.map(r => String(r[2]).trim()))].sort(compareRarity);
     const validRares = uniqueRares.filter(rare => checkDiscardRareAvailability(cardNo, illust, rare, row));
     const options = validRares.map(r => ({ val: r, text: getLocalizedRarity(r) }));
@@ -3273,12 +3284,49 @@ function handleDiscardRareChange(input) {
         return;
     }
     const dbIllust = selectedIllust;
-    const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === dbIllust && String(r[2]).trim() === selectedRare);
+    const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === dbIllust && String(r[2]).trim() === selectedRare);
     updateDiscardLocations(row, matches);
 
     if (document.documentElement.classList.contains('is-mobile-device')) {
         renderMobileCards();
     }
+}
+
+function managementLocationOptions(matches, available, caption) {
+    const byLocation = new Map();
+    for (const match of matches) {
+        const location = String(match[4]).trim();
+        if (!byLocation.has(location)) byLocation.set(location, []);
+        byLocation.get(location).push(match);
+    }
+    const options = [];
+    for (const [location, rows] of byLocation) {
+        const first = rows[0];
+        const locationId = first[10];
+        const variantId = first[9];
+        let selection;
+        if (locationId) {
+            if (rows.some(row => row[10] !== locationId || row[9] !== variantId) || (!variantId && rows.length !== 1)) continue;
+            selection = variantId ? { locationId, variantId } : { locationId, itemId: first[7] };
+        }
+        const max = available(location, rows);
+        if (max > 0) options.push({ val: location, text: `${location} (${caption}: ${max})`, max, selection });
+    }
+    return options.sort((a, b) => a.val.localeCompare(b.val));
+}
+
+function rememberManagementLocation(input) {
+    const wrapper = input.closest('.custom-select-wrapper');
+    const options = JSON.parse(wrapper?.dataset.options || '[]');
+    const selected = options.find(option => option.val === input.value);
+    if (selected?.selection) input.dataset.managementSelection = JSON.stringify({ loc: selected.val, ...selected.selection });
+    else delete input.dataset.managementSelection;
+}
+
+function getManagementLocation(input) {
+    if (!input?.dataset.managementSelection) return undefined;
+    const selected = JSON.parse(input.dataset.managementSelection);
+    return selected.loc === input.value ? selected : undefined;
 }
 
 function updateDiscardLocations(row, matches) {
@@ -3296,27 +3344,15 @@ function updateDiscardLocations(row, matches) {
     locInp.removeAttribute('readonly'); locWrap.classList.remove('no-option');
     setupDropdownForField(locInp, locWrap);
 
-    const locMap = {};
-    matches.forEach(r => { const loc = String(r[4]).trim(); const qty = parseInt(r[3]) || 0; if (qty > 0) locMap[loc] = (locMap[loc] || 0) + qty; });
-
     const globalUsage = getGlobalUsageMap(row);
-    let usedLocs = new Set();
-    if (globalUsage[cardNo] && globalUsage[cardNo][illust] && globalUsage[cardNo][illust][rare]) {
-        usedLocs = globalUsage[cardNo][illust][rare];
-    }
-
-    const validLocs = [];
-    Object.keys(locMap).forEach(loc => {
-        if (!usedLocs.has(loc)) {
-            validLocs.push({ val: loc, text: `${loc} (보유: ${locMap[loc]})`, max: locMap[loc] });
-        }
-    });
-    validLocs.sort((a, b) => a.val.localeCompare(b.val));
+    const usedLocs = globalUsage[cardNo]?.[illust]?.[rare];
+    const validLocs = managementLocationOptions(matches,
+        (loc, rows) => usedLocs?.has(loc) ? 0 : rows.reduce((total, row) => total + Number(row[3]), 0), '보유');
     locWrap.dataset.options = JSON.stringify(validLocs);
 
     const currentVal = locInp.value; const validOption = validLocs.find(o => o.val === currentVal);
     if (validOption) { locInp.dataset.maxQty = validOption.max; handleDiscardLocChange(locInp); } else {
-        if (validLocs.length === 1) { locWrap.classList.add('single-option'); locInp.value = validLocs[0].val; locInp.dataset.maxQty = validLocs[0].max; handleDiscardLocChange(locInp); }
+        if (validLocs.length === 1 && !getManagementLocation(locInp)) { locWrap.classList.add('single-option'); locInp.value = validLocs[0].val; locInp.dataset.maxQty = validLocs[0].max; handleDiscardLocChange(locInp); }
         else { locInp.value = ""; locWrap.classList.remove('single-option'); handleDiscardLocChange(locInp); }
     }
     if (validLocs.length === 0) locWrap.classList.add('no-option');
@@ -3337,24 +3373,12 @@ function updateDiscardLocationsDynamic(wrap) {
     const rare = rareInput ? (rareInput.dataset.raw || rareInput.value) : "";
     if (!cardNo || !illust || !rare) return;
 
-    const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust && String(r[2]).trim() === rare);
-
-    const locMap = {};
-    matches.forEach(r => { const loc = String(r[4]).trim(); const qty = parseInt(r[3]) || 0; if (qty > 0) locMap[loc] = (locMap[loc] || 0) + qty; });
+    const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust && String(r[2]).trim() === rare);
 
     const globalUsage = getGlobalUsageMap(row);
-    let usedLocs = new Set();
-    if (globalUsage[cardNo] && globalUsage[cardNo][illust] && globalUsage[cardNo][illust][rare]) {
-        usedLocs = globalUsage[cardNo][illust][rare];
-    }
-
-    const validLocs = [];
-    Object.keys(locMap).forEach(loc => {
-        if (!usedLocs.has(loc)) {
-            validLocs.push({ val: loc, text: `${loc} (보유: ${locMap[loc]})`, max: locMap[loc] });
-        }
-    });
-    validLocs.sort((a, b) => a.val.localeCompare(b.val));
+    const usedLocs = globalUsage[cardNo]?.[illust]?.[rare];
+    const validLocs = managementLocationOptions(matches,
+        (loc, rows) => usedLocs?.has(loc) ? 0 : rows.reduce((total, row) => total + Number(row[3]), 0), '보유');
     wrap.dataset.options = JSON.stringify(validLocs);
 
     if (validLocs.length <= 1) wrap.classList.add('single-option');
@@ -3362,6 +3386,7 @@ function updateDiscardLocationsDynamic(wrap) {
 }
 
 function handleDiscardLocChange(input) {
+    rememberManagementLocation(input);
     const row = getRowFromInput(input);
     const target = getQueryTarget(row);
     const qtyInput = target.querySelector('.discard-card-qty, [data-field="qty"]');
@@ -3402,7 +3427,7 @@ function handleDiscardLocChange(input) {
 }
 
 function getGlobalUsageMap(excludeRow) {
-    const usage = {};
+    const usage = Object.create(null);
     const isMove = (UIStore.mode === 'move');
     const isDiscard = (UIStore.mode === 'discard');
     if (!isMove && !isDiscard) return usage;
@@ -3425,8 +3450,8 @@ function getGlobalUsageMap(excludeRow) {
             const illust = data.illustration;
             const rare = data.rarity;
             const loc = data.loc;
-            if (!usage[no]) usage[no] = {};
-            if (!usage[no][illust]) usage[no][illust] = {};
+            if (!usage[no]) usage[no] = Object.create(null);
+            if (!usage[no][illust]) usage[no][illust] = Object.create(null);
             if (!usage[no][illust][rare]) usage[no][illust][rare] = new Set();
             usage[no][illust][rare].add(loc);
         }
@@ -3435,13 +3460,13 @@ function getGlobalUsageMap(excludeRow) {
 }
 
 function checkDiscardIllustAvailability(cardNo, illust, excludeRow) {
-    const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust);
+    const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust);
     const uniqueRares = [...new Set(matches.map(r => String(r[2]).trim()))];
     return uniqueRares.some(rare => checkDiscardRareAvailability(cardNo, illust, rare, excludeRow));
 }
 
 function checkDiscardRareAvailability(cardNo, illust, rare, currentRow) {
-    const dbMatches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust && String(r[2]).trim() === rare);
+    const dbMatches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust && String(r[2]).trim() === rare);
     const dbLocs = new Set(dbMatches.map(r => String(r[4]).trim()));
 
     const globalUsage = getGlobalUsageMap(currentRow);
@@ -3457,7 +3482,7 @@ function checkDiscardRareAvailability(cardNo, illust, rare, currentRow) {
 }
 
 function isCardDepleted(cardNo, excludeRow) {
-    const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo);
+    const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo);
     if (matches.length === 0) return true;
 
     const uniqueIllusts = [...new Set(matches.map(r => String(r[5] || "기본").trim()))];
@@ -3524,7 +3549,10 @@ function handleCardNoInput(input) {
     const isDiscard = !!container.querySelector('.discard-card-no') || (UIStore.mode === 'discard' && !!container.closest('.desktop-info-card'));
 
     const start = input.selectionStart;
-    if (!globalThis.AppBackend?.isQualifiedNumber?.(input.value)) {
+    const selectedPrinting = input.dataset.raw?.startsWith('printing:') && JSON.parse(input.closest('.custom-select-wrapper')?.dataset.options || '[]')
+        .some(option => option.val === input.dataset.raw && option.text === input.value);
+    if (!selectedPrinting && !globalThis.AppBackend?.isQualifiedNumber?.(input.value)
+        && (!(isMove || isDiscard) || !cardCacheInstance.getManagementNumbers().includes(input.value.trim().toUpperCase()))) {
         input.value = input.value.replace(/[ㄱ-ㅎ|ㅏ-ㅣ|가-힣]/g, '').toUpperCase();
     }
     input.setSelectionRange(start, start);
@@ -3539,7 +3567,7 @@ function handleCardNoInput(input) {
             }
             return;
         }
-        const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo);
+        const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo);
         if (matches.length > 0) {
             if (isMove) updateMoveIllusts(row, matches);
             else updateDiscardIllusts(row, matches);
@@ -3610,6 +3638,7 @@ function clearPageNameAndNo(btn_or_input) {
         registrationNumberSelections.delete(noInput);
         noInput.dataset.programmatic = "true";
         noInput.value = "";
+        delete noInput.dataset.raw;
         noInput.removeAttribute('readonly');
         noInput.placeholder = "카드 번호";
         noInput.onclick = null;
@@ -3678,6 +3707,7 @@ async function fetchCardByName(input, force = false, confirmedCid = null, unreso
         noInput.setAttribute('readonly', true);
         noInput.placeholder = "검색 중...";
         noInput.value = "";
+        delete noInput.dataset.raw;
         noInput.dataset.lockedForName = "true";
     }
 
@@ -3730,13 +3760,13 @@ async function fetchCardByName(input, force = false, confirmedCid = null, unreso
             if (!ownedNames.has(nameVal)) {
                 res = { isError: true, isNotFoundError: true };
             } else {
-                const nosByName = cardCacheInstance.getNosByName(nameVal);
+                const nosByName = cardCacheInstance.getManagementNosByName(nameVal);
                 const validNos = nosByName.filter(no => isMove ? !isMoveCardDepleted(no, row || container) : !isCardDepleted(no, row || container));
                 if (validNos.length === 0) {
                     res = { isError: true, isDepleted: true };
                 } else {
                     const cid = findCidByNameOrNo(nameVal) || null;
-                    const inventory = cardCacheInstance.getInventory().filter(r => r[0] === nameVal);
+                    const inventory = cardCacheInstance.getManagementInventory().filter(r => r[0] === nameVal);
                     const raritiesByNo = {};
                     inventory.forEach(r => {
                         const no = String(r[1]).toUpperCase();
@@ -3794,6 +3824,7 @@ async function fetchCardByName(input, force = false, confirmedCid = null, unreso
         const cardDataPayload = {
             name: res.name,
             numbers: res.numbers,
+            numberOptions: res.numberOptions,
             illustrations: res.illustrations,
             illustrationCount: res.illustrationCount,
             raritiesByNo: res.raritiesByNo,
@@ -3829,7 +3860,7 @@ async function fetchCardByName(input, force = false, confirmedCid = null, unreso
 
         const numbers = res.numbers || [];
 
-        setupNumberDropdownAndUnlock(noInput, numbers, container, (selectedInput) => {
+        setupNumberDropdownAndUnlock(noInput, res.numberOptions || numbers, container, (selectedInput) => {
             if (mode === 'add') {
                 handleCardNoInput(selectedInput);
                 const selNo = selectedInput.value;
@@ -3837,6 +3868,7 @@ async function fetchCardByName(input, force = false, confirmedCid = null, unreso
                     ? res.raritiesByNo[selNo]
                     : (res.rarities || []);
                 applyPageCardDataToRows({
+                    ...cardDataPayload,
                     name: res.name,
                     numbers: numbers,
                     illustrations: res.illustrations,
@@ -3855,7 +3887,8 @@ async function fetchCardByName(input, force = false, confirmedCid = null, unreso
         });
 
         if (numbers.length === 1) {
-            noInput.value = numbers[0];
+            noInput.value = res.numberOptions?.[0]?.text ?? numbers[0];
+            if (res.numberOptions?.[0]) noInput.dataset.raw = res.numberOptions[0].val;
             noInput.setAttribute('readonly', true);
             if (mode === 'add') {
                 await fetchCardByNumber(noInput);
@@ -3864,6 +3897,7 @@ async function fetchCardByName(input, force = false, confirmedCid = null, unreso
                     ? res.raritiesByNo[singleNo]
                     : (res.rarities || []);
                 applyPageCardDataToRows({
+                    ...cardDataPayload,
                     name: res.name,
                     numbers: numbers,
                     illustrations: res.illustrations,
@@ -3914,11 +3948,8 @@ function updateSubCellsFromCache(cardNo, row_or_container) {
             const data = JSON.parse(cardDataStr);
             // 팩명·언어가 붙은 번호도 같은 발매 조합으로 판정한다.
             // 표시용 캐시 키의 대소문자 차이 때문에 이전 선택지가 남지 않도록 한다.
-            const options = UIStore.mode === 'add'
-                ? globalThis.AppBackend?.getRegistrationOptions?.(data.linkData?.id, cardNo)
-                : null;
-            if (options) {
-                applyPageCardDataToRows({ ...data, ...options, cardNo, isFallback: false }, container);
+            if (UIStore.mode === 'add' && globalThis.AppBackend?.getRegistrationOptions) {
+                applyPageCardDataToRows({ ...data, cardNo, isFallback: false }, container);
                 return;
             }
             const hasSpecificData = data.raritiesByNo && data.raritiesByNo[cardNo];
@@ -3996,7 +4027,7 @@ function setupNumberDropdownAndUnlock(noInput, numbers, container, onSelectCallb
     const noWrap = noInput.closest('.custom-select-wrapper');
     if (noWrap) {
         noWrap.classList.remove('no-option');
-        const options = numbers.map(n => ({ val: n, text: n }));
+        const options = numbers.map(n => typeof n === 'string' ? { val: n, text: n } : n);
         noWrap.dataset.options = JSON.stringify(options);
 
         if (numbers.length > 1) {
@@ -4037,7 +4068,7 @@ function resetNameInputForSearchFunc(nameInput, container) {
     if (clearBtn && !clearBtn.closest('.desktop-info-card--editable')) clearBtn.hidden = true;
 }
 
-async function fetchCardByNumber(input, force = false) {
+async function fetchCardByNumber(input, force = false, printingSelection) {
     if (!input) return;
     if (!force && input.hasAttribute('readonly')) return;
     if (input.dataset.lockedForName === "true") return;
@@ -4058,7 +4089,8 @@ async function fetchCardByNumber(input, force = false) {
 
     let searchMode = container.dataset.searchMode;
     const nameInput = container.querySelector('[data-field="name"]');
-    const cardNo = input.value.trim().toUpperCase();
+    const inputNumber = input.value.trim();
+    const cardNo = inputNumber.toUpperCase();
 
     const prevCardNo = input.dataset.prevCardNo;
     if (prevCardNo === cardNo) return;
@@ -4097,7 +4129,7 @@ async function fetchCardByNumber(input, force = false) {
     }
 
     if (mode !== 'add') {
-        if (!cardCacheInstance.getOwnedNumbers().includes(cardNo)) {
+        if (!cardCacheInstance.getManagementNumbers().includes(cardNo)) {
             input.value = ""; 
             input.placeholder = "번호 확인!"; 
             input.classList.add('error-placeholder');
@@ -4123,7 +4155,7 @@ async function fetchCardByNumber(input, force = false) {
             return;
         }
 
-        const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo);
+        const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo);
         if (matches.length > 0) {
             const name = matches[0][0];
             lockNameInputAndSetLink(nameInput, name, container);
@@ -4142,7 +4174,7 @@ async function fetchCardByNumber(input, force = false) {
                 }).catch(err => console.error("Failed to fetch linkData in background:", err));
             }
             
-            const nosByName = cardCacheInstance.getNosByName(name);
+            const nosByName = cardCacheInstance.getManagementNosByName(name);
             const validNos = nosByName.filter(no => isMove ? !isMoveCardDepleted(no, row || container) : !isCardDepleted(no, row || container));
 
             setupNumberDropdownAndUnlock(input, validNos, container, (selected) => {
@@ -4241,8 +4273,8 @@ async function fetchCardByNumber(input, force = false) {
     updateSubCellsFromCache("", container);
 
     try {
-        const res = await callApi('searchCardByNo', { cardNo });
-        if (input.value.trim() !== cardNo) return;
+        const res = await callApi('searchCardByNo', { cardNo, ...printingSelection });
+        if (input.value.trim() !== inputNumber) return;
 
         if (res.isError) {
             resetNameInputForSearchFunc(nameInput, container);
@@ -4331,6 +4363,12 @@ async function fetchCardByNumber(input, force = false) {
 
             lockNameInputAndSetLink(nameInput, res.name, container, res.linkData);
 
+            const selectedPrinting = res.numberOptions?.find(option => option.val === `printing:${res.printingId}`);
+            if (selectedPrinting) {
+                input.value = selectedPrinting.text;
+                input.dataset.raw = selectedPrinting.val;
+            }
+
             const numbersSet = ClientCache._nameToNos[res.name];
             let numbers = numbersSet ? Array.from(numbersSet) : [];
             if (res.raritiesByNo) {
@@ -4350,6 +4388,7 @@ async function fetchCardByNumber(input, force = false) {
                 row.dataset.cardData = JSON.stringify({
                     name: res.name,
                     numbers: numbers,
+                    numberOptions: res.numberOptions,
                     illustrations: res.illustrations,
                     illustrationCount: res.illustrationCount,
                     rarities: rarities,
@@ -4358,7 +4397,8 @@ async function fetchCardByNumber(input, force = false) {
                 });
             }
 
-            setupNumberDropdownAndUnlock(input, numbers, container, (selectedInput) => {
+            const numberOptions = res.numberOptions || numbers;
+            setupNumberDropdownAndUnlock(input, numberOptions, container, (selectedInput) => {
                 handleCardNoInput(selectedInput);
                 const selNo = selectedInput.value;
                 const selRarities = (res.raritiesByNo && res.raritiesByNo[selNo])
@@ -4367,6 +4407,7 @@ async function fetchCardByNumber(input, force = false) {
                 applyPageCardDataToRows({
                     name: res.name,
                     numbers: numbers,
+                    numberOptions,
                     illustrations: res.illustrations,
                     illustrationCount: res.illustrationCount,
                     rarities: selRarities,
@@ -4377,13 +4418,14 @@ async function fetchCardByNumber(input, force = false) {
                 }, container);
             });
 
-            if (numbers.length === 1) {
+            if (numberOptions.length === 1) {
                 input.setAttribute('readonly', true);
             }
 
             applyPageCardDataToRows({
                 name: res.name,
                 numbers: numbers,
+                numberOptions,
                 illustrations: res.illustrations,
                 illustrationCount: res.illustrationCount,
                 rarities: rarities,
@@ -4396,7 +4438,7 @@ async function fetchCardByNumber(input, force = false) {
             if (clearBtn && nameInput && nameInput.value && !clearBtn.closest('.desktop-info-card--editable')) clearBtn.hidden = false;
         }
     } catch (e) {
-        if (input.value.trim() !== cardNo) return;
+        if (input.value.trim() !== inputNumber) return;
         resetNameInputForSearchFunc(nameInput, container);
         if (nameInput) {
             nameInput.dataset.programmatic = "true";
@@ -4417,21 +4459,42 @@ function applyPageCardDataToRows(data, row_or_container) {
     const container = getActiveContainer(row_or_container) || row_or_container;
     if (!data || !container) return;
 
+    const row = getRowFromInput(container);
+    const anotherInp = container.querySelector('[data-field="illust"]');
     if (UIStore.mode === 'add' && globalThis.AppBackend?.getRegistrationOptions) {
-        const cardNo = container.querySelector('[data-field="no"]')?.value ?? data.cardNo ?? '';
-        const options = globalThis.AppBackend.getRegistrationOptions(data.linkData?.id, cardNo);
-        if (options) data = { ...data, ...options };
+        const numberInput = container.querySelector('[data-field="no"]');
+        const cardNo = (numberInput?.value ?? data.cardNo ?? '').trim();
+        const cid = data.linkData?.id;
+        const previous = JSON.parse((row || container).dataset.cardData || '{}');
+        const sameCard = cid && cid === previous.linkData?.id;
+        const previousSelection = sameCard && previous.registrationSelection;
+        const optionsByNumber = data.numberOptions || (sameCard && previous.numberOptions) || [];
+        const option = optionsByNumber.find(candidate => candidate.val === numberInput?.dataset.raw && candidate.text === cardNo);
+        const saved = data.registrationSelection?.number?.toUpperCase() === cardNo.toUpperCase() ? data.registrationSelection :
+            previousSelection?.number?.toUpperCase() === cardNo.toUpperCase() ? previousSelection : null;
+        const printingId = option?.val?.startsWith('printing:') ? option.val.slice('printing:'.length) : saved?.printingId;
+        const options = globalThis.AppBackend.getRegistrationOptions(cid, cardNo, printingId);
+        if (options) {
+            const photoArtworkId = data.photoArtworkId ?? (sameCard ? previous.photoArtworkId : undefined);
+            const initialArtworkId = saved?.artworkId ?? previousSelection?.artworkId;
+            const slot = id => Object.keys(options.illustrationArtworks).find(value => options.illustrationArtworks[value] === id);
+            const photoSlot = slot(photoArtworkId);
+            const retainedSlot = slot(initialArtworkId);
+            const selectedSlot = photoSlot || retainedSlot;
+            if (selectedSlot || initialArtworkId) setIllustrationValue(anotherInp, selectedSlot || '');
+            data = { ...data, ...options, numberOptions: optionsByNumber,
+                photoArtworkId: photoSlot ? undefined : photoArtworkId,
+                registrationSelection: { number: cardNo, printingId: options.printingId, artworkId: options.illustrationArtworks[selectedSlot] ?? null } };
+        }
     }
 
     container.dataset.cardData = JSON.stringify(data);
     prepareCardIllustrations(container, data.linkData?.id, data.illustrations || []);
 
-    const row = getRowFromInput(container);
     if (row && row !== container) {
         row.dataset.cardData = JSON.stringify(data);
     }
 
-    const anotherInp = container.querySelector('[data-field="illust"]');
     const illustrationWrap = anotherInp ? anotherInp.closest('.custom-select-wrapper') : null;
     const rarityInp = container.querySelector('[data-field="rare"]');
     const rarityWrap = rarityInp ? rarityInp.closest('.custom-select-wrapper') : null;
@@ -4695,7 +4758,14 @@ function settleManagementRows(rows, response, errorMessage = '') {
     const results = AppManagementResults.reconcile(rows.map(row => row.log), response, errorMessage);
     rows.forEach((row, index) => {
         Object.assign(row.log, results[index]);
-        if (row.el) row.el.dataset[row.statusKey || 'status'] = results[index].status;
+        if (row.el) {
+            const result = results[index];
+            row.el.dataset[row.statusKey || 'status'] = result.status;
+            if (result.status === 'partial' && result.failReason !== 'unconfirmed_result') {
+                const quantity = row.el.querySelector('[data-field="qty"]');
+                if (quantity) quantity.value = String(result.qty - result.processedQty);
+            }
+        }
     });
     return results;
 }
@@ -4881,11 +4951,20 @@ async function submitPageEntries() {
             el.dataset.status = 'fail';
         } else {
             let cid = findCidByNameOrNo(nameText, cardNo);
+            let registrationSelection;
             try {
                 const data = JSON.parse(el.dataset.cardData || '{}');
                 cid = data.linkData?.id || cid;
+                if (globalThis.AppBackend?.getRegistrationOptions) {
+                    const selected = data.registrationSelection;
+                    const confirmed = selected?.number?.toUpperCase() === cardNo;
+                    registrationSelection = { printingId: confirmed ? selected.printingId : null,
+                        artworkId: confirmed ? selected.artworkId : null };
+                }
             } catch (error) { /* 구형 입력 행은 서버에서 CID를 보완합니다. */ }
-            validRows.push([nameText, cardNo, procRaw, qty, loc, illustrationRaw, cid]);
+            const payload = [nameText, cardNo, procRaw, qty, loc, illustrationRaw, cid];
+            if (registrationSelection) payload.push(registrationSelection);
+            validRows.push(payload);
             detailLog.push({ no, cid, name: nameText, cardNo, illustration: illustrationRaw, rarity: procRaw, loc, qty, status: 'pending' });
             el.dataset.status = 'pending';
             submittedRows.push({ log: detailLog[detailLog.length - 1], el });
@@ -4927,6 +5006,7 @@ async function submitDiscardEntries() {
                     illustration: data.illustration,
                     rarity: data.rarity,
                     loc: data.loc,
+                    selection: data.managementSelection,
                     qty: data.qty
                 });
             });
@@ -4945,6 +5025,7 @@ async function submitDiscardEntries() {
                     illustration: data.illustration,
                     rarity: data.rarity,
                     loc: data.loc,
+                    selection: data.managementSelection,
                     qty: data.qty
                 });
             });
@@ -4979,6 +5060,8 @@ async function submitDiscardEntries() {
             failReason = "no_rarity";
         } else if (!loc) {
             failReason = "no_loc";
+        } else if (globalThis.AppBackend?.id === 'supabase' && !item.selection) {
+            failReason = "invalid_no";
         } else if (!Number.isSafeInteger(Number(qty)) || Number(qty) < 1) {
             failReason = "invalid_qty";
         }
@@ -4989,7 +5072,7 @@ async function submitDiscardEntries() {
             detailLog.push({ no, name: nameText, cardNo, illustration: illustration || "-", rarity: rarity || "-", loc: loc || "-", qty: qty || 0, status: 'fail', failReason });
         } else {
             const cid = findCidByNameOrNo(nameText, cardNo);
-            validRows.push({ cardNo, cid, name: nameText, rarity, illustration, loc, qty });
+            validRows.push({ cardNo, cid, name: nameText, rarity, illustration, loc, qty, selection: item.selection });
             detailLog.push({ no, cid, name: nameText, cardNo, illustration, rarity, loc, qty, status: 'pending' });
             el.dataset.status = 'pending';
             submittedRows.push({ log: detailLog[detailLog.length - 1], el });
@@ -5403,15 +5486,17 @@ function loadUserSettings(settingsFromServer) {
     UserStore.settings.isDetailMode = savedDetailMode;
 
     // 온보딩 정보 동기화 (DB -> LocalStorage)
-    if (settingsFromServer && settingsFromServer.onboarding) {
-        if (typeof OnboardingManager !== 'undefined') OnboardingManager.restore(settingsFromServer.onboarding);
+    const usesAccountSettings = !!UserStore.user && globalThis.AppBackend?.id === 'supabase';
+    if (settingsFromServer?.onboarding || usesAccountSettings) {
+        if (typeof OnboardingManager !== 'undefined') OnboardingManager.restore(settingsFromServer?.onboarding);
     }
 
     // 공지사항 읽음 정보 동기화 (DB -> LocalStorage)
-    if (settingsFromServer && Array.isArray(settingsFromServer.readNotices)) {
+    if (Array.isArray(settingsFromServer?.readNotices) || usesAccountSettings) {
         let localNotices;
         try { localNotices = JSON.parse(localStorage.getItem(getReadNoticesStorageKey()) || '[]'); } catch (_) { localNotices = []; }
-        const mergedNotices = [...new Set([...(Array.isArray(localNotices) ? localNotices : []), ...settingsFromServer.readNotices])];
+        const serverNotices = Array.isArray(settingsFromServer?.readNotices) ? settingsFromServer.readNotices : [];
+        const mergedNotices = [...new Set([...(Array.isArray(localNotices) ? localNotices : []), ...serverNotices])];
         localStorage.setItem(getReadNoticesStorageKey(), JSON.stringify(mergedNotices));
         globalThis.AppBackend?.syncReadNotices?.(mergedNotices).catch(() => {});
     }
@@ -5595,6 +5680,15 @@ function selectRegion(code, text) {
 
     updateTooltipsOnly();
     updateRarityInputs();
+    if (UIStore.mode === 'add' && globalThis.AppBackend?.getRegistrationOptions) {
+        const inputs = document.querySelectorAll('#desktop-cards-list-general [data-field="illust"], #mobile-cards-list-general [data-field="illust"], #mobile-entry-bottom-sheet [data-field="illust"]');
+        for (const input of inputs) {
+            const row = getRowFromInput(input);
+            const data = JSON.parse(row?.dataset.cardData || '{}');
+            if (data.registrationSelection?.printingId) applyPageCardDataToRows(data, input);
+        }
+        if (document.documentElement.classList.contains('is-mobile-device')) renderMobileCards();
+    }
 
     // 0.001초 메모리 상에서 속성, 종족, 분류 뱃지 즉시 변경
     updateMemoryDecodedElements();
@@ -5633,6 +5727,7 @@ function updateMemoryDecodedElements() {
 
 function getInventoryRowsByCidOrName(targetCid, targetCardName, prioritizeNumber = null) {
     if (typeof cardCacheInstance === 'undefined') return [];
+    const usesCatalogIds = globalThis.AppBackend?.id === 'supabase';
 
     const relatedNames = new Set();
     if (targetCardName) relatedNames.add(targetCardName);
@@ -5647,10 +5742,12 @@ function getInventoryRowsByCidOrName(targetCid, targetCardName, prioritizeNumber
     const normRelatedSet = new Set([...relatedNames].map(n => normalizeStr(n)));
 
     const candidates = targetCid
-        ? [...(cardCacheInstance._ownedByCid?.get(String(targetCid)) || []), ...cardCacheInstance.getInventory().filter(row => !row[6])]
+        ? [...(cardCacheInstance._ownedByCid?.get(String(targetCid)) || []),
+            ...(usesCatalogIds ? [] : cardCacheInstance.getInventory().filter(row => !row[6]))]
         : cardCacheInstance.getInventory();
     let rows = candidates.filter(row => {
         if (targetCid && row[6]) return true;
+        if (usesCatalogIds && row[6]) return false;
         const rowNorm = normalizeStr(String(row[0]));
         if (normRelatedSet.has(rowNorm)) return true;
         if (prioritizeNumber && normalizeStr(String(row[1])) === normalizeStr(prioritizeNumber)) return true;
@@ -6599,16 +6696,21 @@ function renderOwnedCardsToContainer(rows, container) {
     return OwnedCards.render(rows, container, {
         contextKey: typeof UserStore !== 'undefined' ? (UserStore.user?.uid || 'guest') : 'guest',
         compareRarity,
+        identifyRow: globalThis.AppBackend?.identifyOwnedRow,
         describeRarity(key, card) {
             const index = rarityReverseMap[key];
             const row = index !== undefined ? rarityRows[index] : null;
             const preferred = row?.[rarityColMap[UIStore.currentRegion]];
             const locale = preferred ? '' : getOwnedCardDisplayContext(card).locale;
             return {
-                label: preferred || row?.[rarityColMap[locale]] || key,
+                label: preferred || row?.[rarityColMap[locale]] || getLocalizedRarity(key),
             };
         },
-        async loadIllustration(card, illustration) {
+        async loadIllustration(card, illustration, itemId) {
+            if (globalThis.AppBackend?.id === 'supabase') {
+                const url = globalThis.AppBackend.inventoryArtworkUrl?.(card.cid, itemId);
+                return url ? { status: 'loaded', url } : { status: 'error', url: null };
+            }
             const { cid } = getOwnedCardDisplayContext(card);
             if (!cid || typeof IllustrationImages === 'undefined') return { status: 'error', url: null };
             // 저장된 CIID만 전달하며, 번호가 없을 때 다른 일러스트를 대신 선택하지 않습니다.
@@ -7006,6 +7108,10 @@ async function syncYoutubeMembership(source = 'header') {
         showToast('로그인이 필요합니다.', 'toast-warn');
         return;
     }
+    const backend = globalThis.AppBackend;
+    if (backend?.membershipEnabled && !backend.membershipEnabled('discord') && !backend.membershipEnabled('youtube')) {
+        return backend.notifyUnavailable();
+    }
     switchToMode('settings');
     openMembershipAuthModal(source);
 }
@@ -7342,7 +7448,7 @@ function handleMoveNameInput(input) {
     }
 
     // 보유한 번호가 단 1개인 경우 자동 기입 및 핸들러 트리거
-    const ownedNos = cardCacheInstance.getNosByName(nameVal);
+    const ownedNos = cardCacheInstance.getManagementNosByName(nameVal);
     if (ownedNos && ownedNos.length === 1 && noInput) {
         noInput.value = ownedNos[0];
         validateMoveNoInput(noInput, true);
@@ -7427,8 +7533,8 @@ async function confirmRegistrationNumber(input, value, candidate) {
             nameInput.value = match.name;
             await fetchCardByName(nameInput, true, cid, false, value);
         } else {
-            input.value = (match.number || value).toUpperCase();
-            await fetchCardByNumber(input, true);
+            input.value = match.number || value;
+            await fetchCardByNumber(input, true, match.printingId ? { cid, printingId: match.printingId } : undefined);
         }
     } catch {
         if (isCurrent()) await fetchCardByNumber(input, true);
@@ -7463,6 +7569,7 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
     let lastCatalogCandidates = [];
     let lastNumberOptions;
     let lastNumberCandidates = [];
+    const localCandidates = () => getSuggestions().map(option => typeof option === 'string' ? { value: option } : option);
     let suggestionsPending = false;
     let committedValue = null;
     let dirty = true;
@@ -7501,7 +7608,10 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
         if (!dirty && committedValue === value) return;
         committedValue = value;
         dirty = false;
-        if (value && registrationField === 'no' && usesRegistrationCatalog('no', input)) void confirmRegistrationNumber(input, value, candidate);
+        if (candidate?.printingKey) {
+            input.dataset.raw = candidate.printingKey;
+            updateSubCellsFromCache(value, input);
+        } else if (value && registrationField === 'no' && usesRegistrationCatalog('no', input)) void confirmRegistrationNumber(input, value, candidate);
         else if (candidate?.cid) lookup(input, false, candidate.cid);
         else lookup(input);
     };
@@ -7561,7 +7671,7 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
         if (!usesRegistrationCatalog(registrationField, input)) {
             lastCatalogCandidates = [];
             suggestionsPending = false;
-            const matches = getSuggestions().map(value => ({ value }));
+            const matches = localCandidates();
             if (registrationField === 'no' && UIStore.mode === 'add') {
                 lastNumberOptions = wrapper.dataset.options;
                 lastNumberCandidates = matches;
@@ -7593,6 +7703,7 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
         request?.abort();
         if (input.dataset.field === 'no') {
             registrationNumberSelections.delete(input);
+            delete input.dataset.raw;
             const start = input.selectionStart;
             input.value = input.value.replace(/[ㄱ-ㅎㅏ-ㅣ가-힣]/g, '').toUpperCase();
             input.setSelectionRange(start, start);
@@ -7646,7 +7757,7 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
             if (dirty || input.value !== committedValue) {
                 const first = renderedQuery === input.value && dropdown.classList.contains('active')
                     ? renderedCandidates[suggestionsPending ? currentFocusIdx : 0] : usesRegistrationCatalog(registrationField, input)
-                        ? undefined : { value: getSuggestions()[0] };
+                        ? undefined : localCandidates()[0];
                 if (first?.value !== undefined) commit(first.value, first);
             }
             close(); // 기본 Tab/Shift+Tab 포커스 이동은 그대로 둡니다.
@@ -7678,7 +7789,7 @@ function setupCardNameAutocomplete(wrapper) {
             const name = allNames[i];
             if (ownedNamesSet.has(name)) {
                 if (targetRow) {
-                    const nos = cardCacheInstance.getNosByName(name);
+                    const nos = cardCacheInstance.getManagementNosByName(name);
                     const allDepleted = nos.every(no => UIStore.mode === 'move' ? isMoveCardDepleted(no, targetRow) : isCardDepleted(no, targetRow));
                     if (allDepleted) continue;
                 }
@@ -7710,7 +7821,7 @@ function setupCardNameAutocomplete(wrapper) {
             if (item.chosung.includes(queryChosung)) {
                 if (Hangul.search(item.normalized, query) !== -1) {
                     if (targetRow) {
-                        const nos = cardCacheInstance.getNosByName(item.original);
+                        const nos = cardCacheInstance.getManagementNosByName(item.original);
                         const allDepleted = nos.every(no => UIStore.mode === 'move' ? isMoveCardDepleted(no, targetRow) : isCardDepleted(no, targetRow));
                         if (allDepleted) continue;
                     }
@@ -7783,7 +7894,8 @@ function setupCardNoAutocomplete(wrapper) {
             try {
                 const options = JSON.parse(wrapper.dataset.options);
                 if (options && options.length > 0) {
-                    src = options.map(opt => typeof opt === 'object' ? opt.val : opt);
+                    src = options.map(opt => typeof opt?.val === 'string' && opt.val.startsWith('printing:')
+                        ? { value: opt.text, printingKey: opt.val } : typeof opt === 'object' ? opt.val : opt);
                 }
             } catch (e) { }
         }
@@ -7811,7 +7923,7 @@ function setupCardNoAutocomplete(wrapper) {
                         src = Array.from(allNos);
                     }
                 } else {
-                    const nosByName = cardCacheInstance.getNosByName(nameVal);
+                    const nosByName = cardCacheInstance.getManagementNosByName(nameVal);
                     if (nosByName.length > 0) {
                         src = nosByName;
                     }
@@ -7821,7 +7933,7 @@ function setupCardNoAutocomplete(wrapper) {
         if (src.length === 0) {
             src = (UIStore.mode === 'add')
                 ? ((typeof CardDataStore.allCardNumbers !== 'undefined' && CardDataStore.allCardNumbers.length > 0) ? CardDataStore.allCardNumbers : cardCacheInstance.getOwnedNumbers())
-                : cardCacheInstance.getOwnedNumbers();
+                : cardCacheInstance.getManagementNumbers();
         }
         if (isDiscardOrMove) {
             const targetRow = getRowFromInput(input);
@@ -7841,7 +7953,7 @@ function setupCardNoAutocomplete(wrapper) {
         for (let i = 0; i < source.length; i++) {
             const no = source[i];
             // 카드 번호이므로 단순 문자열 포함 여부만 검사
-            if (no.toUpperCase().includes(query)) {
+            if ((no.value ?? no).toUpperCase().includes(query)) {
                 matches.push(no);
                 if (matches.length >= 8) break; // 8개 매칭 충족 시 조기 종료
             }
@@ -8034,7 +8146,7 @@ function validateDiscardNoInput(input, force = false) {
         }
         const nameInput = target.querySelector('.card-name-input, [data-field="name"]');
         if (!val) { resetDiscardRow(row, 'no'); return; }
-        if (!cardCacheInstance.getOwnedNumbers().includes(val)) {
+        if (!cardCacheInstance.getManagementNumbers().includes(val)) {
             input.value = ""; input.placeholder = "번호 확인!"; input.classList.add('error-placeholder');
             setTimeout(() => { input.placeholder = "카드 번호"; input.classList.remove('error-placeholder'); }, 5000);
             resetDiscardRow(row, 'no');
@@ -8045,7 +8157,7 @@ function validateDiscardNoInput(input, force = false) {
                 resetDiscardRow(row, 'no');
                 return;
             }
-            const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === val);
+            const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === val);
             if (matches.length > 0) {
                 const name = matches[0][0];
                 if (nameInput) {
@@ -8080,12 +8192,12 @@ function validateMoveNoInput(input, force = false) {
         }
         const nameInput = target.querySelector('.card-name-input, [data-field="name"]');
         if (!val) { resetMoveRow(row, 'no'); return; }
-        if (!cardCacheInstance.getOwnedNumbers().includes(val)) {
+        if (!cardCacheInstance.getManagementNumbers().includes(val)) {
             input.value = ""; input.placeholder = "번호 확인!"; input.classList.add('error-placeholder');
             setTimeout(() => { input.placeholder = "카드 번호"; input.classList.remove('error-placeholder'); }, 5000);
             resetMoveRow(row, 'no');
         } else {
-            const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === val);
+            const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === val);
             if (matches.length > 0) {
                 const name = matches[0][0];
                 if (nameInput) {
@@ -8285,8 +8397,18 @@ function openIllustrationPicker(input, wrapper) {
     let data = {};
     try { data = JSON.parse(container?.dataset.cardData || row?.dataset.cardData || '{}'); } catch (_) {}
     const cid = container?.dataset.illustrationCid || row?.dataset.illustrationCid || data.linkData?.id;
+    const loadOwnedPreview = (UIStore.mode === 'move' || UIStore.mode === 'discard') && globalThis.AppBackend?.inventoryArtworkUrl
+        ? option => {
+            const number = getQueryTarget(row)?.querySelector('[data-field="no"]')?.value.trim().toUpperCase();
+            const owned = cardCacheInstance.getManagementInventory().find(item => item[9]
+                && String(item[1]).trim().toUpperCase() === number && String(item[5]) === String(option.val));
+            const url = owned && globalThis.AppBackend.inventoryArtworkUrl(owned[6], owned[7]);
+            return url ? { status: 'loaded', url } : { status: 'error' };
+        }
+        : undefined;
     IllustrationPicker.open({
         anchor: input, cid, options, value: getIllustrationValue(input),
+        loadPreview: loadOwnedPreview,
         mobile: document.documentElement.classList.contains('is-mobile-device'),
         onSelect: opt => {
             if (input.disabled) return;
@@ -8406,6 +8528,13 @@ function setupCustomDropdown(wrapper, changeCallback) {
         : wrapper.querySelector('.custom-input') ?? wrapper.querySelector('.manage-footer__location-input');
     const optionClass = isAutoLocation ? 'auto-location__option color-type000' : 'custom-option';
     const isFreeType = wrapper.dataset.type === 'free';
+    const isRarity = input.dataset.field === 'rare';
+    const selectedOption = options => options.find(opt => String(opt.val) === input.dataset.raw
+        && (opt.text === input.value || String(opt.val) === input.value));
+    const exactOption = (options, value) => {
+        const matches = options.filter(opt => opt.text === value || String(opt.val) === value);
+        return matches.length === 1 ? matches[0] : undefined;
+    };
     let currentFocusIdx = -1;
 
     // [핵심] 리스너 중복 등록 방지 (누수 차단)
@@ -8573,10 +8702,11 @@ function setupCustomDropdown(wrapper, changeCallback) {
             li.innerText = noResultText;
             localDropdown.appendChild(li);
         } else {
+            const selected = selectedOption(filtered) || exactOption(filtered, input.value);
             filtered.forEach((opt) => {
                 const li = document.createElement('li');
                 li.className = optionClass;
-                if (opt.text === input.value) li.classList.add('selected');
+                if (opt === selected) li.classList.add('selected');
                 li.innerText = opt.text;
                 li.dataset.val = opt.val;
                 if (opt.max) li.dataset.max = opt.max;
@@ -8631,19 +8761,15 @@ function setupCustomDropdown(wrapper, changeCallback) {
 
         if (!rareRaw && rareInput.value) {
             const currentVal = rareInput.value;
-            const potentialMatches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust);
+            const potentialMatches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust);
             const matchedRow = potentialMatches.find(r => getLocalizedRarity(r[2]) === currentVal);
             if (matchedRow) rareRaw = matchedRow[2];
         }
 
         const rare = rareRaw;
 
-        const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust && String(r[2]).trim() === rare);
-        const locMap = {};
-        matches.forEach(r => { const loc = String(r[4]).trim(); const qty = parseInt(r[3]) || 0; if (qty > 0) locMap[loc] = (locMap[loc] || 0) + qty; });
-        const validLocs = [];
-        Object.keys(locMap).forEach(loc => { const avail = getAvailableQty(cardNo, illust, rare, loc, row); if (avail > 0) { validLocs.push({ val: loc, text: `${loc} (잔여: ${avail})`, max: avail }); } });
-        validLocs.sort((a, b) => a.val.localeCompare(b.val));
+        const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust && String(r[2]).trim() === rare);
+        const validLocs = managementLocationOptions(matches, loc => getAvailableQty(cardNo, illust, rare, loc, row), '잔여');
         wrap.dataset.options = JSON.stringify(validLocs);
         if (validLocs.length === 1) wrap.classList.add('single-option'); else wrap.classList.remove('single-option');
         if (validLocs.length === 0) wrap.classList.add('no-option'); else wrap.classList.remove('no-option');
@@ -8671,14 +8797,15 @@ function setupCustomDropdown(wrapper, changeCallback) {
             if (fromVal) { filtered = filtered.filter(opt => opt.val !== fromVal); }
         }
         filtered = filtered.filter(opt => decomposeHangul(normalizeStr(opt.text)).includes(decomposed));
-        if (filtered.length > 0) {
+        if (selectedOption(filtered) || (input.dataset.managementSelection && getManagementLocation(input))) { closeDropdown(); return; }
+        const exact = isRarity ? exactOption(filtered, query) : filtered.find(opt => opt.text === query || opt.val === query);
+        if (filtered.length > 0 && (!isRarity || exact || filtered.length === 1)) {
             // 이미 입력된 값이 있는 경우 해당 값을 유지하거나 첫 번째 일치 항목 선택 (유사한/맨 위의 값 입력 반영)
-            const exactMatch = filtered.find(opt => (opt.text === query || opt.val === query));
             if (isFreeType) {
-                if (exactMatch) selectOption(exactMatch);
+                if (exact) selectOption(exact);
                 else closeDropdown();
             } else {
-                selectOption(exactMatch || filtered[0]);
+                selectOption(exact || filtered[0]);
             }
         } else {
             if (rawData.length === 1 && isStrict) {
@@ -8715,11 +8842,11 @@ function setupCustomDropdown(wrapper, changeCallback) {
     });
     input.addEventListener('input', (e) => {
         if (input.disabled) return;
+        delete input.dataset.raw;
         // [핵심] 타자 도중에 즉각 렌더링되는 현상 방지 (번호 입력란 전용)
         if (wrapper._changeCallback && !input.classList.contains('page-card-no')) {
             wrapper._changeCallback(input);
         }
-        delete input.dataset.raw;
         updateInputAutoWidth(input);
         const rawData = JSON.parse(wrapper.dataset.options || "[]"); if (rawData.length === 1 && !isFreeType) { input.value = rawData[0].val; updateInputAutoWidth(input); return; } if (!wrapper.classList.contains('active')) wrapper.classList.add('active'); currentFocusIdx = -1; renderGlobalDropdown(true);
     });
@@ -8770,13 +8897,16 @@ function setupCustomDropdown(wrapper, changeCallback) {
             if (query) { filtered = filtered.filter(opt => decomposeHangul(normalizeStr(opt.text)).includes(decomposed)); }
 
             const isStrict = !isFreeType || (input.dataset.lockedForName === "true");
+            const exact = isRarity ? exactOption(filtered, query) : undefined;
 
             if (currentFocusIdx > -1 && items[currentFocusIdx]) {
-                const opt = { val: items[currentFocusIdx].dataset.val, text: items[currentFocusIdx].innerText, max: items[currentFocusIdx].dataset.max };
-                selectOption(opt);
-            } else if (filtered.length > 0) {
+                const option = rawData.find(opt => String(opt.val) === items[currentFocusIdx].dataset.val);
+                if (option) selectOption(option);
+            } else if (selectedOption(filtered) || (input.dataset.managementSelection && getManagementLocation(input))) {
+                closeDropdown();
+            } else if (filtered.length > 0 && (!isRarity || exact || filtered.length === 1)) {
                 // 포커스 시 이미 첫 번째가 선택되므로, 탭을 눌렀을 때는 필터링된 첫 번째를 확정
-                selectOption(filtered[0]);
+                selectOption(exact || filtered[0]);
             } else {
                 // 일치하는게 없으면 비움 및 placeholder 변경
                 if (isStrict) {
@@ -8857,7 +8987,7 @@ function handleMoveIllustChange(input) {
         return;
     }
     const dbIllust = selectedIllust;
-    const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === dbIllust);
+    const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === dbIllust);
     updateMoveRarities(row, matches);
 
     if (document.documentElement.classList.contains('is-mobile-device')) {
@@ -8880,7 +9010,8 @@ function updateMoveRarities(row, matches) {
     rareWrap.dataset.options = JSON.stringify(options);
     rareInp.removeAttribute('readonly'); rareWrap.classList.remove('no-option');
     setupDropdownForField(rareInp, rareWrap);
-    const currentVal = rareInp.value; const isValid = options.some(o => o.val === currentVal);
+    const currentVal = rareInp.dataset.raw || rareInp.value;
+    const isValid = options.some(o => o.val === currentVal);
     if (isValid) { handleMoveRareChange(rareInp); } else { if (options.length === 0) { rareInp.value = ""; rareWrap.classList.add('no-option'); } else if (options.length === 1) { rareWrap.classList.add('single-option'); rareInp.value = options[0].text; rareInp.dataset.raw = options[0].val; handleMoveRareChange(rareInp); } else { rareInp.value = ""; delete rareInp.dataset.raw; rareWrap.classList.remove('single-option'); handleMoveRareChange(rareInp); } }
 
     if (document.documentElement.classList.contains('is-mobile-device')) {
@@ -8901,7 +9032,7 @@ function handleMoveRareChange(input) {
         return;
     }
     const dbIllust = selectedIllust;
-    const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === dbIllust && String(r[2]).trim() === selectedRare);
+    const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === dbIllust && String(r[2]).trim() === selectedRare);
     updateMoveLocations(row, matches);
 
     if (document.documentElement.classList.contains('is-mobile-device')) {
@@ -8909,7 +9040,7 @@ function handleMoveRareChange(input) {
     }
 }
 function getAvailableQty(cardNo, illust, rare, loc, currentRow) {
-    const dbMatches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust && String(r[2]).trim() === rare && String(r[4]).trim() === loc);
+    const dbMatches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust && String(r[2]).trim() === rare && String(r[4]).trim() === loc);
     const totalDbQty = dbMatches.reduce((sum, r) => sum + (parseInt(r[3]) || 0), 0);
     
     let usedQty = 0;
@@ -8925,24 +9056,24 @@ function getAvailableQty(cardNo, illust, rare, loc, currentRow) {
             if (c === currentRow) return;
             const data = getDesktopCardData(c);
             if (data.cardNo === cardNo && data.illustration === illust && data.rarity === rare && data.loc === loc) {
-                usedQty += data.qty;
+                usedQty += Number(data.qty) || 0;
             }
         });
     }
     return Math.max(0, totalDbQty - usedQty);
 }
 function checkMoveRareAvailability(cardNo, illust, rare, currentRow) {
-    const dbMatches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust && String(r[2]).trim() === rare);
+    const dbMatches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust && String(r[2]).trim() === rare);
     const dbLocs = [...new Set(dbMatches.map(r => String(r[4]).trim()))];
     return dbLocs.some(loc => getAvailableQty(cardNo, illust, rare, loc, currentRow) > 0);
 }
 function checkMoveIllustAvailability(cardNo, illust, excludeRow) {
-    const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust);
+    const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo && String(r[5] || "기본").trim() === illust);
     const uniqueRares = [...new Set(matches.map(r => String(r[2]).trim()))];
     return uniqueRares.some(rare => checkMoveRareAvailability(cardNo, illust, rare, excludeRow));
 }
 function isMoveCardDepleted(cardNo, excludeRow) {
-    const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo);
+    const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo);
     if (matches.length === 0) return true;
     const uniqueIllusts = [...new Set(matches.map(r => String(r[5] || "기본").trim()))];
     return !uniqueIllusts.some(illust => checkMoveIllustAvailability(cardNo, illust, excludeRow));
@@ -8998,12 +9129,13 @@ function updateMoveLocations(row, matches) {
     fromInp.removeAttribute('readonly'); fromWrap.classList.remove('no-option');
     setupDropdownForField(fromInp, fromWrap);
 
-    const locMap = {};
-    matches.forEach(r => { const loc = String(r[4]).trim(); const qty = parseInt(r[3]) || 0; if (qty > 0) locMap[loc] = (locMap[loc] || 0) + qty; });
-    const validLocs = []; Object.keys(locMap).forEach(loc => { const avail = getAvailableQty(cardNo, illust, rare, loc, row); if (avail > 0) { validLocs.push({ val: loc, text: `${loc} (잔여: ${avail})`, max: avail }); } });
+    const validLocs = managementLocationOptions(matches, loc => getAvailableQty(cardNo, illust, rare, loc, row), '잔여');
     fromWrap.dataset.options = JSON.stringify(validLocs);
     const currentVal = fromInp.value; const validOption = validLocs.find(o => o.val === currentVal);
-    if (validOption) { fromInp.dataset.maxQty = validOption.max; handleMoveLocChange(fromInp); } else { if (validLocs.length === 1) { fromWrap.classList.add('single-option'); fromInp.value = validLocs[0].val; fromInp.dataset.maxQty = validLocs[0].max; handleMoveLocChange(fromInp); } else { fromInp.value = ""; fromWrap.classList.remove('single-option'); handleMoveLocChange(fromInp); } }
+    if (validOption) { fromInp.dataset.maxQty = validOption.max; handleMoveLocChange(fromInp); } else {
+        if (validLocs.length === 1 && !getManagementLocation(fromInp)) { fromWrap.classList.add('single-option'); fromInp.value = validLocs[0].val; fromInp.dataset.maxQty = validLocs[0].max; handleMoveLocChange(fromInp); }
+        else { fromInp.value = ""; fromWrap.classList.remove('single-option'); handleMoveLocChange(fromInp); }
+    }
     if (validLocs.length === 0) fromWrap.classList.add('no-option');
 
     if (document.documentElement.classList.contains('is-mobile-device')) {
@@ -9011,6 +9143,7 @@ function updateMoveLocations(row, matches) {
     }
 }
 function handleMoveLocChange(input) {
+    rememberManagementLocation(input);
     const row = getRowFromInput(input);
     const target = getQueryTarget(row);
     const qtyInput = target.querySelector('.move-card-qty, [data-field="qty"]');
@@ -9121,6 +9254,7 @@ async function submitMoveEntries() {
                     rarity: data.rarity,
                     illustration: data.illustration,
                     currentLoc: data.loc,
+                    selection: data.managementSelection,
                     targetLoc: data.to,
                     moveQty: data.qty,
                     maxQty: maxQty
@@ -9142,6 +9276,7 @@ async function submitMoveEntries() {
                     rarity: data.rarity,
                     illustration: data.illustration,
                     currentLoc: data.loc,
+                    selection: data.managementSelection,
                     targetLoc: data.to,
                     moveQty: data.qty,
                     maxQty: maxQty
@@ -9169,7 +9304,8 @@ async function submitMoveEntries() {
 
         let isValid = true;
         if (!cardName || !illustration || !rarity || !currentLoc || !targetLoc || !Number.isSafeInteger(Number(moveQty)) || Number(moveQty) < 1) isValid = false;
-        if (moveQty > maxQty || currentLoc === targetLoc) isValid = false;
+        const hasSelection = globalThis.AppBackend?.id !== 'supabase' || !!item.selection;
+        if (moveQty > maxQty || currentLoc === targetLoc || !hasSelection) isValid = false;
 
         if (!isValid) {
             failCount++;
@@ -9177,8 +9313,8 @@ async function submitMoveEntries() {
         } else {
             el.dataset.moveStatus = 'pending';
         }
-        moves.push({ cardNo, cid: findCidByNameOrNo(cardName, cardNo), cardName, rarity, illustration, currentLoc, targetLoc, moveQty, maxQty, status: isValid ? 'pending' : 'fail',
-            failReason: isValid ? null : !cardName ? 'invalid_no' : !illustration ? 'no_illustration' : !rarity ? 'no_rarity' : !currentLoc ? 'no_loc' : !targetLoc ? 'no_target_loc' : currentLoc === targetLoc ? 'same_loc' : moveQty > maxQty ? 'insufficient_qty' : 'invalid_qty' });
+        moves.push({ cardNo, cid: findCidByNameOrNo(cardName, cardNo), cardName, rarity, illustration, currentLoc, targetLoc, moveQty, maxQty, selection: item.selection, status: isValid ? 'pending' : 'fail',
+            failReason: isValid ? null : !cardName ? 'invalid_no' : !illustration ? 'no_illustration' : !rarity ? 'no_rarity' : !currentLoc ? 'no_loc' : !targetLoc ? 'no_target_loc' : !hasSelection ? 'invalid_no' : currentLoc === targetLoc ? 'same_loc' : moveQty > maxQty ? 'insufficient_qty' : 'invalid_qty' });
         if (isValid) submittedRows.push({ log: moves[moves.length - 1], el, statusKey: 'moveStatus' });
     });
 
@@ -9332,7 +9468,7 @@ function updateDashboardStats() {
     const invTotalElem = document.getElementById('inv-total-cards');
     const invKindElem = document.getElementById('inv-kind-cards');
     if (invTotalElem) invTotalElem.textContent = cardCacheInstance.getAmount();
-    if (invKindElem) invKindElem.textContent = cardCacheInstance.getOwnedNumbers().length;
+    if (invKindElem) invKindElem.textContent = cardCacheInstance.getInventoryKindCount?.() ?? cardCacheInstance.getOwnedNumbers().length;
 
     const locations = Object.entries(cardCacheInstance.getLocationsMap())
         .sort((a, b) => b[1].length - a[1].length)
@@ -10336,7 +10472,26 @@ function navigateNotice(direction) {
     if (!mobile) renderDocumentNoticeList(document.getElementById('notice-date-list'));
 }
 
+function renderAccountActionAvailability() {
+    const backend = globalThis.AppBackend;
+    const discord = backend?.membershipEnabled?.('discord') ?? true;
+    const youtube = backend?.membershipEnabled?.('youtube') ?? true;
+    const actions = [
+        [getAccountCardElement('membership-check'), !discord && !youtube],
+        [document.getElementById('btn-verify-discord'), !discord],
+        [document.getElementById('btn-verify-youtube'), !youtube],
+        [document.getElementById('settings-delete-account'), backend?.capabilities?.accountDeletion === false],
+    ];
+    for (const [button, disabled] of actions) {
+        if (!button) continue;
+        button.disabled = disabled;
+        button.classList.toggle('ui-control--disabled', disabled);
+        button.classList.toggle('color-disabled', disabled);
+    }
+}
+
 function renderLinkedAccounts(user) {
+    renderAccountActionAvailability();
     // 상단 헤더 캡슐 버튼 업데이트
     const authTextElem = document.getElementById('auth-btn-text');
     const authCapsuleElem = document.getElementById('auth-capsule-btn');
@@ -11648,6 +11803,10 @@ function handleMigrationFileUpload(event) {
                 rows = spreadsheet.utils.sheet_to_json(workbook.Sheets.MyCard, { header: 1 });
             } else throw new Error('Excel 또는 UTF-8 CSV 파일을 선택해주세요.');
             const preview = AppDataTransfer.parseRows(rows);
+            if (preview.data.some(item => item.catalogRef) && !globalThis.AppBackend?.capabilities?.inventoryCsvReferences) {
+                throw Object.assign(new Error('이 서버는 카탈로그 참조가 포함된 백업 파일을 아직 가져올 수 없습니다.'),
+                    { code: 'CATALOG_REFERENCE_UNSUPPORTED' });
+            }
             pendingMigrationData = preview.data;
             migrationState.owner = user;
             setMigrationMessage(migrationPreviewMessage(preview), preview.legacyQuantity || preview.skippedZeroCount ? 'color-text-001' : 'color-text-theme', 'check_circle');
@@ -11655,7 +11814,8 @@ function handleMigrationFileUpload(event) {
         } catch (error) {
             if (!current()) return;
             pendingMigrationData = null;
-            const message = error.code === 'SPREADSHEET_LOAD_FAILED' || error.message.startsWith('가져올 카드가 없습니다.')
+            const message = ['SPREADSHEET_LOAD_FAILED', 'INVALID_CATALOG_REFERENCE', 'CATALOG_REFERENCE_UNSUPPORTED'].includes(error.code)
+                || error.message.startsWith('가져올 카드가 없습니다.')
                 ? error.message : '양식에 맞는 파일을 골라주세요.';
             setMigrationMessage(message, 'color-text-red', 'error');
         } finally { if (current()) migrationState.reader = null; }
@@ -11769,9 +11929,14 @@ function toggleMigrationResultView(view) {
 function showMigrationResultModal(result) {
     const modal = document.getElementById('migration-result-modal');
     const items = Array.isArray(result.importedItems)
-        ? result.importedItems.map((item, index) => ({ ...item, no: index + 1, status: 'success', processedQty: item.qty })) : [];
+        ? result.importedItems.map((item, index) => {
+            const rarity = item.rarityId == null ? (item.cid ? getLocalizedRarity(item.rarity) : item.rarity)
+                : getLocalizedRarity(String(item.rarityId));
+            return { ...item, rarity: rarity === String(item.rarityId) ? item.rarityLabel || item.rarity : rarity,
+                no: index + 1, status: 'success', processedQty: item.qty };
+        }) : [];
     AppManagementResults.render(modal, items, {
-        formatIllustration: IllustrationImages.label, formatRarity: getLocalizedRarity
+        formatIllustration: IllustrationImages.label
     });
     if (!Array.isArray(result.importedItems)) {
         // updatedItems는 최종 보유량이다. 추가량이나 성공 집계를 추정하지 않는다.
@@ -11833,7 +11998,7 @@ function updateTotals() {
     const totalElem = document.getElementById('total-cards');
     if (totalElem) totalElem.innerText = totalCount;
 
-    const kindCount = cardCacheInstance.getOwnedNumbers().length;
+    const kindCount = cardCacheInstance.getInventoryKindCount?.() ?? cardCacheInstance.getOwnedNumbers().length;
     const kindElem = document.getElementById('kind-cards');
     if (kindElem) kindElem.innerText = kindCount;
 
@@ -11949,9 +12114,12 @@ function exportInventoryToCSV() {
         return;
     }
 
-    const csvContent = AppDataTransfer.toCsv(data.map(row => [
-        row[0], row[1], getLocalizedRarity(row[2]), row[3], row[4], row[5]
-    ]));
+    const backend = globalThis.AppBackend;
+    const entries = data.map(row => backend?.inventoryCsvEntry?.(row[7]));
+    const csvContent = AppDataTransfer.toCsv(data.map((row, index) => {
+        const entry = entries[index];
+        return [entry?.name ?? row[0], entry?.number ?? row[1], getLocalizedRarity(row[2]), row[3], row[4], entry?.illustration ?? row[5]];
+    }), backend?.capabilities?.inventoryCsvReferences ? entries.map(entry => entry?.catalogRef) : undefined);
 
     // [사용자 요청] 크롬 호환성을 위한 정석적인 다운로드 로직 적용
     // 1. Blob 생성 (BOM 포함)
@@ -12268,7 +12436,8 @@ function updateMobileCardDisplay(cardEl) {
     }
 
     const cardNo = noInp ? noInp.value.trim().toUpperCase() : '';
-    const illust = IllustrationImages.label(getIllustrationValue(illustInp));
+    const illustration = getIllustrationValue(illustInp);
+    const illust = IllustrationImages.label(illustration) || illustration;
     const rarity = rareInp ? getLocalizedRarity(rareInp.dataset.raw || rareInp.value) : '';
     const loc = locInp ? locInp.value.trim() : '';
     const to = toInp ? toInp.value.trim() : '';
@@ -12354,7 +12523,12 @@ function renderMobileCardsFromData(dataArray, previousRows) {
             }
 
             initCardWidgets(cardEl);
-            restoreDesktopDropdownOptions(cardEl, data);
+            renderMobileCardsFromData.restoring = true;
+            try {
+                restoreDesktopDropdownOptions(cardEl, data);
+            } finally {
+                renderMobileCardsFromData.restoring = false;
+            }
             updateMobileCardDisplay(cardEl);
             if (previousRows?.[idx]) globalThis.AppOverlays?.animateRowEntrance?.(cardEl, previousRows[idx]);
         }
@@ -12365,7 +12539,7 @@ function renderMobileCardsFromData(dataArray, previousRows) {
 
 function renderMobileCards() {
     const isMobile = document.documentElement.classList.contains('is-mobile-device');
-    if (!isMobile) return;
+    if (!isMobile || renderMobileCardsFromData.restoring) return;
     if (currentEditingRow) updateSheetDropdownState();
 
     let listContainerId = 'mobile-cards-list-general';
@@ -12437,7 +12611,14 @@ function mobileAddEntry(mode, initialData = null) {
                 if (initialData.name && nameInp) {
                     lockNameInputAndSetLink(nameInp, initialData.name, cardEl, initialData.cardData.linkData);
                 }
-                restoreDesktopDropdownOptions(cardEl, initialData);
+            }
+            if (initialData.cardData || initialData.managementSelection) {
+                renderMobileCardsFromData.restoring = true;
+                try {
+                    restoreDesktopDropdownOptions(cardEl, initialData);
+                } finally {
+                    renderMobileCardsFromData.restoring = false;
+                }
             }
         }
 
@@ -13383,7 +13564,7 @@ function showOverlaySuggestions(query) {
                 for (let i = 0; i < localNamesNormalized.length; i++) {
                     const item = localNamesNormalized[i];
                     if (ownedNamesSet.has(item.original)) {
-                        const nos = cardCacheInstance.getNosByName(item.original);
+                        const nos = cardCacheInstance.getManagementNosByName(item.original);
                         const allDepleted = nos.every(no => isMove ? isMoveCardDepleted(no, editingRow) : isCardDepleted(no, editingRow));
                         if (!allDepleted) {
                             matches.push(item.original);
@@ -13398,7 +13579,7 @@ function showOverlaySuggestions(query) {
                     if (ownedNamesSet.has(item.original)) {
                         if (item.chosung.includes(queryChosung)) {
                             if (Hangul.search(item.normalized, normalizedQuery) !== -1) {
-                                const nos = cardCacheInstance.getNosByName(item.original);
+                                const nos = cardCacheInstance.getManagementNosByName(item.original);
                                 const allDepleted = nos.every(no => isMove ? isMoveCardDepleted(no, editingRow) : isCardDepleted(no, editingRow));
                                 if (!allDepleted) {
                                     matches.push(item.original);
@@ -13448,6 +13629,11 @@ function showOverlaySuggestions(query) {
             try {
                 const options = JSON.parse(noWrap.dataset.options);
                 if (options && options.length > 0) {
+                    if (UIStore.mode === 'add' && options.some(option => option.val?.startsWith('printing:'))) {
+                        const candidates = options.filter(option => normalizeStr(option.text).includes(normalizedQuery)).slice(0, 10);
+                        renderCardOverlaySuggestions(list, candidates.map(option => ({ value: option.text, printingKey: option.val })));
+                        return;
+                    }
                     source = options.map(opt => typeof opt === 'object' ? opt.val : opt);
                 }
             } catch (e) {
@@ -13468,12 +13654,12 @@ function showOverlaySuggestions(query) {
         }
         if (source.length === 0) {
             if (isMove || isDiscard) {
-                let ownedNumbers = cardCacheInstance.getOwnedNumbers();
+                let ownedNumbers = cardCacheInstance.getManagementNumbers();
                 ownedNumbers = ownedNumbers.filter(no => isMove ? !isMoveCardDepleted(no, editingRow) : !isCardDepleted(no, editingRow));
 
                 const nameVal = document.getElementById('sheet-card-name').value.trim();
                 if (nameVal) {
-                    const nosByName = cardCacheInstance.getNosByName(nameVal);
+                    const nosByName = cardCacheInstance.getManagementNosByName(nameVal);
                     if (nosByName.length > 0) {
                         const ownedSet = new Set(ownedNumbers);
                         source = nosByName.filter(no => ownedSet.has(no));
@@ -13685,7 +13871,12 @@ function selectOverlayItem(value, candidate) {
         }
     } else if (activeOverlayType === 'no') {
         const sheetNo = document.getElementById('sheet-card-no');
+        if (!candidate && UIStore.mode === 'add') {
+            candidate = registrationOverlayLastSuggestions.find(item => item.printingKey && item.value === value);
+        }
         sheetNo.value = value;
+        if (candidate?.printingKey) sheetNo.dataset.raw = candidate.printingKey;
+        else delete sheetNo.dataset.raw;
         const originalNo = row.querySelector(noClass);
         if (originalNo) {
             originalNo.value = value;
@@ -13694,6 +13885,8 @@ function selectOverlayItem(value, candidate) {
             validateMoveNoInput(originalNo || sheetNo, true);
         } else if (isDiscard) {
             validateDiscardNoInput(originalNo || sheetNo, true);
+        } else if (candidate?.printingKey) {
+            updateSubCellsFromCache(value, sheetNo);
         } else if (value && usesRegistrationCatalog('no', originalNo || sheetNo)) {
             updateBottomSheetClearButtons();
             updateSheetDropdownState();
@@ -14184,9 +14377,8 @@ function openSheetDropdownOverlay(type) {
         titleSpan.innerText = (type === 'rare') ? '레어도 선택' : '일러스트 선택';
         optionsList.innerHTML = '';
 
-        const currentVal = (type === 'rare') ? 
-            document.getElementById('sheet-card-rarity').value.trim() : 
-            document.getElementById('sheet-card-illust').value.trim();
+        const input = wrap.querySelector('input');
+        const currentVal = input.dataset.raw || input.value.trim();
 
         options.forEach(opt => {
             let val = '';
@@ -14204,7 +14396,7 @@ function openSheetDropdownOverlay(type) {
 
             const li = document.createElement('li');
             li.innerText = displayText;
-            const selected = displayText === currentVal || val === currentVal;
+            const selected = String(raw) === currentVal;
             li.classList.toggle('selected', selected);
             li.classList.add('rarity-sheet-option', 'ui-button', 'color-type002', 'border-basic', 'shape-rounded003');
             li.setAttribute('aria-pressed', String(selected));
@@ -14504,9 +14696,28 @@ function restoreDesktopDropdownOptions(cardEl, data) {
     const isMove = (UIStore.mode === 'move');
     const isDiscard = (UIStore.mode === 'discard');
     if (isMove || isDiscard) {
-        const cardNo = data.cardNo;
+        const inventory = cardCacheInstance.getManagementInventory();
+        const recorded = data.managementSelection;
+        const loc = cardEl.querySelector('[data-field="loc"]');
+        const recordedRow = recorded && loc ? inventory.find(row => row[10] === recorded.locationId
+            && (recorded.variantId ? row[9] === recorded.variantId : row[7] === recorded.itemId)) : null;
+        if (recorded && loc) {
+            loc.dataset.managementSelection = JSON.stringify(recorded);
+            if (!recordedRow) return;
+            loc.value = String(recordedRow[4]).trim();
+            const no = cardEl.querySelector('[data-field="no"]');
+            if (no) no.value = recordedRow[1];
+            const illustration = cardEl.querySelector('[data-field="illust"]');
+            setIllustrationValue(illustration, recordedRow[5]);
+            const rarity = cardEl.querySelector('[data-field="rare"]');
+            if (rarity) {
+                rarity.value = getLocalizedRarity(recordedRow[2]);
+                rarity.dataset.raw = recordedRow[2];
+            }
+        }
+        const cardNo = String(recordedRow?.[1] ?? data.cardNo).toUpperCase();
         if (!cardNo) return;
-        const matches = cardCacheInstance.getInventory().filter(r => String(r[1]).trim().toUpperCase() === cardNo);
+        const matches = inventory.filter(r => String(r[1]).trim().toUpperCase() === cardNo);
         if (matches.length > 0) {
             if (isMove) updateMoveIllusts(cardEl, matches);
             else updateDiscardIllusts(cardEl, matches);
@@ -14756,6 +14967,7 @@ function getDesktopCardData(cardEl) {
         illustration: getIllustrationValue(illustInp),
         rarity: rareInp ? (rareInp.dataset.raw || rareInp.value) : "",
         loc: locInp ? locInp.value.trim() : "",
+        managementSelection: locInp?.dataset.managementSelection ? getManagementLocation(locInp) : undefined,
         to: toInp ? toInp.value.trim() : "",
         qty: qtyInp ? (qtyInp.value.trim() === "" ? "" : (parseInt(qtyInp.value) || 1)) : 1,
         cardData: cardDataObj,
@@ -14793,6 +15005,7 @@ function triggerDesktopCopy(btn) {
         loc: data.loc,
         to: data.to,
         qty: "1",
+        managementSelection: data.managementSelection,
         cardData: data.cardData
     };
 

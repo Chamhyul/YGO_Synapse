@@ -4,7 +4,6 @@ const { chromium } = require('playwright');
 const main = fs.readFileSync('public/script.js', 'utf8'), transport = fs.readFileSync('public/discord-popup.js', 'utf8');
 const start = main.indexOf('let discordMembershipStarting = false;'), end = main.indexOf('/**\n * 멤버십 인증 메시지', start);
 const init = main.slice(main.indexOf('async function initApp()'), main.indexOf('// 애플리케이션 단일 초기화'));
-const bootstrap = fs.readFileSync('public/auth-bootstrap.js', 'utf8');
 const rootRouter = fs.readFileSync('public/index.html', 'utf8').match(/<script>\s*([\s\S]*?)<\/script>/)[1];
 const origin = 'https://synthetic.invalid';
 const state = 'a'.repeat(64);
@@ -36,7 +35,7 @@ async function setup(browser, { mobile = false, blocked = false, delayed = false
         if (url.pathname === '/synthetic-auth-restore') { authRestores++; return route.fulfill({ body: '{}' }); }
         if (url.searchParams.has('code')) {
             rootReturns++;
-            return route.fulfill({ contentType: 'text/html', body: `<!doctype html><script>${rootRouter}</script><script src="/discord-popup.js" defer></script><script>const firebase={app(){fetch('/synthetic-auth-restore');throw Error('unexpected auth');}};${bootstrap}\n${init}\ninitApp();</script>` });
+            return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html data-backend="supabase"><script>${rootRouter}</script><script src="/discord-popup.js" defer></script><script>window.AppBackend={initAuth(){fetch('/synthetic-auth-restore');throw Error('unexpected auth');}};function initFirebaseAuth(){AppBackend.initAuth();}\n${init}\ninitApp();</script>` });
         }
         return route.fulfill({ contentType: 'text/html', body: parentHtml(blocked, delayed) });
     });

@@ -47,6 +47,86 @@ const rarityCard = { ...card, variants: [...card.variants,
     { id: '37', printingId: '11', rarityId: '4', artworkId: '9' },
 ] };
 
+for (const mobile of [false, true]) test(`등록 선택은 새 수록번호 자료와 화면 언어가 바뀌어도 같은 ID를 보낸다 (${mobile ? '모바일' : '데스크톱'})`, async () => {
+    const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+    try {
+        const languageCard = { ...card, artworks: card.artworks.map(art => ({ ...art, sources: [...art.sources,
+            { id: `ae-${art.id}`, locale: 'ae', ciid: art.id === '3' ? 9 : art.id === '9' ? 3 : 1 }] })),
+        variants: [...card.variants, { id: '36', printingId: '11', rarityId: '2', artworkId: '9' }] };
+        const page = await createFixture(browser, mobile, { fixtureCard: languageCard });
+        await page.addScriptTag({ content: ['selectRegion', 'submitPageEntries', 'requireInventoryReady', 'getDesktopCardData', 'getSelectWrapperState']
+            .map(functionSource).join('\n') });
+        const posted = await page.evaluate(async ({ languageCard }) => {
+            const post = [];
+            let submittedSelection;
+            const otherCard = { ...languageCard, cid: '4008', name: '같은 번호의 다른 카드',
+                printings: [{ ...languageCard.printings[1], id: '21' }], variants: [{ ...languageCard.variants[1], id: '41', printingId: '21' }] };
+            const bootstrap = { profile: { userId: 'demo-registration', revision: '0' }, generation: '0', locations: [], items: [], preferences: {} };
+            const responses = {
+                '/api/v2/environment': { environment: 'demo', authMode: 'demo' },
+                '/api/v2/demo/session': { ...bootstrap, token: 'test-only' },
+                '/api/v2/bootstrap': { ...bootstrap, profile: { ...bootstrap.profile, revision: '1' } },
+                '/api/v2/cards/4008': { card: otherCard },
+                '/api/v2/cards/4007': { card: languageCard },
+            };
+            document.body.insertAdjacentHTML('beforeend', '<div id="home-unauth-content"></div><div id="home-auth-content"></div><span id="region-text"></span>');
+            Object.assign(window, { loginInProgress: false, registrationCheckPending: false, serviceLoginFailureCode: null,
+                managementRequestPending: false, REGION_KEY: 'test-region',
+                UserStore: { settings: {} }, setServiceLoginPending() {}, toggleLoginBtn() {}, checkAndHideInitialLoading() {},
+                reportAuthFailure(stage, error) { throw error; },
+                applyUserData() {}, updateUserInfoCard() {}, renderLinkedAccounts() {}, syncMembershipHeader() {}, showLoading() {},
+                updateFaqLanguage() {}, syncRegionOptionSelection() {}, closeDropdowns() {}, updateTooltipsOnly() {},
+                updateRarityInputs() {}, updateMemoryDecodedElements() {}, handleHashChange() {},
+                findCidByNameOrNo: () => '',
+                async requestManagementOperation(action, payload) {
+                    submittedSelection = payload.rows[0]?.[7];
+                    await AppBackend.request(action, {}, payload);
+                    return null;
+                },
+                getAppModal: () => ({ close() {} }), showToast() {}, fetch: async (url, options) => {
+                    const path = new URL(url, location.href).pathname;
+                    if (path === '/api/v2/inventory/add-batch') {
+                        post.push(...JSON.parse(options.body).rows);
+                        return { ok: true, json: async () => ({ success: true, fromRevision: '0', revision: '1', locations: [], changed: [], operationResults: [] }) };
+                    }
+                    const body = responses[path];
+                    return { ok: Boolean(body), json: async () => body };
+                } });
+            await AppBackend.signIn();
+            const selected = await AppBackend.request('searchCardByName', { cid: languageCard.cid });
+            const number = document.querySelector('[data-field="no"]');
+            const container = number.parentElement;
+            const art = container.querySelector('[data-field="illust"]');
+            number.value = 'TEST-KR002';
+            applyPageCardDataToRows(selected, container);
+            setIllustrationValue(art, '3');
+            AppBackend.onSelectionChange(art);
+            const before = JSON.parse(container.dataset.cardData).registrationSelection;
+            const device = document.documentElement.classList.contains('is-mobile-device') ? 'mobile' : 'desktop';
+            const list = document.createElement('div');
+            list.id = `${device}-cards-list-general`;
+            document.body.append(list);
+            list.append(container);
+            container.removeAttribute('id');
+            container.className = `${device}-info-card`;
+            container.dataset.index = '0';
+            await AppBackend.request('getCardsMetaBatch', {}, { cids: [otherCard.cid] });
+            selectRegion('ae', '아시아');
+            const after = JSON.parse(container.dataset.cardData).registrationSelection;
+            container.insertAdjacentHTML('beforeend', '<input data-field="name"><input data-field="loc" value="합성 보관함"><input data-field="qty" value="1">');
+            container.querySelector('[data-field="name"]').value = languageCard.name;
+            container.querySelector('[data-field="rare"]').dataset.raw = '2';
+            await submitPageEntries();
+            return { before, after, slot: getIllustrationValue(art), submittedSelection, post };
+        }, { languageCard });
+        assert.deepEqual(posted.before, { number: 'TEST-KR002', printingId: '11', artworkId: '3' });
+        assert.deepEqual(posted.after, posted.before);
+        assert.equal(posted.slot, '9');
+        assert.deepEqual(posted.submittedSelection, { printingId: '11', artworkId: '3' });
+        assert.deepEqual(posted.post, [{ variantId: '31', location: '합성 보관함', quantity: 1 }]);
+    } finally { await browser.close(); }
+});
+
 async function createFixture(browser, mobile, { fixtureCard = card } = {}) {
     const page = await browser.newPage({ viewport: { width: mobile ? 390 : 1280, height: 800 } });
     await page.route('https://registration.test/**', route => route.fulfill({ contentType: 'text/html', body: '<html><body></body></html>' }));
@@ -252,7 +332,7 @@ for (const mobile of [false, true]) for (const entry of ['general', 'pack', 'dec
                     await pending;
                     window[handler] = fetchCard;
                 } else if (entry === 'photo') {
-                    const state = { regions: [{ selected: { cardName: card.name, cid: card.cid, ciid: 1 }, manualName: '' }] };
+                    const state = { regions: [{ selected: { cardName: card.name, cid: card.cid, ciid: 9 }, manualName: '' }] };
                     // 사진 분석 결과는 합성이고 완료→행 추가→이름 조회→그림 반영은 실제 함수다.
                     await new Function('state', 'root', 'closeRegistrationSheet', `return (${finishPhotoRegistration})()`)(state, window, () => {});
                 } else {
@@ -265,6 +345,7 @@ for (const mobile of [false, true]) for (const entry of ['general', 'pack', 'dec
                     value: getIllustrationValue(illustration),
                 });
                 window.entryFixture = { snapshot, illustration, cid: card.cid, requests: catalogRequests };
+                window.entryFixture.cardData = () => JSON.parse(container.dataset.cardData);
                 const rare = container.querySelector('[data-field="rare"]');
                 window.entryFixture.rareSnapshot = () => ({
                     options: JSON.parse(rare.closest('.custom-select-wrapper').dataset.options || '[]').map(option => option.val),
@@ -280,7 +361,10 @@ for (const mobile of [false, true]) for (const entry of ['general', 'pack', 'dec
                 { options, value, single: options.length === 1, empty: options.length === 0 });
             await checkRare(entry === 'pack' ? ['1'] : [], entry === 'pack' ? '1' : '');
             assert.deepEqual(initial.options, entry === 'pack' ? ['1'] : []);
-            if (entry === 'photo') assert.equal(initial.value, '');
+            if (entry === 'photo') {
+                assert.equal(initial.value, '');
+                assert.equal(await page.evaluate(() => entryFixture.cardData().photoArtworkId), '9');
+            }
             const no = page.locator('[data-field="no"]');
             const chooseNumber = async value => {
                 await no.fill(value);
@@ -288,8 +372,17 @@ for (const mobile of [false, true]) for (const entry of ['general', 'pack', 'dec
                 await page.evaluate(() => window.numberLookup);
                 return page.evaluate(() => entryFixture.snapshot());
             };
-            assert.deepEqual((await chooseNumber('TEST-KR002')).options, ['3', '9']);
-            await checkRare(['2', '3', '4'], '');
+            const matched = await chooseNumber('TEST-KR002');
+            assert.deepEqual(matched.options, ['3', '9']);
+            if (entry === 'photo') {
+                assert.equal(matched.value, '9');
+                const data = await page.evaluate(() => entryFixture.cardData());
+                assert.deepEqual(data.registrationSelection, { number: 'TEST-KR002', printingId: '11', artworkId: '9' });
+                assert.equal(data.photoArtworkId, undefined);
+                await checkRare(['3', '4'], '');
+            } else {
+                await checkRare(['2', '3', '4'], '');
+            }
             const trigger = page.getByRole('button', { name: '일러스트 선택', exact: true });
             await trigger.click();
             assert.deepEqual(await page.locator('.illustration-picker-option').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))), ['3rd', '9th']);

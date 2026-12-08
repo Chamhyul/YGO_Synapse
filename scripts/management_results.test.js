@@ -12,11 +12,12 @@ function fixture(operation, callApi) {
     innerHTML: '', querySelector: () => null };
   const main = { classList: { contains: () => false } };
   function card(no = 'A', qty = 2) {
+    const quantity = { max: 5, value: String(qty) };
     const node = { dataset: {}, removed: false, data: { cardNo: no, name: '가상 카드', rarity: 'N', illustration: '1', loc: '서랍', to: '선반', qty },
       querySelector(selector) {
         if (selector.includes('name')) return { placeholder: '', value: '가상 카드' };
         if (selector.includes('rare')) return { value: 'N' };
-        if (selector.includes('qty')) return { max: 5 };
+        if (selector.includes('qty')) return quantity;
         return { value: no };
       }, remove() { this.removed = true; } };
     cards.push(node); return node;
@@ -35,13 +36,14 @@ function fixture(operation, callApi) {
   });
   function section(begin, end) {
     const start = source.indexOf(begin); assert.ok(start >= 0, begin);
-    vm.runInContext(source.slice(start, source.indexOf(end, start + begin.length)), context);
+    const stop = end ? source.indexOf(end, start + begin.length) : source.indexOf('\n}', start) + 2;
+    assert.ok(stop > start, begin);
+    vm.runInContext(source.slice(start, stop), context);
   }
   section('let managementRequestPending = false;', 'function showResultModal(');
   section('async function submitPageEntries()', 'async function submitDiscardEntries()');
   section('async function submitDiscardEntries()', 'function decomposeHangul(');
-  section('async function submitMoveEntries()', 'async function submitBulkMoveEntries()');
-  section('async function submitBulkMoveEntries()', 'function adjustStepQty(');
+  section('async function submitMoveEntries()');
   section('async function handleContinueRegistration()', '/**');
   section('async function handleContinueDiscard()', 'async function submitPageEntries()');
   section('async function finishMoveProcess()', 'async function submitMoveEntries()');
@@ -84,28 +86,81 @@ test('구형·중복·수량 불일치 응답을 저장 성공으로 추정하�
     assert.equal(results.reconcile(request, response)[0].status, 'fail');
   }
 });
+for (const operation of ['move', 'discard']) {
+  test(`${operation}: 선택한 위치 ID를 전달하고 일부 처리의 확정 수량과 재시도 수량을 구분한다`, async () => {
+    const selection = { loc: '서랍', locationId: 'loc-1', variantId: 'variant-1' };
+    for (const reason of ['insufficient_qty', 'unconfirmed_result']) {
+      const requests = [];
+      const f = fixture(operation, async (endpoint, _, payload) => {
+        requests.push({ endpoint, payload });
+        return { success: true, operationResults: [{ requestIndex: 0, status: 'partial', qty: 2, failReason: reason }] };
+      });
+      f.context.AppBackend = { id: 'supabase' };
+      const selected = f.card('A', 3);
+      selected.data.managementSelection = selection;
+      const unselected = f.card('A', 3);
+      await f.run();
+      assert.equal(requests.length, 1);
+      const { endpoint, payload } = requests[0];
+      assert.equal(endpoint, operation === 'move' ? 'moveCards' : 'discardCards');
+      const rows = operation === 'move' ? payload.moves : payload.discards;
+      assert.equal(rows.length, 1, '위치 ID를 선택한 행만 제출');
+      assert.deepEqual(rows[0].selection, selection);
+      const rendered = f.calls.find(call => Array.isArray(call) && call[0] === operation);
+      const logs = operation === 'move' ? rendered[1] : rendered[3];
+      assert.deepEqual(logs.map(log => log.status), ['partial', 'fail']);
+      assert.equal(results.summarize(logs).totalQty, 2);
+      assert.match(results.present(logs, operation).detailHTML, /3장 중 2장 처리/);
+      assert.equal(selected.querySelector('[data-field="qty"]').value, reason === 'unconfirmed_result' ? '3' : '1');
+      await f.close();
+      assert.equal(selected.removed, false);
+      assert.equal(unselected.removed, false);
+    }
+  });
+}
 test('저장 후 캐시 갱신 실패를 저장 실패로 바꾸지 않는다', async () => {
   const f = fixture('add', async () => ({ success: true, operationResults: [{ requestIndex: 0, status: 'success', qty: 2 }] }));
   f.context.updateLocalInventory = () => { throw Error('합성 표시 오류'); };
   const row = f.card(); await f.run(); await f.close(); assert.equal(row.removed, true);
 });
-test('일괄 이동 실패도 결과창을 표시하고 일부 실패 시 이동 입력 모드를 유지한다', async () => {
-  for (const outcome of ['partial', 'server', 'network']) {
-    const f = fixture('move', async () => {
-      if (outcome === 'network') throw Error('합성 연결 실패');
-      if (outcome === 'server') return { success: false, message: '합성 서버 실패' };
-      return { success: true, updatedItems: [], operationResults: [
-        { requestIndex: 0, status: 'success', qty: 2 }, { requestIndex: 1, status: 'fail', qty: 0, failReason: 'no_inventory' }
-      ] };
-    });
-    const get = f.context.document.getElementById;
-    f.context.document.getElementById = id => id === 'rename-from-input' ? { value: '서랍' } : id === 'rename-to-input' ? { value: '선반' } : get(id);
-    f.context.cardCacheInstance._inventory = [['가상 카드', 'A', 'N', 2, '서랍', '1'], ['가상 카드2', 'B', 'N', 2, '서랍', '1']];
-    f.context.toggleRenameMode = () => f.calls.push('mode-closed');
-    await f.context.submitBulkMoveEntries();
-    assert.equal(f.calls.includes('mode-closed'), false);
-    assert.ok(f.calls.some(call => Array.isArray(call) && call[0] === 'move'));
+test('일괄 이동과 위치 삭제는 비활성 텍스트 버튼이고 기본 이동·제거 버튼만 제출에 연결된다', () => {
+  let locationAction;
+  const right = {};
+  const footer = { classList: { add() {}, remove() {} } };
+  const elements = {
+    'manage-common-footer': footer,
+    'manage-footer-left': {
+      append: button => { locationAction = button; },
+      querySelector: () => locationAction,
+    },
+    'manage-footer-right': right,
+  };
+  const context = vm.createContext({
+    isRenameMode: true, isDeleteLocationMode: true, isDeleteLocationConfirmPending: true,
+    document: {
+      getElementById: id => elements[id],
+      createElement: tag => ({ tag, remove() { locationAction = undefined; } }),
+    },
+    requestAnimationFrame: render => render(),
+  });
+  const start = source.indexOf('function updateManageFooter(');
+  vm.runInContext(source.slice(start, source.indexOf('function toggleRenameMode(', start)), context);
+  for (const [mode, label, handler] of [
+    ['move', '일괄 이동', 'submitMoveEntries()'],
+    ['discard', '위치 삭제', 'submitDiscardEntries()'],
+  ]) {
+    context.updateManageFooter(mode);
+    assert.equal(locationAction.tag, 'button');
+    assert.equal(locationAction.disabled, true);
+    assert.equal(locationAction.textContent, label);
+    const classes = locationAction.className.split(' ');
+    assert.ok(classes.includes('ui-button--text'));
+    assert.ok(classes.includes('color-disabled'));
+    assert.equal(locationAction.onclick, undefined);
+    assert.ok(right.innerHTML.includes(`onclick="${handler}"`));
   }
+  context.updateManageFooter('add');
+  assert.equal(locationAction, undefined);
 });
 test('현재 결과 렌더러는 새 오류 식별자를 표시하고 입력 로그를 덮어쓰지 않는다', () => {
   const nodes = new Map();

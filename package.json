@@ -11,7 +11,7 @@
     "illustrations:upload:dry-run": "node scripts/upload_card_illustrations.js",
     "illustrations:upload": "node scripts/upload_card_illustrations.js --apply",
     "illustrations:phash": "node scripts/build_card_illustration_phash.js",
-    "test:illustrations": "node --test scripts/upload_card_illustrations.test.js scripts/build_card_illustration_phash.test.js scripts/illustration_images.test.js scripts/illustration_picker.test.js scripts/search_illustrations.test.js scripts/photo_card_search.test.js",
+    "test:illustrations": "node --test scripts/upload_card_illustrations.test.js scripts/upload_card_illustrations_phash.legacy.js scripts/build_card_illustration_phash.legacy.js scripts/illustration_images.test.js scripts/illustration_picker.test.js scripts/search_illustrations.test.js scripts/photo_card_search.test.js",
     "build:notice-editor": "node scripts/build_notice_editor.js"
   },
   "private": true,

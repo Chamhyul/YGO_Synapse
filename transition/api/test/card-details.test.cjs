@@ -4,7 +4,6 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { readFileSync } = require('node:fs');
 const { AsyncLocalStorage } = require('node:async_hooks');
-const { performance } = require('node:perf_hooks');
 const { gunzipSync, brotliDecompressSync } = require('node:zlib');
 const { Pool } = require('pg');
 const { createRepository } = require('../repository.cjs');
@@ -14,14 +13,14 @@ const locales = ['ko','ja','ae','cn','en','de','fr','it','es','pt'];
 const cards = ['990001','990002','990003','14742'];
 const expected = new Map(), trace = new AsyncLocalStorage(), requests = [];
 const referenceQueries = new Map();
-let pool, admin, repository, legacy, currentApp, legacyApp;
+let pool, admin, repository, legacy, currentApp;
 let queryCount = 0;
 let cardDetailTime = 0;
 
 async function measure(work) {
-  const state = { calls: 0 }, start = performance.now();
+  const state = { calls: 0 };
   const value = await trace.run(state, work);
-  return { value, calls: state.calls, ms: performance.now() - start };
+  return { value, calls: state.calls };
 }
 async function fixtureServer(repo) {
   const app = createServer({ config: { mode:'firebase', webRoot:'/missing' },
@@ -46,8 +45,7 @@ function request(app, path, { body, appCheck, encoding='identity', origin }={}) 
       res.on('end',()=>{
         const wire=Buffer.concat(chunks), enc=res.headers['content-encoding'];
         const decoded=enc==='gzip' ? gunzipSync(wire) : enc==='br' ? brotliDecompressSync(wire) : wire;
-        resolve({ status:res.statusCode, body:JSON.parse(decoded), headers:res.headers, bytes:wire.length,
-          serverMs:Number(/api;dur=([\d.]+)/.exec(res.headers['server-timing'])[1]) });
+        resolve({ status:res.statusCode, body:JSON.parse(decoded), headers:res.headers });
       });
     });
     req.on('error',reject); req.end(payload);
@@ -79,10 +77,9 @@ before(async()=>{
     requests.push({cid,locale,calls:result.calls}); return result.value;
   };
   currentApp=await fixtureServer({...repository,card:trackedCard});
-  legacyApp=await fixtureServer({...repository,card:legacy});
 });
 after(async()=>{
-  if(currentApp)await currentApp.close(); if(legacyApp)await legacyApp.close();
+  if(currentApp)await currentApp.close();
   if(pool)await pool.end();
   if(admin){
     try { await admin.query(readFileSync(__dirname+'/fixtures/card-details-cleanup.sql','utf8')); }
@@ -221,29 +218,4 @@ test('임시 조회 실패 후 재시도하고 캐시 한도를 넘는 응답은
   assert.equal(calls,filled);
   assert.equal((await request(app,'/api/v2/cards/2')).status,200);
   assert.equal(calls,filled+1);
-});
-
-test('동일 합성 DB에서 변경 전후 HTTP 서버 처리와 응답 크기를 교차 측정한다',async t=>{
-  const rows=[];
-  for(const cid of ['990001','990002']){
-    for(const app of [legacyApp,currentApp])await request(app,`/api/v2/cards/${cid}?locale=ko`);
-    for(let round=0;round<9;round++)for(const mode of round%2?['after','before']:['before','after']){
-      cardDetailTime += 30_000;
-      const app=mode==='before'?legacyApp:currentApp,start=performance.now();
-      const response=await request(app,`/api/v2/cards/${cid}?locale=ko`);
-      // 구형 쿼리의 비보장 언어 순서만 최초 기준값과 같은 방식으로 정규화한다.
-      // 현행 응답은 정렬하지 않고 명시된 순서까지 그대로 검증한다.
-      if(mode==='before')response.body.card.localizations.sort((a,b)=>a.locale<b.locale?-1:a.locale>b.locale?1:0);
-      assert.equal(response.status,200); assert.deepEqual(response.body.card,expected.get(cid+':ko'));
-      rows.push({cid,mode,serverMs:response.serverMs,totalMs:+(performance.now()-start).toFixed(2),bytes:response.bytes});
-    }
-  }
-  const median=values=>values.sort((a,b)=>a-b)[Math.floor(values.length/2)];
-  const summary=[];
-  for(const cid of ['990001','990002'])for(const mode of ['before','after']){
-    const group=rows.filter(r=>r.cid===cid&&r.mode===mode);
-    assert.equal(new Set(group.map(r=>r.bytes)).size,1);
-    summary.push({cid,mode,samples:group.length,medianServerMs:median(group.map(r=>r.serverMs)),medianTotalMs:median(group.map(r=>r.totalMs)),bytes:group[0].bytes});
-  }
-  t.diagnostic(JSON.stringify({benchmark:'isolated Docker synthetic DB; no injected latency; warmed; interleaved; identity',summary,rows}));
 });

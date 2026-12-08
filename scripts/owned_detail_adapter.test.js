@@ -30,6 +30,8 @@ function fixture() {
     });
     vm.runInContext(source.slice(source.indexOf('function renderOwnedCardsToContainer('),
         source.indexOf('async function loadUserData(')), context);
+    vm.runInContext(source.slice(source.indexOf('function getLocalizedRarity('),
+        source.indexOf('function compareRarity(')), context);
     return { context, calls, section, options: () => context.renderOwnedCardsToContainer([], section) };
 }
 
@@ -48,7 +50,7 @@ test('레어도는 카드 언어와 무관하게 현재 설정 언어의 이름�
     assert.equal(f.options().describeRarity('<unknown>', card()).label, '<unknown>');
 });
 
-test('번역 누락은 실제 번호가 수록된 카드 언어로만 대체하고 미확정은 원문을 유지한다', () => {
+test('기존 레어도 코드의 번역 누락은 실제 수록 언어로만 대체하고 미확정 코드는 원문을 유지한다', () => {
     const f = fixture();
     f.context.rarityRows[0][1] = '';
     f.context.cidMetaMemoryCache.set('100', meta());
@@ -56,6 +58,17 @@ test('번역 누락은 실제 번호가 수록된 카드 언어로만 대체하�
     assert.equal(f.options().describeRarity('SE', { ...card(), number: 'UNKNOWN' }).label, 'SE');
     f.context.cidMetaMemoryCache.clear();
     assert.equal(f.options().describeRarity('SE', card()).label, 'SE');
+});
+
+test('Supabase 상세는 첫 화면에서도 레어도 ID를 명명하고 미매칭 원문과 섞지 않는다', () => {
+    const f = fixture();
+    f.context.rarityRows = [];
+    f.context.rarityReverseMap = {};
+    const rarityLabels = new Map([['1', '울트라 레어'], ['unmatched-rarity:1', '1']]);
+    f.context.AppBackend = { id: 'supabase', getInventoryRarityLabel: key => rarityLabels.get(key) };
+    const options = f.options();
+    assert.equal(options.describeRarity('1', card()).label, '울트라 레어');
+    assert.equal(options.describeRarity('unmatched-rarity:1', card()).label, '1');
 });
 
 test('저장형 언어 메타데이터와 중복 번호의 이름 대조를 지원하며 언어를 임의 선택하지 않는다', () => {

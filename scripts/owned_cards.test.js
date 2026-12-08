@@ -190,7 +190,7 @@ function assertPanelState(panel, { hidden, inactive, leaving = false }) {
     assert.equal(panel.classList.contains('is-leaving'), leaving);
 }
 
-test('동일 번호의 다른 이름을 합치고 위치·레어도·일러스트별 수량과 원본 데이터를 보존한다', () => {
+test('수록 ID가 없는 기존 조회는 번호로 합치고 위치·레어도·일러스트별 수량과 원본 데이터를 보존한다', () => {
     const input = [
         row('SAMPLE-A', 2, '상자 A', 'UR', '일러스트 10', '한국 이름'),
         row('SAMPLE-A', 3, '상자 A', 'UR', '일러스트 10', 'English Name'),
@@ -217,6 +217,35 @@ test('동일 번호의 다른 이름을 합치고 위치·레어도·일러스�
     assert.equal(detailRows.reduce((sum, item) => sum + [...item.quantities.values()].reduce((a, b) => a + b, 0), 0), 16);
     assert.equal(card.illustrations[2].locations[0].quantities.get('UR'), 5);
     assert.deepEqual(input, before);
+});
+
+test('보유 상세는 같은 수록의 원문 표기를 합치고 동번호 다른 수록의 수량과 이미지를 구분한다', async () => {
+    const f = fixture();
+    const input = [row('SET-001', 2, '상자 A', '1', '3'), row('SET-001 (팩 A)', 1, '상자 A', '1', '8'),
+        row('SET-001', 4, '상자 B', '1', '3')];
+    const printing = ['p1', 'p1', 'p2'];
+    const requestedItems = [];
+    const view = f.render(input, {
+        identifyRow: value => ({
+            printingKey: printing[input.indexOf(value)], number: 'SET-001',
+            artworkKey: 'source:1', illustration: '8', itemId: `item-${input.indexOf(value) + 1}`,
+        }),
+        loadIllustration: (_, _illustration, itemId) => {
+            requestedItems.push(itemId);
+            return Promise.resolve({ status: 'unavailable' });
+        },
+    });
+    const entries = ['p1', 'p2'].map(key => view.entries.get(key));
+    assert.equal(view.entries.size, 2);
+    assert.deepEqual(entries.map(entry => entry.numberLabel.textContent), ['SET-001', 'SET-001']);
+    assert.deepEqual(entries.map(entry => entry.quantity.textContent), ['3장', '4장']);
+    assert.notEqual(entries[0].button.getAttribute('aria-controls'), entries[1].button.getAttribute('aria-controls'));
+    entries.forEach(entry => {
+        assert.equal(entry.detail.querySelectorAll('.owned-card__illustration-group').length, 1);
+        entry.button.click();
+    });
+    await settleImages();
+    assert.deepEqual(requestedItems, ['item-1', 'item-3']);
 });
 
 test('요약 내부에 일러스트별·위치별 상세를 배치하고 실제 보유 레어도 칩의 합계가 요약과 일치한다', () => {

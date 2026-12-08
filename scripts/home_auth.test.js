@@ -9,37 +9,30 @@ const authStart = source.indexOf('function applyServiceAuthState(');
 const authEnd = source.indexOf('\nlet currentNoticeIndex', authStart);
 assert.ok(authStart >= 0 && authEnd > authStart, '인증 콜백을 찾을 수 있어야 한다');
 
-function fixture({ mobile = false, withHome = true } = {}) {
+function logoutFixture({ withHome = true } = {}) {
   const nodes = new Map();
   const calls = [];
   const ownedSection = { id: 'owned-section' };
-  nodes.set('auth-modal', { id: 'auth-modal' });
   if (withHome) {
-    for (const [id, hidden] of [['home-unauth-content', false], ['home-auth-content', true]]) {
+    for (const [id, hidden] of [['home-unauth-content', true], ['home-auth-content', false]]) {
       nodes.set(id, {
         id, hidden,
         style: new Proxy({}, { set() { throw new Error('홈 표시 상태에 인라인 스타일을 사용하지 않는다'); } }),
       });
     }
   }
-  let notifyAuth;
   const context = vm.createContext({
-    firebase: { auth: () => ({ onAuthStateChanged(callback) { notifyAuth = callback; } }) },
     window: {}, userDataSyncSerial:0,userDataSyncTask:null,setInventorySyncStatus(){},
     document: {
       getElementById: id => nodes.get(id) || null,
       querySelectorAll: selector => selector === '.target-inventory-section' ? [ownedSection] : [],
-      documentElement: { classList: { contains: name => mobile && name === 'is-mobile-device' } },
     },
-    UserStore: { user: null, settings: {}, isUserDataSyncDone: false },
+    UserStore: { user: { uid: 'restored-user' }, settings: {}, isUserDataSyncDone: false, accountRevision: 0 },
     cardCacheInstance: { clearAll() {} }, clearTimeout() {}, inventoryMigrationTimer: null,
     UIStore: { mode: 'inventory', inventoryMode: 'list' },
     AutoLogoutManager: {
-      start: () => calls.push(['auto-logout', 'start']),
       stop: () => calls.push(['auto-logout', 'stop']),
     },
-    M: { Modal: { getInstance: node => ({ close: () => calls.push(['modal-close', node.id]) }) } },
-    loadUserData: () => calls.push(['load-user-data']),
     loadUserTheme: (...args) => calls.push(['load-user-theme', ...args]),
     checkAndHideInitialLoading: () => calls.push(['check-loading']),
     updateProviderUI: (...args) => calls.push(['provider', ...args]),
@@ -48,51 +41,34 @@ function fixture({ mobile = false, withHome = true } = {}) {
     renderOwnedCardsToContainer: (rows, section) => calls.push(['owned-clear', rows.length, section.id]),
   });
   vm.runInContext(source.slice(authStart, authEnd), context);
-  return { context, nodes, calls, notifyAuth: context.applyServiceAuthState };
+  return { context, nodes, calls, signOut: () => context.applyServiceAuthState(null) };
 }
 
-test('인증 복원과 로그아웃에서 홈 표시를 전환하고 기존 데이터·모달 처리를 유지한다', () => {
-  for (const mobile of [false, true]) {
-    const { context, nodes, calls, notifyAuth } = fixture({ mobile });
-    const unauth = nodes.get('home-unauth-content');
-    const auth = nodes.get('home-auth-content');
-    const user = { uid: 'restored-user' };
+test('로그아웃은 홈을 다시 공개하고 계정 표시와 보유 화면을 초기화한다', () => {
+  const { context, nodes, calls, signOut } = logoutFixture();
+  const unauth = nodes.get('home-unauth-content');
+  const auth = nodes.get('home-auth-content');
 
-    notifyAuth(user);
-    assert.equal(context.window.isAuthInitialized, true);
-    assert.equal(context.UserStore.user, user);
-    assert.ok(calls.some(([action, settings, wait]) => action === 'load-user-theme' && settings === undefined && wait === true));
-    assert.equal(unauth.hidden, true);
-    assert.equal(auth.hidden, false);
-    assert.ok(calls.some(([action]) => action === 'load-user-data'));
-    assert.ok(calls.some(([action, account]) => action === 'linked-accounts' && account === user));
-    assert.ok(calls.some(([action, count]) => action === 'owned-clear' && count === 0));
-    assert.ok(calls.some(([action, id]) => action === 'modal-close'
-      && id === 'auth-modal'));
-
-    calls.length = 0;
-    notifyAuth(null);
-    assert.equal(context.UserStore.user, null);
-    assert.ok(calls.some(([action]) => action === 'load-user-theme'));
-    assert.equal(context.UserStore.isUserDataSyncDone, true);
-    assert.equal(unauth.hidden, false);
-    assert.equal(auth.hidden, true);
-    assert.deepEqual(calls.filter(([action]) => action === 'provider'), [
-      ['provider', 'google', false, 0], ['provider', 'twitter', false, 0],
-    ]);
-    assert.ok(calls.some(([action]) => action === 'inventory-grid'));
-    assert.ok(calls.some(([action, value]) => action === 'auto-logout' && value === 'stop'));
-    assert.ok(calls.some(([action, value]) => action === 'linked-accounts' && value === null));
-    assert.ok(calls.some(([action, count]) => action === 'owned-clear' && count === 0));
-    assert.equal(nodes.get('home-auth-content'), auth);
-    assert.equal(nodes.get('home-unauth-content'), unauth);
-  }
+  signOut();
+  assert.equal(context.UserStore.user, null);
+  assert.ok(calls.some(([action]) => action === 'load-user-theme'));
+  assert.equal(context.UserStore.isUserDataSyncDone, true);
+  assert.equal(unauth.hidden, false);
+  assert.equal(auth.hidden, true);
+  assert.deepEqual(calls.filter(([action]) => action === 'provider'), [
+    ['provider', 'google', false, 0], ['provider', 'twitter', false, 0],
+  ]);
+  assert.ok(calls.some(([action]) => action === 'inventory-grid'));
+  assert.ok(calls.some(([action, value]) => action === 'auto-logout' && value === 'stop'));
+  assert.ok(calls.some(([action, value]) => action === 'linked-accounts' && value === null));
+  assert.ok(calls.some(([action, count]) => action === 'owned-clear' && count === 0));
+  assert.equal(nodes.get('home-auth-content'), auth);
+  assert.equal(nodes.get('home-unauth-content'), unauth);
 });
 
-test('홈 영역이 없어도 인증 처리는 계속된다', () => {
-  const { notifyAuth, context } = fixture({ withHome: false });
-  assert.doesNotThrow(() => notifyAuth({ uid: 'user' }));
-  assert.doesNotThrow(() => notifyAuth(null));
+test('홈 영역이 없어도 로그아웃 상태로 전환한다', () => {
+  const { signOut, context } = logoutFixture({ withHome: false });
+  assert.doesNotThrow(signOut);
   assert.equal(context.window.isAuthInitialized, true);
 });
 
@@ -175,7 +151,7 @@ test('비로그인 진입은 동의 없이 로그인 수단을 선택한다', ()
   }
 });
 
-test('내 계정 이름·접근성 이름과 환경설정의 공급자 연결 상태를 함께 갱신한다', () => {
+test('내 계정 헤더와 환경설정의 공급자 연결 상태·사용 가능 동작을 함께 갱신한다', () => {
   for (const mobile of [false, true]) {
     const classes = new Set();
     const label = {}, icon = {}, verify = { dataset: {} };
@@ -189,19 +165,26 @@ test('내 계정 이름·접근성 이름과 환경설정의 공급자 연결 �
       },
     };
     const providers = [];
+    const action = () => {
+      const classes = new Set();
+      return { classes, classList: { toggle(name, on) { on ? classes.add(name) : classes.delete(name); } } };
+    };
+    const membership = action(), discord = action(), youtube = action(), deletion = action();
     const context = vm.createContext({
       UserStore: { settings: {} },
+      AppBackend: { membershipEnabled: provider => provider === 'youtube', capabilities: { accountDeletion: true } },
       document: {
         documentElement: { classList: { contains: () => mobile } },
         body: { classList: { contains: () => false } },
         querySelector: () => null,
-        getElementById: id => ({ 'auth-btn-text': label, 'auth-capsule-btn': capsule,
-          'membership-verify-btn': verify })[id] || null,
+        getElementById: id => ({ 'auth-btn-text': label, 'auth-capsule-btn': capsule, 'membership-verify-btn': verify,
+          'btn-verify-discord': discord, 'btn-verify-youtube': youtube, 'settings-delete-account': deletion })[id] || null,
       },
-      getAccountCardElement: () => null,
+      getAccountCardElement: key => key === 'membership-check' ? membership : null,
       updateProviderUI: (...args) => providers.push(args),
     });
     loadAuthFunction('syncMembershipHeader', context);
+    loadAuthFunction('renderAccountActionAvailability', context);
     loadAuthFunction('renderLinkedAccounts', context);
     context.renderLinkedAccounts({ providerData: [{ providerId: 'google.com' }] });
     assert.equal(label.textContent, '내 계정');
@@ -209,11 +192,15 @@ test('내 계정 이름·접근성 이름과 환경설정의 공급자 연결 �
     assert.equal(classes.has('is-logged-in'), true);
     assert.equal(verify.hidden, false);
     assert.deepEqual(providers, [['google', true, 1], ['twitter', false, 1]]);
+    assert.deepEqual([membership.disabled, discord.disabled, youtube.disabled, deletion.disabled], [false, true, false, false]);
+    context.AppBackend = { membershipEnabled: () => false, capabilities: { accountDeletion: false } };
     context.renderLinkedAccounts(null);
     assert.equal(label.textContent, '로그인');
     assert.equal(capsule['aria-label'], '로그인');
     assert.equal(classes.has('is-logged-in'), false);
     assert.equal(verify.hidden, true);
+    assert.deepEqual([membership.disabled, discord.disabled, youtube.disabled, deletion.disabled], [true, true, true, true]);
+    assert.equal(deletion.classes.has('color-disabled'), true);
   }
 });
 

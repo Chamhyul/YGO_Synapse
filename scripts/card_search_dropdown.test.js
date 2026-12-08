@@ -444,6 +444,26 @@ for (const mobile of [false, true]) {
     assert.deepEqual(f.requests, []);
   });
 
+  test(`${device}: 수록번호 후보에서 내부 ID 없이 표시하고 선택한 ID만 보관한다`, () => {
+    const f = fixture('no', { registration: true, mobile });
+    f.row.dataset.searchMode = 'name';
+    f.fields.name.input.value = '푸른 눈의 백룡';
+    const labels = ['DL2-001 (첫 팩 · ja)', 'DL2-001 (다른 팩 · ja)'];
+    f.wrapper.dataset.options = JSON.stringify(labels.map((text, i) => ({ val: `printing:98${i}`, text })));
+    f.open('no');
+    f.type('DL2-001');
+    f.advance(100);
+    assert.deepEqual(f.values(), labels);
+    if (mobile) f.options()[1].onclick();
+    else {
+      f.input.emit('keydown', { key: 'ArrowUp' });
+      f.input.emit('keydown', { key: 'Enter' });
+    }
+    assert.equal(f.fields.no.input.value, labels[1]);
+    assert.equal(f.fields.no.input.dataset.raw, 'printing:981');
+    assert.deepEqual(f.requests, []);
+  });
+
   test(`${device}: a shared number has one option and choosing it opens its card names`, async () => {
     const f = fixture('no', { registration: true, mobile });
     const number = 'DL2-001';

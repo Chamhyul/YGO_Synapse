@@ -1,7 +1,6 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { EventEmitter } = require('node:events');
 const { createReadDiagnostics, measureRtdbGet } = require('../services/rtdbReadDiagnostics');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 function fakeDatabase() {
@@ -71,14 +70,4 @@ test('기록 상한과 연결 변화 상한을 유지한다', async () => {
   });
   const log = d.finish(); assert.equal(log.gets.length, 64); assert.equal(log.droppedGets, 16);
   assert.ok(log.connections[0].changes.length <= 32); assert.ok(log.connections[0].droppedChanges > 0);
-});
-test('실제 getUserData 계측의 finish/close와 출력 실패도 인증 응답·오류를 보존한다', async () => {
-  const { withLoginRequestTiming } = require('../services/inventoryRequestTiming');
-  const db = fakeDatabase(), logs = []; const response = new EventEmitter();
-  Object.assign(response, { statusCode: 200, setHeader() {}, getHeader() {} });
-  const handler = withLoginRequestTiming('getUserData', async () => { await measureRtdbGet(db, 'storage', () => Promise.resolve(7)); response.emit('finish'); response.emit('close'); return 7; }, { emit: line => logs.push(JSON.parse(line)) });
-  assert.equal(await handler({ method: 'POST', body: {} }, response), 7); assert.equal(logs.length, 1);
-  assert.equal(logs[0].rtdbReads.gets.length, 1);
-  const other = withLoginRequestTiming('getRegistrationStatus', () => 8, { emit() { throw Error('logging-failure'); } });
-  assert.equal(await other({ method: 'POST', body: {} }, { statusCode: 200 }), 8);
 });

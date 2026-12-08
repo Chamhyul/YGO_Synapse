@@ -47,13 +47,18 @@ for (const mode of ['move', 'discard']) {
     assert.equal(callbacks, 1);
   });
 
-  test(`${mode}: 이미지 선택값은 기존 재고 필터와 레어도 갱신에 동일하게 전달된다`, () => {
+  test(`${mode}: 관리용 수록과 일러스트가 모두 일치하는 재고 행만 레어도 갱신에 전달한다`, () => {
     const input = { value: '15th', dataset: { raw: '15' } };
-    const rows = [['카드', 'NO-1', 'N', 2, 'A', '1', '4007'], ['카드', 'NO-1', 'SR', 3, 'A', '15', '4007']];
+    const printing = 'NO-1 (시험 팩 · KO)';
+    const rows = [
+      ['카드', printing, '1', 2, 'A', '1', '4007'],
+      ['카드', printing, '3', 3, 'A', '15', '4007'],
+      ['카드', 'NO-1 (다른 팩 · KO)', '5', 1, 'A', '15', '4007'],
+    ];
     let passed;
     const ctx = context({
-      getRowFromInput: () => ({}), getQueryTarget: () => ({ querySelector: () => ({ value: 'NO-1' }) }),
-      cardCacheInstance: { getInventory: () => rows },
+      getRowFromInput: () => ({}), getQueryTarget: () => ({ querySelector: () => ({ value: printing }) }),
+      cardCacheInstance: { getManagementInventory: () => rows },
       document: { documentElement: { classList: { contains: () => false } } },
       updateMoveRarities(row, matches) { passed = matches; },
       updateDiscardRarities(row, matches) { passed = matches; },

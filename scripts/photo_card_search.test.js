@@ -118,33 +118,57 @@ test('카드 비율의 사각형만 정규화 영역으로 변환한다', () => 
 });
 
 
-test('모바일 직접 입력은 닫기·취소에서 값을 보존하고 확인에서만 현재 카드에 반영한다', () => {
+test('사진 등록의 모바일 공통 입력창은 취소 때 입력을 버리고 확인한 이름만 반영한다', () => {
   const fs = require('node:fs'), vm = require('node:vm');
-  const source = fs.readFileSync(require.resolve('../public/photo-card-search'), 'utf8');
-  const fn = name => {
-    const start = source.indexOf(`    function ${name}(`);
-    return source.slice(start, source.indexOf('\n    function ', start + 1));
-  };
-  const input = { value: '' }, confirm = {};
-  const backdrop = {};
-  const sheet = { querySelector: selector => selector === '.photo-manual-input' ? input
-    : selector === '[data-manual-confirm]' ? confirm : backdrop };
-  let opened, closed = 0, rendered = 0;
-  const context = vm.createContext({ document: { getElementById: () => sheet }, render() { rendered++; },
-    window: { openManagedSheet(el, options) { opened = options; }, closeManagedSheet() { closed++; } } });
-  vm.runInContext(fn('closeManualNameSheet') + fn('openManualNameSheet'), context);
-  const region = { manualName: '원래 카드', selected: { name: '기존 선택' }, status: 'selected' };
-  context.openManualNameSheet(region);
-  input.value = '취소할 카드'; opened.onDismiss();
-  assert.equal(region.manualName, '원래 카드');
-  assert.equal(region.selected.name, '기존 선택');
+  const photoSource = fs.readFileSync(require.resolve('../public/photo-card-search'), 'utf8');
+  const appSource = fs.readFileSync(require.resolve('../public/script'), 'utf8');
+  const route = photoSource.slice(photoSource.indexOf("        host.querySelector('[data-mobile-manual-option]')"),
+    photoSource.indexOf("        host.querySelector('[data-photo-reset-manual]')?.addEventListener"));
+  const confirm = photoSource.slice(photoSource.indexOf('    async function confirmManualSelection('),
+    photoSource.indexOf('    function resetManualSelection('));
+  const overlay = appSource.slice(appSource.indexOf('function openSheetInputOverlay('), appSource.indexOf('function closePackLookupInput('));
+  const select = appSource.slice(appSource.indexOf('function selectOverlayItem('), appSource.indexOf('\nfunction ', appSource.indexOf('function selectOverlayItem(')));
+  let onClick, onDismiss, onClosed, rendered = 0;
+  const trigger = { addEventListener(kind, listener) { assert.equal(kind, 'click'); onClick = listener; } };
+  const input = { value: '', setAttribute() {} };
+  const sheet = { dataset: {}, hidden: true, setAttribute() {} };
+  const elements = new Map([['mobile-sheet-input-overlay', sheet], ['overlay-search-input', input],
+    ['overlay-clear-btn', {}], ['overlay-suggestions-list', { style: {} }]]);
+  const selected = { id: 'photo-1', manualName: '원래 카드', selected: { name: '기존 선택' }, status: 'selected' };
+  const host = { contains: () => false, querySelector: selector => selector === '[data-mobile-manual-option]' ? trigger : null };
+  const context = vm.createContext({
+    document: { getElementById: id => elements.get(id) }, host, selected, ui: {},
+    state: { selectedId: selected.id, revision: 1, regions: [selected], root: host },
+    activeOverlayType: '', packOverlaySelect: null, packOverlayLastSuggestions: [], registrationOverlayLastSuggestions: [],
+    mobileAutoLocationOverlay: 'auto-location',
+    focusModalReturnTarget() {}, showOverlaySuggestions() {},
+    isManagedSheetOpen: element => !element.hidden,
+    openManagedSheet(element, options) {
+      assert.equal(options.trigger, trigger);
+      assert.equal(options.initialFocus, input);
+      element.hidden = false;
+      onDismiss = options.onDismiss;
+    },
+    closeManagedSheet(element, options) { element.hidden = true; onClosed = options.onClose; },
+    openManualNameSheet() { assert.fail('사진 등록에서 전용 구형 입력창을 열었다'); },
+    render() { rendered++; },
+  });
+  vm.runInContext([overlay, select, confirm, route].join('\n'), context);
+  onClick({ currentTarget: trigger });
+  assert.equal(sheet.dataset.sheetInputType, 'photo-name');
+  input.value = '취소할 카드'; onDismiss();
+  assert.equal(selected.manualName, '원래 카드');
+  assert.equal(selected.selected.name, '기존 선택');
   assert.equal(rendered, 0);
-  context.openManualNameSheet(region);
+
+  onClick({ currentTarget: trigger });
   assert.equal(input.value, '원래 카드');
-  input.value = '   수정한 카드   '; confirm.onclick();
-  assert.equal(region.manualName, '수정한 카드');
-  assert.equal(region.selected, null);
-  assert.equal(region.status, 'manual');
+  context.selectOverlayItem('   수정한 카드   ');
+  assert.equal(selected.manualName, '원래 카드');
+  onClosed();
+  assert.equal(selected.manualName, '수정한 카드');
+  assert.equal(selected.selected, null);
+  assert.equal(selected.status, 'manual');
+  assert.equal(selected.reviewed, true);
   assert.equal(rendered, 1);
-  assert.equal(closed, 2);
 });

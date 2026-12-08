@@ -32,7 +32,7 @@
         }
     }, true);
 
-    function open({ anchor, cid, options, value, onSelect, mobile = false }) {
+    function open({ anchor, cid, options, value, onSelect, mobile = false, loadPreview = opt => IllustrationImages.preload(cid, opt.val) }) {
         if (options.length < 2 || returningHistory) return;
         if (active?.anchor === anchor) return;
         close(false, false);
@@ -97,7 +97,7 @@
                 onSelect(opt);
             };
             grid.append(button);
-            IllustrationImages.preload(cid, opt.val).then(result => {
+            Promise.resolve(loadPreview(opt)).then(result => {
                 if (active !== state) return;
                 if (result.status !== 'loaded') {
                     preview.textContent = '이미지 없음';

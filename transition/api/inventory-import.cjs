@@ -25,23 +25,53 @@ async function prepareImport(source, body, readSheet) {
     if (!body.fingerprint || body.fingerprint !== parsed.fingerprint) throw fail('SHEET_CHANGED', 409);
   } else {
     if (Array.isArray(body.data) && body.data.length > 50000) throw fail('INVALID_IMPORT', 400);
-    parsed = validateImportData(body.data);
+    parsed = validateImportData(body.data, { catalogReferences:true });
   }
-  const groups = new Map();
-  for (const item of parsed.data) {
+  const rows = parsed.data.map(item=>{
     if ([item.name,item.no,item.rare,item.loc,item.illust].some(value => value.includes('\0'))) throw fail('INVALID_IMPORT', 400);
     // 기존 가져오기와 같은 일러스트 번호 정규화. 확인할 수 없는 문자열은 보존한다.
     const match = item.illust.match(/^(\d+)(?:st|nd|rd|th)?$/i);
     const illustration = item.illust === '기본' || item.illust === '0' ? '1'
       : match && Number(match[1]) > 0 ? String(Number(match[1])) : item.illust;
-    const key = hash([item.no,item.rare,illustration]);
-    const bucket = JSON.stringify([key,item.loc]);
-    if (!groups.has(bucket)) groups.set(bucket, {
-      key, name:item.name, number:item.no, rarity:item.rare, illustration, location:item.loc, qty:0,
-    });
-    groups.get(bucket).qty += item.qty;
+    return { name:item.name, number:item.no, rarity:item.rare, illustration, location:item.loc,
+      qty:item.qty, catalogRef:item.catalogRef };
+  });
+  return { ...parsed, rows };
+}
+
+async function resolveImportVariants(client, rows) {
+  const keys = new Map();
+  const keyFor = ({name,number,rarity,illustration,catalogRef}) => JSON.stringify([name,number,rarity,illustration,catalogRef??null]);
+  for (const row of rows) {
+    if (row.catalogRef==='v1:unmatched') continue;
+    const key = keyFor(row);
+    if (keys.has(key)) continue;
+    const [,variant_id,cid,printing_id,artwork_source_id,rarity_id] = row.catalogRef?.split(':') ?? [];
+    keys.set(key,{ordinal:keys.size,name:row.name,number:row.number,rarity:row.rarity,illustration:row.illustration,
+      variant_id,cid,printing_id,artwork_source_id,rarity_id});
   }
-  return { ...parsed, rows:[...groups.values()] };
+  if (!keys.size) return rows.map(()=>null);
+  const { rows: matches } = await client.query(`
+    with input as materialized (
+      select * from jsonb_to_recordset($1::jsonb) as i(ordinal integer,name text,number text,rarity text,illustration text,
+        variant_id bigint,cid text,printing_id text,artwork_source_id text,rarity_id text)
+    ), candidates as (
+      select i.ordinal,v.id from input i
+      join catalog.card_printings p on p.number=i.number
+      join catalog.printing_variants v on v.printing_id=p.id and v.is_active
+      join catalog.rarities r on r.id=v.rarity_id
+      join catalog.artwork_sources a on a.id=v.artwork_source_id and a.official_ciid::text=i.illustration
+      where i.variant_id is null and exists (select 1 from catalog.card_localizations l where l.cid=p.cid and l.name=i.name)
+        and (r.display_code=i.rarity or exists (
+          select 1 from catalog.rarity_labels l where l.rarity_id=r.id and (l.label=i.rarity or l.display_code=i.rarity)))
+      union all
+      select i.ordinal,v.id from input i
+      join catalog.printing_variants v on v.id=i.variant_id and v.printing_id::text=i.printing_id and v.rarity_id::text=i.rarity_id
+      join catalog.card_printings p on p.id=v.printing_id and p.cid::text=i.cid and coalesce(p.number,'번호 없음')=i.number
+      join catalog.artwork_sources a on a.id=v.artwork_source_id and a.id::text=i.artwork_source_id and a.official_ciid::text=i.illustration
+    ) select ordinal,min(id)::text as "variantId" from candidates group by ordinal having count(distinct id)=1`, [JSON.stringify([...keys.values()])]);
+  const variants = new Map(matches.map(row=>[row.ordinal,row.variantId]));
+  return rows.map(row=>variants.get(keys.get(keyFor(row))?.ordinal)??null);
 }
 
 async function ensureInventoryLocations(client,uid,locationNames) {
@@ -63,79 +93,86 @@ async function ensureInventoryLocations(client,uid,locationNames) {
   return added.rows;
 }
 
-async function storeImportRows(client, uid, parsed, fromRevision) {
+async function storeImportRows(client, uid, parsed, fromRevision, readItems) {
   const { rows: [{ quantity }] } = await client.query(
     'select coalesce(sum(quantity),0)::text as quantity from app.inventory_items where user_id=$1', [uid]);
   if (BigInt(quantity) + BigInt(parsed.totalQty) > BigInt(Number.MAX_SAFE_INTEGER)) throw fail('QUANTITY_LIMIT', 409);
+  const variants = await resolveImportVariants(client,parsed.rows);
+  const groups = new Map();
+  for (const [index,row] of parsed.rows.entries()) {
+    const variantId = variants[index];
+    const key = variantId ? hash(['inventory-import-row-v2','variant',variantId])
+      : hash(['inventory-import-row-v2','original',row.name,row.number,row.rarity,row.illustration]);
+    const bucket = JSON.stringify([key,row.location]);
+    if (!groups.has(bucket)) groups.set(bucket,{...row,key,variantId,qty:0,
+      legacyKey:hash([row.number,row.rarity,row.illustration])});
+    groups.get(bucket).qty += row.qty;
+  }
   const added = await ensureInventoryLocations(client,uid,[...new Set(parsed.rows.map(row=>row.location))]);
 
-  const input = JSON.stringify(parsed.rows);
+  const rows = [...groups.values()];
+  const input = JSON.stringify(rows);
   const { rows: saved } = await client.query(`
-    with input as (
-      select i.*,s.id as location_id
-      from jsonb_to_recordset($2::jsonb) as i(key text,name text,number text,rarity text,illustration text,location text,qty bigint)
-      join app.storage_locations s on s.user_id=$1 and s.name=i.location
-    ), choices as (
-      select i.key,min(v.id) as variant_id
-      from (select distinct key,number,name,rarity,illustration from input) i
-      join catalog.card_printings p on p.number=i.number
-      join catalog.printing_variants v on v.printing_id=p.id and v.is_active
-      join catalog.rarities r on r.id=v.rarity_id
-      join catalog.artwork_sources a on a.id=v.artwork_source_id and a.official_ciid::text=i.illustration
-      where exists (select 1 from catalog.card_localizations l where l.cid=p.cid and l.name=i.name)
-        and (r.display_code=i.rarity or exists (
-          select 1 from catalog.rarity_labels l where l.rarity_id=r.id and (l.label=i.rarity or l.display_code=i.rarity)
-        ))
-      group by i.key
-      having count(distinct v.id)=1
-    ), choice_map as (
-      select jsonb_object_agg(key,variant_id) as variants from choices
-    ), mapped as (
-      -- 후보를 한 번 모아 입력 행마다 후보 전체를 다시 비교하지 않도록 한다.
-      select i.*,(m.variants->>i.key)::bigint as variant_id,
+    with located as (
+      select i.*,s.id as location_id,
         jsonb_build_object('name',i.name,'number',i.number,'rarity',i.rarity,'illustration',i.illustration) as original
-      from input i cross join choice_map m
+      from jsonb_to_recordset($2::jsonb) as i(key text,name text,number text,rarity text,illustration text,location text,qty bigint,"variantId" bigint,"legacyKey" text)
+      join app.storage_locations s on s.user_id=$1 and s.name=i.location
+    ), input as materialized (
+      select i.*,case when current.id is null and legacy.id is not null then i."legacyKey" else i.key end as write_key
+      from located i
+      left join app.inventory_items current on current.user_id=$1 and current.location_id=i.location_id and current.import_key=i.key
+      left join app.inventory_items legacy on legacy.user_id=$1 and legacy.location_id=i.location_id and legacy.import_key=i."legacyKey"
+        and legacy.variant_id is not distinct from i."variantId"
+        and (i."variantId" is not null or legacy.unresolved_details @> i.original)
     ), written as (
       insert into app.inventory_items(user_id,location_id,variant_id,quantity,unresolved_details,import_key,import_details)
-      select $1,location_id,variant_id,qty,
-        case when variant_id is null then original end,key,case when variant_id is not null then original end
-      from mapped
+      select $1,location_id,"variantId",qty,
+        case when "variantId" is null then original end,write_key,case when "variantId" is not null then original end
+      from input
       on conflict(user_id,location_id,import_key) where import_key is not null
       do update set quantity=app.inventory_items.quantity+excluded.quantity
-      returning id,location_id,import_key,variant_id,quantity,coalesce(import_details,unresolved_details)->>'name' as name
+      returning id,location_id,import_key
     )
-    select w.id,w.location_id,w.variant_id,w.name,w.import_key as key,i.location,w.quantity::text,p.cid::text,p.id as printing_id
-    from written w join input i on i.location_id=w.location_id and i.key=w.import_key
-    left join catalog.printing_variants v on v.id=w.variant_id
-    left join catalog.card_printings p on p.id=v.printing_id`, [uid,input]);
-  if (saved.length !== parsed.rows.length) throw fail('IMPORT_RETRY_UNAVAILABLE', 503);
+    select w.id,i.key,i.location
+    from written w join input i on i.location_id=w.location_id and i.write_key=w.import_key`, [uid,input]);
+  if (saved.length !== rows.length) throw fail('IMPORT_RETRY_UNAVAILABLE', 503);
   const { rows:[{ revision }] } = await client.query(`
     update app.inventory_heads set revision=revision+1,next_location_number=next_location_number+$2
     where user_id=$1 returning revision::text`, [uid,added.length]);
 
-  const byKey = new Map(saved.map(row => [JSON.stringify([row.key,row.location]),row]));
+  const byKey = new Map(saved.map(row => [JSON.stringify([row.key,row.location]),row.id]));
+  const byId = new Map((await readItems(client,saved.map(row=>row.id))).map(item=>[item.id,item]));
   const items = [], importedItems = [];
-  for (const row of parsed.rows) {
-    const current = byKey.get(JSON.stringify([row.key,row.location]));
-    const item = { cardNo:row.number, name:row.name, cid:current.cid ?? null, rarity:row.rarity,
-      loc:row.location, illustration:row.illustration, qty:row.qty };
+  for (const row of rows) {
+    const current = byId.get(byKey.get(JSON.stringify([row.key,row.location])));
+    if (!current) throw fail('IMPORT_RETRY_UNAVAILABLE',503);
+    const item = { cardNo:row.number, name:row.name, cid:current.cid, rarity:row.rarity,
+      loc:row.location, illustration:row.illustration, qty:row.qty,
+      ...(current.rarityId!=null && { rarityId:current.rarityId, rarityLabel:current.rarity }) };
     importedItems.push(item);
-    items.push({
-      id:current.id, locationId:current.location_id, quantity:current.quantity,
-      printingId:current.printing_id, variantId:current.variant_id,
-      ...(current.name===row.name?{}:{name:current.name}),
-    });
+    items.push(current);
   }
   const kinds = new Set(importedItems.map(item => item.cid ? 'cid:'+item.cid : 'name:'+item.name));
   return { success:true, importedCount:parsed.data.length, importedCardCount:kinds.size, importedQty:parsed.totalQty,
     importedItems, skippedZeroCount:parsed.skippedZeroCount, legacyQuantity:parsed.legacyQuantity,
-    inventoryDelta:{fromRevision,revision,locations:added,items} };
+    inventoryDelta:{version:2,fromRevision,revision,locations:added,items} };
 }
 
-function importResultView(result, { delta = false, applied = false } = {}) {
+function importResultView(result, { delta = false, fullDelta = false, applied = false } = {}) {
   if (!result?.inventoryDelta) return result;
   const { inventoryDelta, ...summary } = result;
-  if (delta) return applied ? result : summary;
+  if (delta) {
+    if (!applied) return summary;
+    if (fullDelta || inventoryDelta.version!==2) return result;
+    const { fromRevision,revision,locations,items } = inventoryDelta;
+    return {...summary,inventoryDelta:{fromRevision,revision,locations,items:items.map((item,index)=>{
+      const {id,locationId,quantity,printingId,variantId}=item;
+      const name=item.importDetails?.name;
+      return {id,locationId,quantity,printingId,variantId,
+        ...(name!=null && name!==summary.importedItems[index].name && {name})};
+    })}};
+  }
   const updatedItems = summary.importedItems.map((item,index)=>({
     ...item, qty:Number(inventoryDelta.items[index].quantity), isDeleted:false,
   }));

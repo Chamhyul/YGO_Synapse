@@ -11,51 +11,26 @@ function fixture() {
   vm.runInContext(cls + '\nthis.cache=new ClientCache();', context);
   return context.cache;
 }
-test('전체 보유 응답은 기존 결과와 같으며 집계·검색 인덱스를 한 번만 구성한다', () => {
-  const rows = [['합성', ' A ', '기본', 2, '상자', '1', '101'], ['합성', 'B', '레어', 3, '다른 상자', '2', '102']];
-  const old = fixture(), next = fixture();
-  old.setInventory(rows); old.setSummary(5, { 상자: ['A'] }, { 기본: 5 }); old.rebuildSummaryFromInventory();
-  let indexes = 0, summaries = 0;
-  const refresh = next.refreshIndexes.bind(next), rebuild = next.rebuildSummaryFromInventory.bind(next);
-  next.refreshIndexes = () => { indexes++; return refresh(); };
-  next.rebuildSummaryFromInventory = () => { summaries++; return rebuild(); };
-  next.setInventorySnapshot(rows, 5, { 상자: ['A'] }, { 기본: 5 });
-  for (const read of ['getInventory', 'getAmount', 'getLocationsMap', 'getRaritiesMap', 'getAllNames', 'getOwnedNumbers', 'getAllLocations'])
-    assert.equal(JSON.stringify(next[read]()), JSON.stringify(old[read]()), read);
-  assert.equal(indexes, 1); assert.equal(summaries, 1);
-  assert.equal(next._inventoryRevision, 1); rows[0][3] = 99; assert.equal(next.getInventory()[0][3], 2);
+test('Supabase 보유 모델의 항목·수록·변형·위치 ID는 읽기 전용 화면 캐시에서 유지한다', () => {
+  const cache = fixture();
+  const backend = fs.readFileSync('public/backend/supabase.js', 'utf8');
+  const item = { id: 'item', printingId: 'printing', variantId: 'variant', locationId: 'location',
+    cid: '101', name: '합성', number: 'A', rarityId: '1', quantity: '2', locationName: '상자' };
+  const context = vm.createContext({ state: { items: new Map([[item.id, item]]), preferences: {},
+    locations: [{ id: item.locationId, name: item.locationName }] },
+  cardFor: () => null, printingById: () => null, managementInventory: () => [] });
+  const row = backend.slice(backend.indexOf(' const unmatchedRarityPrefix'), backend.indexOf(' function snapshot('));
+  const build = backend.slice(backend.indexOf(' function buildSnapshot('), backend.indexOf(' function receive('));
+  vm.runInContext(row + build, context);
+  const value = context.buildSnapshot();
+  cache.bindInventorySource({ snapshot: () => value });
+  const cached = cache.getInventory()[0];
+  assert.strictEqual(cached, value.allCards[0]);
+  assert.deepEqual(Array.from(cached.slice(6)), ['101', 'item', 'printing', 'variant', 'location']);
+  item.id = 'changed';
+  assert.throws(() => { cached[7] = 'changed'; }, TypeError);
+  assert.equal(cache.getInventory()[0][7], 'item');
 });
-test('빈 목록·구형 서버 집계와 후속 수정/초기화도 기존 의미를 유지한다', () => {
-  for (const amount of [0, 4]) {
-    const a = fixture(), b = fixture(); a.setInventory([]); a.setSummary(amount, { 상자: ['A'] }, { 기본: amount }); a.rebuildSummaryFromInventory();
-    b.setInventorySnapshot([], amount, { 상자: ['A'] }, { 기본: amount });
-    assert.equal(JSON.stringify(b._summary), JSON.stringify(a._summary));
-    b.setInventorySnapshot([['카드', 'A', '기본', 2, '상자', '1', '101']], 2, {}, {});
-    const before = b._inventoryRevision;
-    b.updateInventory([{ cardNo: 'A', rarity: '기본', loc: '상자', illustration: '1', isDeleted: true }]);
-    assert(b._inventoryRevision > before); b.clearAll(); assert.equal(b.getInventory().length, 0); assert.equal(b.getAmount(), 0);
-  }
-});
-
-
-test('SQL 항목·수록·변형·위치 ID는 캐시와 복사에서 유지하고 구형 7열도 지원한다',()=>{
- const c=fixture(),row=['합성','A','기본',2,'상자','1','101','item','printing','variant','location'];
- c.setInventorySnapshot([row],2,{},{});
- assert.deepEqual(Array.from(c.getInventory()[0]),row);
- row[7]='changed';assert.equal(c.getInventory()[0][7],'item');
- c.setInventory([['구형','B','기본',1,'상자','1']]);assert.equal(c.getInventory()[0][6],null);
-});
-test('한 번 만든 표시 집계는 캐시에서 다시 계산하지 않고 같은 결과를 유지한다',()=>{
- const rows=[['합성',' A ','기본',2,'상자','1','101','item'],['합성','B','레어',3,'상자','2','101','other']];
- const old=fixture(),next=fixture();old.setInventorySnapshot(rows,5,{},{});
- let recomputations=0;next.rebuildSummaryFromInventory=()=>{recomputations++;};
- next.setInventorySnapshot(rows,5,{상자:['A','B']},{기본:2,레어:3},{summaryComplete:true});
- assert.equal(recomputations,0);
- for(const read of ['getInventory','getAmount','getLocationsMap','getRaritiesMap','getAllNames','getOwnedNumbers','getAllLocations'])
-  assert.equal(JSON.stringify(next[read]()),JSON.stringify(old[read]()),read);
- next.setInventorySnapshot([],0,{}, {},{summaryComplete:true});assert.equal(next.getAmount(),0);assert.deepEqual(Object.keys(next.getLocationsMap()),[]);
-});
-
 test('Supabase 바인딩 뒤 화면 캐시는 단일 상태의 읽기 전용 파생값이며 자체 수정하지 않는다',()=>{
  const cache=fixture(),model=require('../public/backend/inventory-state.js'),store=model.create();
  const rows=()=>store.cached('rows',()=>{const allCards=Object.freeze([...store.aliases.items.values()].map(i=>Object.freeze([i.name,i.number,'기본',Number(i.quantity),i.locationName,'1',i.cid])));return{allCards,amount:allCards.reduce((n,r)=>n+r[3],0),inventoryDisplaySummary:{locations:allCards.length?{상자:allCards.map(r=>r[1])}:{},rarities:allCards.length?{기본:allCards.reduce((n,r)=>n+r[3],0)}:{}}};});

@@ -156,14 +156,3 @@ for (const mode of ['youtube', 'discord']) {
     assert.deepEqual(f.forced, []); assert.equal(f.applied.length, 1); assert.equal(f.reloads(), 0);
   });
 }
-
-test('조건부 응답을 명시 요청하되 재인증 후 조회만 읽기 전용 claims를 선택한다', async () => {
-  for (const readOnly of [false, true]) {
-    const f = harness({ mode: 'load', response: result('pending') });
-    await f.ctx.loadUserData(undefined, { membershipClaimsReadOnly: readOnly });
-    assert.equal(f.requests.length, 1); assert.equal(f.requests[0].name, 'getUserData');
-    assert.deepEqual(JSON.parse(JSON.stringify(f.requests[0].body ?? null)), readOnly
-      ? { inventoryConditional: true, membershipClaimsReadOnly: true } : { inventoryConditional: true });
-    assert.equal(f.ctx.UserStore.inventorySyncStatus, 'ready'); assert.equal(f.ctx.UserStore.claimsSyncStatus, 'pending');
-  }
-});

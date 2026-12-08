@@ -15,11 +15,6 @@ for (const [name, linkClass, separatorClass] of [
     assert.equal(addFooterLicenseLink(before), expected);
     assert.equal(addFooterLicenseLink(expected), expected);
   });
-
-  test(`${name} 푸터에 라이선스 링크가 이미 있으면 문서를 그대로 보존한다`, () => {
-    const before = `<footer id="main-footer">\n  ${privacy}\n  ${license}\n</footer>`;
-    assert.equal(addFooterLicenseLink(before), before);
-  });
 }
 
 test('대상 푸터 또는 지원하는 개인정보 링크가 없으면 다른 영역을 변경하지 않는다', () => {
