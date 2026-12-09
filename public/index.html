@@ -4,8 +4,8 @@
 <head>
     <meta charset="UTF-8">
     <script src="backend/inventory-state.js?v=1-login-view" defer></script>
-    <script src="card-name-autocomplete.js?v=20261119-jamo" defer></script>
-    <script src="backend/supabase.js?v=20261205-catalog-identity" defer></script>
+    <script id="card-autocomplete-matching" src="card-name-autocomplete.js?v=20261209-shared-priority" defer></script>
+    <script src="backend/supabase.js?v=20261209-suggestion-dispatch" defer></script>
     <!-- 기존 OAuth 복귀 주소는 유지하고, 팝업만 일반 앱 부팅 전에 분리한다. -->
     <script>
         (function () {
@@ -34,7 +34,42 @@
             } catch (_) { /* 일반 페이지의 인증 초기화는 그대로 진행한다. */ }
         })();
     </script>
-    <link rel="preload" as="script" href="script.js?v=20261208-provider-link-state" fetchpriority="high">
+    <script>
+        (() => {
+            const { hostname, port } = location;
+            const local = ['localhost', '127.0.0.1', 'host.docker.internal'].includes(hostname) || hostname.endsWith('.local');
+            if (!local || port !== '5005' || window.YgoDiscordPopup?.isCallback
+                || typeof Worker !== 'function' || typeof DecompressionStream !== 'function') return;
+            const directory = '/_local-card-suggestions/';
+            const manifest = fetch(directory + 'manifest.json', { cache: 'no-store', priority: 'high' })
+                .then(response => response.ok ? response.json() : undefined).catch(() => undefined);
+            const priority = fetch(directory + 'priority-gzip.txt', { cache: 'no-cache', priority: 'high' })
+                .then(response => response?.ok && response.body
+                    ? new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json()
+                    : undefined).catch(() => undefined);
+            let worker;
+            try {
+                worker = new Worker('/card-suggestion-worker.js?v=20261209-worker-version-check');
+                worker.postMessage({ type: 'prefetch' });
+            } catch (_) {}
+            const scriptReady = script => new Promise(resolve => {
+                script.addEventListener('load', resolve, { once: true });
+                script.addEventListener('error', resolve, { once: true });
+            });
+            const matchingScript = document.getElementById('card-autocomplete-matching');
+            const matchingReady = window.YgoCardNameAutocomplete || !matchingScript
+                ? Promise.resolve() : scriptReady(matchingScript);
+            const usageScript = document.createElement('script');
+            usageScript.src = '/card-suggestion-usage.js?v=20261209-local-bootstrap';
+            const usageReady = scriptReady(usageScript);
+            window.YgoCardSuggestionStartup = { worker, manifest, priority, matchingReady, usageReady };
+            const controllerScript = document.createElement('script');
+            controllerScript.src = '/card-suggestion-index.js?v=20261209-suggestion-dispatch';
+            controllerScript.fetchPriority = 'high';
+            document.head.append(usageScript, controllerScript);
+        })();
+    </script>
+    <link rel="preload" as="script" href="script.js?v=20261209-suggestion-dispatch" fetchpriority="high">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
@@ -127,6 +162,7 @@
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://ygo-synapse.web.app/">
 
+    <!-- local-preview:styles -->
     <link rel="stylesheet"
         href="/vendor/ui/aba72a1d60bf725f6cabcd9bc940ea546707378936e5f1a3b4b1f7d4885d1854.css" />
     <link rel="stylesheet" href="/vendor/ui/c8dc98a6aff552aa5348aade3e19a65c50d59873fb304b06aafb5fa64a825908.css">
@@ -134,7 +170,7 @@
     <link rel="stylesheet" href="/vendor/ui/452b88e08deeba5cb9bb31c2cee114561c7120f4a9ccc2eb65c8b602cd4b63eb.css">
     <link rel="stylesheet" href="styles/tokens.css?v=20261202-keyboard-focus">
     <link rel="stylesheet" href="styles/base.css?v=20261125-shared-css">
-    <link rel="stylesheet" href="styles/components.css?v=20261202-keyboard-focus">
+    <link rel="stylesheet" href="styles/components.css?v=20261209-candidate-reveal">
     <link rel="stylesheet" href="/styles/feedback.css?v=20261125-ui-standardization">
     <link rel="stylesheet" href="/styles/field-controls.css?v=20261125-search-text">
     <link rel="stylesheet" href="/styles/management.css?v=20261202-footer-spacing">
@@ -145,7 +181,7 @@
     <link rel="stylesheet" href="styles/card-row-actions.css?v=20261125-form-actions">
     <link rel="stylesheet" href="styles/settings.css?v=20261208-settings-account">
     <link rel="stylesheet" href="styles/dashboard.css?v=20261125-shared-css">
-    <link rel="stylesheet" href="styles/search.css?v=20261125-ui-standardization">
+    <link rel="stylesheet" href="styles/search.css?v=20261209-candidate-reveal">
     <link rel="stylesheet" href="styles/photo-card-ui.css?v=20261130-candidate-strip">
     <link rel="stylesheet" href="styles/search-results.css?v=20261125-style-audit">
     <link rel="stylesheet" href="styles/home.css?v=20261125-shared-css">
@@ -158,7 +194,8 @@
     <link rel="stylesheet" href="styles/illustration-picker.css?v=20261104-picker-ui">
     <link rel="stylesheet" href="styles/documents.css?v=20261125-shared-css">
     <link rel="stylesheet" href="styles/onboarding.css?v=20261124-service-css-cleanup">
-    <link rel="stylesheet" href="/styles/keyboard-focus.css?v=20261202-auto-location">
+    <link rel="stylesheet" href="/styles/keyboard-focus.css?v=20261208-cleanup-search-suggestions">
+    <!-- /local-preview:styles -->
     <script src="/keyboard-focus.js?v=20261202-auto-location" defer></script>
 </head>
 
@@ -364,7 +401,7 @@
                             onmousedown="event.preventDefault()" hidden><i class="material-icons" aria-hidden="true">cancel</i></button>
                     </div>
                     <button id="search-btn" type="button" aria-label="카드 검색" class="ui-button color-theme shape-capsule"
-                        onclick="startSearch(false, 'auto')"><i class="material-icons" aria-hidden="true">search</i></button>
+                        onclick="startSearch(false, 'auto', null, { countConfirmedTerm: true })"><i class="material-icons" aria-hidden="true">search</i></button>
                 </div>
             </div>
         </div>
@@ -2497,7 +2534,7 @@
     <script src="import-attempt.js?v=2" defer></script>
     <script src="spreadsheet-loader.js?v=1" defer></script>
     <script src="overlays.js?v=20261202-keyboard-focus" defer></script>
-    <script src="catalog-search.js?v=20261205-catalog-identity" defer></script>
+    <script src="catalog-search.js?v=20261208-card-suggestions" defer></script>
     <script src="owned-cards.js?v=20261205-catalog-identity" defer></script>
     <script src="auth-session.js?v=2" defer></script>
     <script src="authentication-result.js?v=3" defer></script>
@@ -2506,7 +2543,7 @@
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
     <script src="registration-lookup.js?v=20261205-catalog-identity" defer></script>
-    <script src="script.js?v=20261208-provider-link-state" defer></script>
+    <script src="script.js?v=20261209-suggestion-dispatch" defer></script>
     <div id="inventory-illustration-tooltip" class="inventory-illustration-tooltip color-surface-001 color-text-001 shape-rounded002 shadow-medium" role="tooltip" hidden></div>
     <!-- 인벤토리 필터 팝업 -->
     <section id="inventory-filter-popup" data-overlay-size="small" class="catalog-filter-editor ui-overlay ui-overlay__panel ui-overlay--popup color-surface-001 color-text-001 shape-rounded003 shadow-medium" role="dialog" tabindex="-1" hidden>

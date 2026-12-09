@@ -125,7 +125,7 @@ function fixture({ initialPage = 'home' } = {}) {
     currentToastInstance: null, currentToastMessage: null,
     updateActiveNav() {}, toggleSearchWrapper() {}, initPageMove() {}, initPageDiscard() {},
     prepareMembershipEntry() {},
-    updateManageFooter() {}, renderInventoryGrid() {}, updateDashboardStats() {},
+    updateManageFooter() {}, renderInventoryGrid() {}, updateDashboardStats() {}, measureDeferredCardWidths() {},
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },
     cancelAnimationFrame(id) { cancelledFrames.push(id); },
     setTimeout(fn) { timers.set(++timerId, fn); return timerId; },
@@ -146,6 +146,38 @@ function fixture({ initialPage = 'home' } = {}) {
   };
   return { context, document, pages, shell, nodes, element, frames, cancelledFrames, flushFrames };
 }
+
+test('숨은 등록 행의 너비는 읽지 않고 페이지가 처음 보일 때 적용한다', () => {
+  let hidden = true;
+  let reads = 0;
+  let applied;
+  const wrapper = { dataset: { cardField: 'name' }, querySelector: () => null };
+  const input = {
+    classList: { contains: () => true },
+    dataset: { field: 'name' },
+    value: '블랙 매지션',
+    closest: selector => selector === '.custom-select-wrapper' ? wrapper : (hidden ? {} : null),
+  };
+  const tester = { getBoundingClientRect() { reads++; return { width: 48 }; } };
+  const context = vm.createContext({
+    document: { getElementById: () => tester },
+    window: { getComputedStyle: () => ({ paddingLeft: '4px', paddingRight: '4px' }) },
+    inputAutoWidthMinimums: { name: 0 },
+    getDesktopCardGeometry: element => element === tester ? {} : { setProperty(key, value) { applied = [key, value]; } },
+  });
+  vm.runInContext(source.slice(source.indexOf('function readInputWidth('), source.indexOf('function getQueryTarget(')), context);
+  const view = { querySelectorAll: () => [input] };
+  context.updateInputAutoWidth(input);
+  context.measureDeferredCardWidths(view);
+  assert.equal(reads, 0);
+  assert.equal(applied, undefined);
+  hidden = false;
+  context.measureDeferredCardWidths(view);
+  assert.equal(reads, 1);
+  assert.deepEqual(applied, ['--card-name-value-width', '57px']);
+  context.measureDeferredCardWidths(view);
+  assert.equal(reads, 1);
+});
 
 test('최초 진입과 새로고침은 페이지를 표시하되 제목으로 초점을 옮기지 않는다', () => {
   for (const isInstant of [true, false]) {

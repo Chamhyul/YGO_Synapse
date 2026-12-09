@@ -69,6 +69,7 @@
 **/private
 **/docs
 **/previews
+public/_local-card-suggestions/
 
 # 운영 준비본은 상위 operations 허용 규칙과 별개로 탐색·전송에서 제외한다.
 operations/user-storage/local/

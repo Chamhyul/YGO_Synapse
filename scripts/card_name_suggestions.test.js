@@ -1,53 +1,32 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
+const { rankSuggestions } = require('../public/card-name-autocomplete.js');
 
-const source = fs.readFileSync(path.join(__dirname, '../public/script.js'), 'utf8');
+test('카드명 추천의 완전·앞부분·중간 일치는 NFC와 입력 중인 겹모음에 적용된다', () => {
+  const title = '푸른 눈';
+  const prefix = '푸른 눈의 백룡';
+  const middle = '진 푸른 눈의 백룡';
+  const items = [middle, '파란 눈', prefix, title].map(value => ({ type: 'name', value }));
 
-function extractFunction(name) {
-  const start = source.indexOf(`function ${name}(`);
-  const end = source.indexOf('\nfunction ', start + 1);
-  return source.slice(start, end);
-}
-
-function createContext() {
-  const context = vm.createContext({
-    normalizeStr(value) { return String(value || '').replace(/\s+/g, '').toLowerCase(); },
-  });
-  vm.runInContext(
-    `${extractFunction('compareCardNameSuggestion')}\n${extractFunction('sortCardNameSuggestions')}`,
-    context,
-  );
-  return context;
-}
-
-test('카드명 추천은 완전 일치와 앞부분 일치를 우선한다', () => {
-  const { sortCardNameSuggestions } = createContext();
-  const items = [
-    { original: '진 푸른 눈의 백룡', normalized: '진푸른눈의백룡' },
-    { original: '푸른 눈', normalized: '푸른눈' },
-    { original: '푸른 눈의 백룡', normalized: '푸른눈의백룡' },
-    { original: '푸른 눈의 아백룡', normalized: '푸른눈의아백룡' },
-  ];
-  const result = sortCardNameSuggestions(items, '푸른 눈의 백룡', 8);
-  assert.deepEqual(Array.from(result, item => item.original), [
-    '푸른 눈의 백룡',
-    '진 푸른 눈의 백룡',
-    '푸른 눈',
-    '푸른 눈의 아백룡',
-  ]);
+  assert.deepEqual(rankSuggestions(title.normalize('NFD'), items, 8).map(item => item.value), [title, prefix, middle]);
+  assert.deepEqual(rankSuggestions('푸른 눈으', items, 8).map(item => item.value), [prefix, middle]);
 });
 
 test('추천 개수 제한은 전체 후보를 정렬한 다음 적용한다', () => {
-  const { sortCardNameSuggestions } = createContext();
   const items = Array.from({ length: 10 }, (_, index) => ({
-    original: `가나다 카드 ${index}`,
-    normalized: `가나다카드${index}`,
+    type: 'name', value: `가나다 카드 ${index}`,
   }));
-  items.push({ original: '가나다', normalized: '가나다' });
-  const result = sortCardNameSuggestions(items, '가나다', 8);
+  items.push({ type: 'name', value: '가나다' });
+  const result = rankSuggestions('ㄱㄴㄷ', items, 8);
   assert.equal(result.length, 8);
-  assert.equal(result[0].original, '가나다');
+  assert.equal(result[0].value, '가나다');
+});
+
+test('번호 추천은 수록 표기를 보존하고 같은 문자열의 식별자 순서도 고정한다', () => {
+  const first = { type: 'number', value: 'KR001 (수록 · KO)', matchValue: 'KR001', cid: '2' };
+  const second = { ...first, cid: '10' };
+  const prefix = { type: 'number', value: 'KR0012', cid: '1' };
+  const middle = { type: 'number', value: 'A-KR001', cid: '3' };
+  assert.deepEqual(rankSuggestions('kr 001', [middle, second, prefix, first], 4), [first, second, prefix, middle]);
+  assert.deepEqual(rankSuggestions('수록', [second, first, middle], 3), [first, second]);
 });

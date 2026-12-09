@@ -10,6 +10,7 @@
 !transition/supabase/migrations/20261030071800_link_existing_images_only.sql
 !public/
 !public/**
+public/_local-card-suggestions/
 **/node_modules
 **/.env*
 **/.secret*

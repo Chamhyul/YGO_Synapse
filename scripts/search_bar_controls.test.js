@@ -7,7 +7,7 @@ const source = fs.readFileSync(require('node:path').join(__dirname, '../public/s
 test('모바일 자동완성은 기존 최근 검색 칩 아래를 갱신한다', () => {
   const list = { children: [], style: {}, classList: { add() {} }, appendChild(child) { this.children.push(child); }, querySelector() { return this.children.find(c => c.className === 'mobile-recent-container'); } };
   function element(className = '') {
-    const node = { className, remove() { list.children.splice(list.children.indexOf(this), 1); } };
+    const node = { className, setAttribute() {}, remove() { list.children.splice(list.children.indexOf(this), 1); } };
     node.classList = { contains: name => node.className.split(/\s+/).includes(name) };
     return node;
   }
@@ -18,7 +18,7 @@ test('모바일 자동완성은 기존 최근 검색 칩 아래를 갱신한다'
     UIStore: {}, collectCatalogMatches: () => [],
     appendMobileRecentHistory() { throw new Error('기존 칩을 재생성하면 안 됨'); },
   });
-  const start = source.indexOf('function filterAndShowDropdown(');
+  const start = source.indexOf('function setCatalogDropdownCandidates(');
   vm.runInContext(source.slice(start, source.indexOf('\nfunction deleteRecentItem', start)), context);
   context.filterAndShowDropdown('없는 카드', true);
   assert.equal(list.children[0], recent);
@@ -54,6 +54,7 @@ test('모바일 지우기 후 예약된 검색은 최근 검색 목록을 덮어
     showMobileRecentInDropdown() { recent++; },
   });
   const start = source.indexOf('function initMobileSearchListeners()');
+  vm.runInContext(source.match(/^const CARD_SUGGESTION_DEBOUNCE_MS = .+;$/m)[0], context);
   vm.runInContext(source.slice(start, source.indexOf('\n/* ===', start)), context);
   context.initMobileSearchListeners();
   listeners.input({ target: input });
@@ -64,6 +65,21 @@ test('모바일 지우기 후 예약된 검색은 최근 검색 목록을 덮어
   assert.equal(clear.hidden, true);
   assert.equal(recent, 1);
   assert.equal(filtered, 0);
+});
+
+test('모바일 최근 검색 전체 제거는 개인 검색 집계도 초기화한다', () => {
+  const calls = [];
+  const context = vm.createContext({
+    RECENT_KEY: 'recent',
+    localStorage: { setItem: (key, value) => calls.push([key, value]) },
+    YgoCardSuggestionIndex: { clearSearchCounts: () => calls.push('counts') },
+    document: { getElementById: () => null, querySelector: () => null },
+    showMobileRecentInDropdown: () => calls.push('render'),
+  });
+  const start = source.indexOf('function clearMobileAllRecent(');
+  vm.runInContext(source.slice(start, source.indexOf('\n// 모바일 전용 검색 자동완성', start)), context);
+  context.clearMobileAllRecent({ stopPropagation: () => calls.push('stop') });
+  assert.deepEqual(calls, ['stop', ['recent', '[]'], 'counts', 'render']);
 });
 
 function mobileSearchMotionFixture({ reduced = false } = {}) {

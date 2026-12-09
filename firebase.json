@@ -31,6 +31,7 @@
       "**/.*",
       "**/node_modules/**",
       "**/gha-creds-*.json",
+      "_local-card-suggestions/**",
       "firebase-debug.log",
       "firestore-debug.log",
       "*.log"

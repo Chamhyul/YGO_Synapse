@@ -119,7 +119,7 @@ function desktopSearchKeyboardFixture({ hidden = false, active = true, focus = -
     const UIStore = { dropdownFocus: focus };
     vm.runInNewContext(appSource.slice(begin, end), { searchInput: input,
         document: { getElementById: () => list }, UIStore, checkClearBtn() {}, updateHighlight() {},
-        startSearch: (...args) => calls.push(args) });
+        startSearch: (instant, type, target, options) => calls.push([instant, type, target, options?.countConfirmedTerm]) });
     return { input, calls, press: (key, options = {}) => keydown.call(input, { key, preventDefault() {}, ...options }) };
 }
 
@@ -130,7 +130,7 @@ test('선택 없음·빈 목록·닫힌 목록·유효하지 않은 선택에서
         const f = desktopSearchKeyboardFixture({ items, ...options });
         f.press('Enter');
         assert.equal(f.input.value, '입력어');
-        assert.deepEqual(f.calls, [[false, 'auto', false]]);
+        assert.deepEqual(f.calls, [[false, 'auto', false, true]]);
     }
 });
 
@@ -140,7 +140,7 @@ test('키보드로 고른 최근 검색은 일반 검색·상세 검색 구분�
             items: [{ dataset: { val: '최근 카드', type: 'name', isTarget } }] });
         f.press('Enter');
         assert.equal(f.input.value, '최근 카드');
-        assert.deepEqual(f.calls, [[false, 'name', isTarget === 'true']]);
+        assert.deepEqual(f.calls, [[false, 'name', isTarget === 'true', true]]);
     }
 });
 

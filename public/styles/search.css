@@ -42,6 +42,18 @@
   z-index: 1;
 }
 
+.search-input-wrapper:not(.photo-search-open):has(#custom-dropdown[hidden]) {
+  --dropdown-height-duration: 0s;
+}
+
+.search-input-wrapper.search-candidates-opening:not(.photo-search-open) {
+  --dropdown-height-easing: cubic-bezier(0.25, 0.12, 1, 1);
+}
+
+.search-input-wrapper.active.search-suggestions-resizing:not(.photo-search-open):has(#custom-dropdown.active:not([hidden])) {
+  --dropdown-height-duration: 0.12s;
+}
+
 #search-btn {
   min-width: 80px;
   width: calc(65px + 1rem);

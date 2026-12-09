@@ -13,10 +13,11 @@ services:
       timeout: 2s
       retries: 30
   api:
-    image: ygo-synapse:sql-transition
+    container_name: ygo-synapse
+    image: ${TRANSITION_PREVIEW_IMAGE:-ygo-synapse:sql-transition}
     build: { context: .., dockerfile: transition/Dockerfile }
     command: [node, local-preview.cjs]
-    volumes: ["../public:/app/web:ro"]
+    volumes: ["../public:/app/web:ro", "./api/local-preview.cjs:/app/api/local-preview.cjs:ro"]
     environment:
       TRANSITION_ENV: local
       TRANSITION_REMOTE_API_ORIGIN: ${TRANSITION_REMOTE_API_ORIGIN:-https://firebase-login---ygo-supabase-transition-e4pt3uwcya-du.a.run.app}

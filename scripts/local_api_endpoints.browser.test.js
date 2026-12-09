@@ -29,6 +29,12 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
     assert.deepEqual(api.command, ['node', 'local-preview.cjs']);
     assert.ok(api.volumes.includes('../public:/app/web:ro'));
     assert.deepEqual(api.ports, ['127.0.0.1:5005:8080']);
+    const mdnsHost = 'preview.local';
+    const mdnsOrigin = `http://${mdnsHost}:5005`;
+    const mdnsApi = readCompose('transition/compose.mdns.yaml').services.api;
+    assert.deepEqual(mdnsApi.ports, ['${TRANSITION_PREVIEW_LAN_IP:?Set the host Wi-Fi IPv4 address}:5005:8080']);
+    const allowedOrigins = mdnsApi.environment.TRANSITION_ALLOWED_ORIGINS
+        .replace('${TRANSITION_MDNS_ORIGIN:?Set the host Bonjour origin}', mdnsOrigin).split(',');
     assert.ok(!readCompose('compose.yaml').services.dev.ports.some(port => String(port).split(':').at(-2) === '5005'));
     const target = /^\$\{TRANSITION_REMOTE_API_ORIGIN:-(https:\/\/[^}]+)\}$/.exec(api.environment.TRANSITION_REMOTE_API_ORIGIN);
     assert.ok(target, '5005의 기본 시험 API 주소가 필요합니다.');
@@ -57,23 +63,25 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
         }
     };
     const preview = createLocalPreview({
-        webRoot: path.join(root, 'public'), upstreamOrigin, fetchImpl: upstreamFetch, fetchEncodedImpl: upstreamFetch,
+        webRoot: path.join(root, 'public'), upstreamOrigin, allowedOrigins,
+        fetchImpl: upstreamFetch, fetchEncodedImpl: upstreamFetch,
     });
     await new Promise((resolve, reject) => {
         preview.server.once('error', reject);
         preview.server.listen(5005, '127.0.0.1', resolve);
     });
     t.after(() => preview.close());
-    const browser = await chromium.launch({ headless: true });
+    const browser = await chromium.launch({ headless: true, args: [`--host-resolver-rules=MAP ${mdnsHost} 127.0.0.1`] });
     t.after(() => browser.close());
 
-    for (const host of ['127.0.0.1', 'localhost']) {
+    for (const host of ['127.0.0.1', 'localhost', mdnsHost]) {
         await t.test(host, async t => {
             const context = await browser.newContext({ serviceWorkers: 'block' });
             t.after(() => context.close());
             const page = await context.newPage();
             const origin = 'http://' + host + ':5005';
             const browserRequests = [];
+            const suggestionRequests = [];
             const errors = [];
             page.on('pageerror', error => errors.push(error.message));
             await page.route('**/*', route => {
@@ -82,6 +90,10 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
                 if (request.isNavigationRequest() && url.href === origin + '/') return route.continue();
                 if (url.origin === origin && url.search === '?endpoint-check' && request.resourceType() === 'script') {
                     return route.continue();
+                }
+                if (url.origin === origin && url.pathname.startsWith('/_local-card-suggestions/')) {
+                    suggestionRequests.push(url.pathname);
+                    return route.abort();
                 }
                 if (['fetch', 'xhr'].includes(request.resourceType())) {
                     browserRequests.push([url.origin, request.method(), url.pathname]);
@@ -95,6 +107,9 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
             const response = await page.goto(origin);
             assert.equal(response.status(), 200);
             assert.equal(await page.locator('html').getAttribute('data-backend'), 'supabase');
+            assert.deepEqual(suggestionRequests.sort(), [
+                '/_local-card-suggestions/manifest.json', '/_local-card-suggestions/priority-gzip.txt',
+            ]);
             // 원본 HTML을 사용하고 자동 시작은 제외해 API 요청만 분리해서 검사한다.
             for (const file of ['auth-session.js', 'script.js', 'backend/inventory-state.js', 'backend/supabase.js']) {
                 await page.addScriptTag({ url: origin + '/' + file + '?endpoint-check' });
@@ -133,8 +148,18 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
                 })),
             ]);
             assert.deepEqual(errors, []);
+            for (const file of ['card-name-autocomplete.js', 'card-suggestion-index.js']) {
+                await page.addScriptTag({ url: origin + '/' + file + '?endpoint-check' });
+            }
+            assert.equal(await page.evaluate(() => typeof window.YgoCardSuggestionIndex?.lookup), 'function');
         });
     }
+
+    const otherOrigin = await fetch('http://127.0.0.1:5005/api/v2/preferences', {
+        method: 'OPTIONS', headers: { Origin: 'http://other.local:5005' },
+    });
+    assert.equal(otherOrigin.status, 403);
+    assert.equal(otherOrigin.headers.get('access-control-allow-origin'), null);
 });
 
 test('비로그인 첫 덱코드 조회가 App Check를 준비하고 덱 카드를 등록 초안에 추가한다', async t => {

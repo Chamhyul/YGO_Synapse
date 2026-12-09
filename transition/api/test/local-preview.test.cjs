@@ -34,6 +34,152 @@ test('로컬 자산을 그대로 제공하고 DB 연결·원격 요청 없이 �
   assert.equal(f.requests.length, 0);
 });
 
+test('앱 초기 스타일은 적용 순서와 편집 내용을 보존하며 묶어서 전송한다', async t => {
+  const f = await fixture(t, () => { throw Error('원격 자산 요청 금지'); });
+  const markup = '<!-- local-preview:styles -->\n'
+    + '<link rel="stylesheet" href="styles/example.css?v=1">\n'
+    + '<link href="/styles/second.css" rel="stylesheet">\n<!-- /local-preview:styles -->';
+  await fs.writeFile(path.join(f.webRoot, 'index.html'), markup);
+  const second = path.join(f.webRoot, 'styles/second.css');
+  await fs.writeFile(second, 'body { color: blue; }');
+  const extract = html => html.match(/href="([^"]+)"/)[1];
+  const first = extract(await (await fetch(f.origin)).text());
+  assert.match(first, /^\/styles\/local-preview-[a-f0-9]{20}\.css$/);
+  const stylesheet = await fetch(f.origin + first, { headers: { 'accept-encoding': 'gzip' } });
+  assert.equal(stylesheet.headers.get('content-encoding'), 'gzip');
+  assert.equal(await stylesheet.text(), 'body { color: red; }\nbody { color: blue; }');
+  await fs.writeFile(second, 'body { color: green; }');
+  const changed = extract(await (await fetch(f.origin + '/index.html')).text());
+  assert.notEqual(changed, first);
+  assert.match(await (await fetch(f.origin + changed)).text(), /green/);
+  assert.match(await (await fetch(f.origin + first)).text(), /blue/);
+  await fs.writeFile(second, '@import "./third.css";');
+  assert.equal(await (await fetch(f.origin)).text(), markup);
+});
+
+test('5005 전체 색인 응답은 브라우저 압축을 협상하고 매니페스트가 바뀌면 새 파일을 읽는다', async t => {
+  const f = await fixture(t, () => { throw Error('원격 자산 요청 금지'); });
+  const directory = path.join(f.webRoot, '_local-card-suggestions');
+  await fs.mkdir(directory);
+  const asset = f.origin + '/_local-card-suggestions/startup-index';
+  const publish = async (id, payload) => {
+    const indexColumns = `index-columns-${id.repeat(20)}.txt`;
+    await fs.writeFile(path.join(directory, indexColumns), gzipSync(payload));
+    await fs.writeFile(path.join(directory, indexColumns.replace('index-columns-', 'index-columns-br-')), brotliCompressSync(payload));
+    await fs.writeFile(path.join(directory, 'manifest.json'), JSON.stringify({ indexColumns }));
+    return indexColumns;
+  };
+  const first = await publish('a', '공개 카드 색인');
+  let response = await fetch(asset, { headers: { 'accept-encoding': 'br, gzip' } });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-encoding'), 'br');
+  assert.equal(response.headers.get('vary'), 'Accept-Encoding');
+  assert.equal(response.headers.get('x-ygo-suggestion-index'), first);
+  assert.equal(await response.text(), '공개 카드 색인');
+  const etag = response.headers.get('etag');
+  response = await fetch(asset, { headers: { 'accept-encoding': 'br, gzip', 'if-none-match': etag } });
+  assert.equal(response.status, 304);
+  response = await fetch(asset, { headers: { 'accept-encoding': 'br;q=0, gzip' } });
+  assert.equal(response.headers.get('content-encoding'), 'gzip');
+  assert.equal(await response.text(), '공개 카드 색인');
+  const second = await publish('b', '갱신된 색인');
+  response = await fetch(asset, { headers: { 'accept-encoding': 'br', 'if-none-match': etag } });
+  assert.equal(response.headers.get('x-ygo-suggestion-index'), second);
+  assert.equal(await response.text(), '갱신된 색인');
+  assert.equal(f.requests.length, 0);
+});
+
+test('우선 후보 gzip 파일의 원본 바이트를 보내고 ETag로 재검증한다', async t => {
+  const f = await fixture(t, () => { throw Error('원격 자산 요청 금지'); });
+  const directory = path.join(f.webRoot, '_local-card-suggestions');
+  await fs.mkdir(directory);
+  const file = path.join(directory, 'priority-gzip.txt');
+  const asset = f.origin + '/_local-card-suggestions/priority-gzip.txt';
+  const publish = async content => {
+    await fs.writeFile(file + '.tmp', content);
+    await fs.rename(file + '.tmp', file);
+  };
+  await fs.writeFile(path.join(directory, 'manifest.json'), '{}');
+  const initialBody = gzipSync('AAAA');
+  await publish(initialBody);
+
+  const initial = await fetch(asset, { headers: { 'accept-encoding': 'gzip' } });
+  assert.equal(initial.status, 200);
+  assert.equal(initial.headers.get('content-encoding'), null);
+  assert.equal(initial.headers.get('content-type'), 'text/plain; charset=utf-8');
+  assert.equal(initial.headers.get('cache-control'), 'no-cache');
+  assert.deepEqual(Buffer.from(await initial.arrayBuffer()), initialBody);
+  const etag = initial.headers.get('etag');
+  assert.ok(etag);
+
+  await publish(initialBody);
+  const unchanged = await fetch(asset, { headers: { 'if-none-match': `"older", W/${etag}` } });
+  assert.equal(unchanged.status, 304);
+  assert.equal(unchanged.headers.get('etag'), etag);
+  assert.equal(unchanged.headers.get('cache-control'), 'no-cache');
+  assert.equal(await unchanged.text(), '');
+
+  const head = await fetch(asset, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get('etag'), etag);
+  assert.equal(head.headers.get('content-length'), String(initialBody.length));
+  assert.equal(await head.text(), '');
+  assert.equal((await fetch(asset, { method: 'HEAD', headers: { 'if-none-match': etag } })).status, 304);
+
+  const changedBody = gzipSync('BBBB');
+  assert.equal(changedBody.length, initialBody.length);
+  await publish(changedBody);
+  const changed = await fetch(asset, { headers: { 'if-none-match': etag } });
+  assert.equal(changed.status, 200);
+  assert.notEqual(changed.headers.get('etag'), etag);
+  assert.deepEqual(Buffer.from(await changed.arrayBuffer()), changedBody);
+  assert.equal((await fetch(f.origin + '/_local-card-suggestions/manifest.json')).headers.get('cache-control'), 'no-store');
+  assert.equal(f.requests.length, 0);
+});
+
+test('대체 카드 조회는 같은 매니페스트에서 나중에 제공되거나 교체된 우선 후보를 읽는다', async t => {
+  const f = await fixture(t, () => { throw Error('시험 API 요청 금지'); });
+  const publicSource = process.env.TRANSITION_WEB_ROOT || path.resolve(__dirname, '../../../public');
+  const modules = [
+    'card-name-autocomplete.js',
+    'card-suggestion-index-data.js',
+    'vendor/ui/1c892e8a26f8b37e51cd118e4cc61d864de6e4fc1f1df5d3386bdfe5277a0b7f.js',
+  ];
+  for (const module of modules) {
+    const target = path.join(f.webRoot, module);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.copyFile(path.join(publicSource, module), target);
+  }
+  const directory = path.join(f.webRoot, '_local-card-suggestions');
+  await fs.mkdir(directory);
+  const manifest = {
+    version: 4, priority: 1, hot: 'hot-fixture.txt', prefix: 'prefix-fixture.txt',
+    counts: { names: 1, numbers: 1, hot: 1, prefix: 0 },
+  };
+  await fs.writeFile(path.join(directory, 'manifest.json'), JSON.stringify(manifest));
+  const endpoint = new URL('/api/v2/search?mode=autocomplete&view=candidates&source=local', f.origin);
+  endpoint.searchParams.set('q', '블랙 맺');
+  const query = async () => (await (await fetch(endpoint)).json()).suggestions;
+  assert.equal(await query(), null);
+
+  const file = path.join(directory, 'priority-gzip.txt');
+  const publish = async snapshot => {
+    await fs.writeFile(file + '.tmp', gzipSync(JSON.stringify(snapshot)));
+    await fs.rename(file + '.tmp', file);
+  };
+  await publish({ version: 1 });
+  assert.equal(await query(), null);
+  const snapshot = {
+    version: 1, hot: manifest.hot, prefix: manifest.prefix, queries: { 블랙맺: 0 },
+    rows: [[0, '블랙 매지션', 1, 0]], groups: [[0, 0, 0]], lists: [[0]],
+  };
+  await publish(snapshot);
+  assert.deepEqual(await query(), [{ type: 'name', value: '블랙 매지션', cid: '1' }]);
+  await publish({ ...snapshot, rows: [[0, '블랙 매지션 걸', 2, 0]] });
+  assert.deepEqual(await query(), [{ type: 'name', value: '블랙 매지션 걸', cid: '2' }]);
+  assert.equal(f.requests.length, 0);
+});
+
 test('공개 고지 Markdown은 원본 바이트를 제공하고 비공개 경로는 차단한다', async t => {
   const f = await fixture(t);
   const content = '# 공개 고지\n';

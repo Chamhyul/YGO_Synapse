@@ -17,6 +17,7 @@ async function prepare() {
   async function copy(directory, prefix = '') {
     for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
       const name = prefix + entry.name;
+      if (name === '_local-card-suggestions') continue;
       if (publicPath('/' + name) === null || entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) { await copy(path.join(directory, entry.name), name + '/'); continue; }
       const type = types[path.extname(name)];

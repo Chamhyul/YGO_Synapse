@@ -924,7 +924,7 @@ html.is-mobile-device .ui-segment--compact {
 .dropdown-capsule > .dropdown-capsule__surface {
   /* 확장 배경은 전체 높이가 아닌 닫힌 컨트롤 높이를 기준으로 한다. */
   border-radius: calc(var(--measured-capsule-height, var(--capsule-height)) / 2);
-  transition: height var(--dropdown-height-duration) cubic-bezier(0.4, 0, 1, 1),
+  transition: height var(--dropdown-height-duration) var(--dropdown-height-easing, cubic-bezier(0.4, 0, 1, 1)),
     border-radius var(--capsule-radius-duration) ease,
     var(--transition-colors);
 }

@@ -176,8 +176,10 @@ html.is-mobile-device:root:not([data-pointer-focus])
     > .mobile-search__surface,
   .search-input-wrapper:not(.active):has(> input:not(:where(#card-search)):focus-visible) > .dropdown-capsule__surface),
 :root:where(:not([data-pointer-focus])) :has(> input:focus-visible) > :is(
-  .dropdown-capsule__surface, .custom-dropdown, .mobile-search__suggestions, .auto-location__options
-) :is(.text-suggest, .recent-item-row, .auto-location__option, [role="option"]).selected,
+  .dropdown-capsule__surface, .custom-dropdown, .auto-location__options
+) :is(.text-suggest, .recent-item-row, .auto-location__option, [role="option"]).selected:where(
+  :not(#custom-dropdown > .text-suggest)
+),
 :root:where(:not([data-pointer-focus])) body:has(input:is(.search-input, .custom-input, [aria-activedescendant]):focus-visible)
   .global-dropdown .custom-option.selected,
 :root:where(:not([data-pointer-focus])) .mobile-search__panel:has(#mobile-card-search:focus-visible)

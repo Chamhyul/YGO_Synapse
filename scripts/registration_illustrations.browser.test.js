@@ -322,8 +322,6 @@ for (const { entry, mobile } of [
                     findCidByNameOrNo: () => card.cid, setupCustomDropdown() {}, showLoading() {}, showToast() {},
                     desktopAddEntry: () => container, mobileAddEntry: () => container,
                 });
-                ClientCache._nameToNos = { [card.name]: new Set(['TEST-KR001 (첫 팩 · ko)', 'TEST-KR002', 'TEST-KR003',
-                    'TEST-KR001 (중복 번호 팩 · ko)', '번호 없음 (번호 없는 팩 · ko)']) };
                 no.onblur = () => { window.numberLookup = fetchCardByNumber(no, true); };
                 if (entry === 'pack' || entry === 'deck') {
                     const signal = new AbortController().signal;
@@ -381,6 +379,11 @@ for (const { entry, mobile } of [
             };
             const matched = await chooseNumber('TEST-KR002');
             assert.deepEqual(matched.options, ['3', '9']);
+            const numberOptions = await no.evaluate(input =>
+                JSON.parse(input.closest('.custom-select-wrapper').dataset.options));
+            assert.deepEqual(numberOptions.map(option => option.val), rarityCard.printings.map(p => 'printing:' + p.id));
+            const numberLabels = new Map(numberOptions.map(option => [option.val, option.text]));
+            assert.notEqual(numberLabels.get('printing:10'), numberLabels.get('printing:13'));
             if (entry === 'photo') {
                 assert.equal(matched.value, '9');
                 const data = await page.evaluate(() => entryFixture.cardData());
@@ -406,12 +409,12 @@ for (const { entry, mobile } of [
             await page.getByRole('button', { name: '9th', exact: true }).click();
             await page.waitForFunction(() => !history.state?.illustrationPicker);
             await checkRare(['3', '4'], '');
-            assert.deepEqual(await chooseNumber('TEST-KR001 (첫 팩 · ko)'), { options: ['1'], value: '1' });
+            assert.deepEqual(await chooseNumber(numberLabels.get('printing:10')), { options: ['1'], value: '1' });
             await checkRare(['1'], '1');
             assert.deepEqual(await chooseNumber('TEST-KR001 (중복 번호 팩 · KO)'), { options: ['9'], value: '9' });
             await checkRare(['3'], '3');
             assert.deepEqual(await chooseNumber('TEST-KR001 (중복 번호 팩 · KO · 13)'), { options: ['9'], value: '9' });
-            assert.deepEqual(await chooseNumber('번호 없음 (번호 없는 팩 · ko)'), { options: ['3'], value: '3' });
+            assert.deepEqual(await chooseNumber(numberLabels.get('printing:14')), { options: ['3'], value: '3' });
             await checkRare(['2'], '2');
             assert.deepEqual((await chooseNumber('TEST-KR002')).options, ['3', '9']);
             assert.equal((await page.evaluate(() => entryFixture.snapshot())).value, '3');

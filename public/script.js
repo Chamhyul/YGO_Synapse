@@ -193,6 +193,7 @@ function getChosung(str) {
 
 
 // 디바운스(Debounce) 헬퍼 함수
+const CARD_SUGGESTION_DEBOUNCE_MS = 50;
 function debounce(func, delay) {
     let timeoutId;
     const debounced = function (...args) {
@@ -201,7 +202,7 @@ function debounce(func, delay) {
         }
         timeoutId = setTimeout(() => {
             func.apply(this, args);
-        }, delay);
+        }, typeof delay === 'function' ? delay(...args) : delay);
     };
     debounced.cancel = function () {
         if (timeoutId) {
@@ -934,6 +935,7 @@ class ClientCache {
     getInventory() { this.syncInventorySource(); return this._inventory; }
     getManagementInventory() { this.syncInventorySource(); return this._managementInventory?.cards ?? this._inventory; }
     getManagementNumbers() { this.syncInventorySource(); return this._managementInventory?.numbers ?? this._sortedOwnedNumbers; }
+    getManagementNumberBases() { this.syncInventorySource(); return this._managementInventory?.numberBaseByLabel; }
     getManagementNosByName(name) {
         this.syncInventorySource();
         return this._managementInventory ? [...(this._managementInventory.numbersByName.get(name) || [])].sort() : this.getNosByName(name);
@@ -1011,12 +1013,22 @@ const UIStore = {
 /**
  * [공통] 리스트 항목 하이라이트 처리
  */
-function updateHighlight(items, index) {
+function updateHighlight(items, index, scrollList) {
     items.forEach(i => i.classList.remove('selected'));
-    if (items[index]) {
-        items[index].classList.add('selected');
-        items[index].scrollIntoView({ block: 'nearest' });
-    }
+    const item = items[index];
+    if (!item) return;
+    item.classList.add('selected');
+    if (scrollList) scrollSearchDropdownItem(scrollList, item);
+    else item.scrollIntoView({ block: 'nearest' });
+}
+
+function scrollSearchDropdownItem(list, item) {
+    if (list.scrollHeight <= list.clientHeight) return;
+    const top = list.getBoundingClientRect().top + list.clientTop;
+    const bottom = top + list.clientHeight;
+    const bounds = item.getBoundingClientRect();
+    if (bounds.top < top) list.scrollTop += bounds.top - top;
+    else if (bounds.bottom > bottom) list.scrollTop += bounds.bottom - bottom;
 }
 
 let currentSheetLastUpdated = 0;
@@ -1473,6 +1485,178 @@ async function initApp() {
     loadTheme();
     loadRegion();
     checkClearBtn();
+    const searchInput = document.getElementById('card-search');
+    if (searchInput && !searchInput._isInputBound) {
+        searchInput._isInputBound = true;
+        let isSearchComposing = false;
+        let searchEditPending = false;
+        const handleFocusOrClick = () => {
+            if (searchEditPending || document.getElementById('custom-dropdown')?._catalogIndexPending) return;
+            const val = searchInput.value.trim();
+            if (isSearchComposing && !val) return;
+            if (!val) { showRecentInDropdown(); } else { filterAndShowDropdown(searchInput.value); }
+        };
+        searchInput.addEventListener('click', handleFocusOrClick);
+        searchInput.addEventListener('focus', handleFocusOrClick);
+        const debouncedFilter = debounce((val) => {
+            searchEditPending = false;
+            if (document.activeElement !== searchInput || searchInput.value !== val) return;
+            if (isSearchComposing && !val.trim()) return;
+            filterAndShowDropdown(val);
+        }, CARD_SUGGESTION_DEBOUNCE_MS);
+
+        searchInput.addEventListener('compositionstart', () => {
+            isSearchComposing = true;
+            searchEditPending = true;
+            debouncedFilter.cancel();
+        });
+        searchInput.addEventListener('compositionend', () => {
+            isSearchComposing = false;
+            if (document.activeElement !== searchInput) return;
+            const value = searchInput.value;
+            const list = document.getElementById('custom-dropdown');
+            if (list?._catalogIndexPending === value) return;
+            if (renderCachedCatalogDropdown(list, value, false)) {
+                debouncedFilter.cancel();
+                searchEditPending = false;
+            } else if (globalThis.AppBackend && globalThis.YgoCardSuggestionIndex?.canSearch(value)) {
+                debouncedFilter.cancel();
+                searchEditPending = false;
+                updatePendingCatalogDropdown(value, false, { cacheChecked: true });
+                filterAndShowDropdown(value, false, { cacheChecked: true });
+            } else {
+                debouncedFilter(value);
+            }
+        });
+
+        searchInput.addEventListener('input', (e) => {
+            const val = e.target.value;
+            debouncedFilter.cancel();
+            checkClearBtn();
+            if (globalThis.AppBackend) {
+                if (val.trim() || isSearchComposing || e.isComposing) {
+                    if (updatePendingCatalogDropdown(val)) {
+                        searchEditPending = false;
+                        return;
+                    }
+                } else {
+                    searchEditPending = false;
+                    showRecentInDropdown();
+                    return;
+                }
+            }
+            if (!val.trim() && (isSearchComposing || e.isComposing)) {
+                // 한글 조합 도중의 일시적인 빈 값으로 최근 검색을 표시하지 않습니다.
+                return;
+            }
+            if (globalThis.AppBackend && globalThis.YgoCardSuggestionIndex?.canSearch(val)) {
+                searchEditPending = false;
+                filterAndShowDropdown(val, false, { cacheChecked: true });
+                return;
+            }
+            searchEditPending = true;
+            debouncedFilter(val);
+        });
+
+        const dropdown = document.getElementById('custom-dropdown');
+        if (dropdown) {
+            // 클릭 완료 전 blur로 목록이 닫히거나 화면이 바뀌지 않도록 포커스만 유지합니다.
+            dropdown.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+            });
+            dropdown.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                const target = e.target;
+                if (target.closest('.clear-all-btn')) {
+                    localStorage.removeItem(RECENT_KEY);
+                    globalThis.YgoCardSuggestionIndex?.clearSearchCounts?.();
+                    showRecentInDropdown();
+                    return;
+                }
+                if (target.classList.contains('item-delete-btn') || target.closest('.item-delete-btn')) {
+                    const delBtn = target.classList.contains('item-delete-btn') ? target : target.closest('.item-delete-btn');
+                    if (delBtn && delBtn.closest('li')) {
+                        const li = delBtn.closest('li');
+                        if (li && li.dataset.val) deleteRecentItem(li.dataset.val, li.dataset.type);
+                    }
+                    return;
+                }
+                const li = target.closest('li');
+                if (dropdown._catalogIndexPending && li?.classList.contains('text-suggest')) return;
+                if (li && !li.classList.contains('recent-header-item') && !li.classList.contains('no-result-item')) {
+                    const val = li.dataset.val;
+                    const searchType = li.dataset.type || 'auto';
+                    const isTarget = li.dataset.isTarget === 'true';
+                    if (val) {
+                        document.getElementById('card-search').value = val;
+                        checkClearBtn();
+                        startSearch(false, searchType, isTarget, { countConfirmedTerm: true });
+                    }
+                }
+            });
+        }
+
+        searchInput.addEventListener('keydown', function (e) {
+            if (e.isComposing) return;
+            const list = document.getElementById('custom-dropdown');
+            const listOpen = !list.hidden && list.classList.contains('active') && !list._catalogIndexPending;
+            if (!listOpen && e.key !== 'Enter') return;
+            const items = list.querySelectorAll('li:not(.recent-header-item):not(.no-result-item)');
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                UIStore.dropdownFocus++;
+                if (UIStore.dropdownFocus >= items.length) UIStore.dropdownFocus = 0;
+                updateHighlight(items, UIStore.dropdownFocus, list);
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                UIStore.dropdownFocus--;
+                if (UIStore.dropdownFocus < 0) UIStore.dropdownFocus = items.length - 1;
+                updateHighlight(items, UIStore.dropdownFocus, list);
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                const selectedItem = listOpen ? items[UIStore.dropdownFocus] : null;
+                if (selectedItem?.dataset.val) {
+                    this.value = selectedItem.dataset.val;
+                    checkClearBtn();
+                    startSearch(false, selectedItem.dataset.type || 'auto', selectedItem.dataset.isTarget === 'true',
+                        { countConfirmedTerm: true });
+                } else {
+                    this.blur();
+                    startSearch(false, 'auto', false, { countConfirmedTerm: true });
+                }
+            }
+        });
+
+        searchInput.addEventListener('blur', ({ relatedTarget }) => {
+            if (debouncedFilter.cancel) debouncedFilter.cancel();
+            searchEditPending = false;
+            if (dropdown.contains(relatedTarget)) return;
+            if (globalThis.AppBackend) clearCatalogDropdownCandidates(dropdown);
+            setTimeout(() => {
+                const active = document.activeElement;
+                if (active === searchInput || dropdown.contains(active)) return;
+                toggleSearchWrapper(false);
+            }, 75);
+        });
+        dropdown.addEventListener('focusout', ({ relatedTarget }) => {
+            if (!relatedTarget?.closest('#search-wrapper')) toggleSearchWrapper(false);
+        });
+    }
+
+    document.getElementById('clear-btn').addEventListener('click', function () {
+        searchInput.value = '';
+        this.hidden = true;
+        searchInput.focus();
+        window.PhotoCardSearch?.refreshSearchControls?.();
+        showRecentInDropdown();
+    });
+
+    // 홈 검색을 먼저 연결하고 워커의 준비 신호를 처리할 기회를 준다.
+    if (!location.hash && globalThis.YgoCardSuggestionIndex &&
+        !document.documentElement.classList.contains('is-mobile-device')) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+    }
     initPageAdd();
 
     // 서브 모듈 리스너 및 기능 초기화 일괄 실행
@@ -1501,148 +1685,6 @@ async function initApp() {
     checkLegacyMigrationQuery();
 
     M.Tooltip.init(document.querySelectorAll('.tooltipped'));
-
-    const searchInput = document.getElementById('card-search');
-    if (searchInput && !searchInput._isInputBound) {
-        searchInput._isInputBound = true;
-        let isSearchComposing = false;
-        let searchEditPending = false;
-        const handleFocusOrClick = () => {
-            if (searchEditPending) return;
-            const val = searchInput.value.trim();
-            if (isSearchComposing && !val) return;
-            if (!val) { showRecentInDropdown(); } else { filterAndShowDropdown(searchInput.value); }
-        };
-        searchInput.addEventListener('click', handleFocusOrClick);
-        searchInput.addEventListener('focus', handleFocusOrClick);
-        const debouncedFilter = debounce((val) => {
-            searchEditPending = false;
-            if (document.activeElement !== searchInput || searchInput.value !== val) return;
-            if (isSearchComposing && !val.trim()) return;
-            filterAndShowDropdown(val);
-        }, 100);
-
-        searchInput.addEventListener('compositionstart', () => {
-            isSearchComposing = true;
-            searchEditPending = true;
-            debouncedFilter.cancel();
-        });
-        searchInput.addEventListener('compositionend', () => {
-            isSearchComposing = false;
-            if (document.activeElement === searchInput) debouncedFilter(searchInput.value);
-        });
-
-        searchInput.addEventListener('input', (e) => {
-            const val = e.target.value;
-            debouncedFilter.cancel();
-            checkClearBtn();
-            if (globalThis.AppBackend) {
-                if (val.trim() || isSearchComposing || e.isComposing) {
-                    updatePendingCatalogDropdown(val);
-                } else {
-                    searchEditPending = false;
-                    showRecentInDropdown();
-                    return;
-                }
-            }
-            if (!val.trim() && (isSearchComposing || e.isComposing)) {
-                // 한글 조합 도중의 일시적인 빈 값으로 최근 검색을 표시하지 않습니다.
-                return;
-            }
-            searchEditPending = true;
-            debouncedFilter(val);
-        });
-
-        const dropdown = document.getElementById('custom-dropdown');
-        if (dropdown) {
-            // 클릭 완료 전 blur로 목록이 닫히거나 화면이 바뀌지 않도록 포커스만 유지합니다.
-            dropdown.addEventListener('mousedown', (e) => {
-                e.preventDefault();
-            });
-            dropdown.addEventListener('click', function (e) {
-                e.preventDefault();
-                e.stopPropagation();
-                const target = e.target;
-                if (target.closest('.clear-all-btn')) {
-                    localStorage.removeItem(RECENT_KEY);
-                    showRecentInDropdown();
-                    return;
-                }
-                if (target.classList.contains('item-delete-btn') || target.closest('.item-delete-btn')) {
-                    const delBtn = target.classList.contains('item-delete-btn') ? target : target.closest('.item-delete-btn');
-                    if (delBtn && delBtn.closest('li')) {
-                        const li = delBtn.closest('li');
-                        if (li && li.dataset.val) deleteRecentItem(li.dataset.val, li.dataset.type);
-                    }
-                    return;
-                }
-                const li = target.closest('li');
-                if (li && !li.classList.contains('recent-header-item') && !li.classList.contains('no-result-item')) {
-                    const val = li.dataset.val;
-                    const searchType = li.dataset.type || 'auto';
-                    const isTarget = li.dataset.isTarget === 'true';
-                    if (val) {
-                        document.getElementById('card-search').value = val;
-                        checkClearBtn();
-                        startSearch(false, searchType, isTarget);
-                    }
-                }
-            });
-        }
-
-        searchInput.addEventListener('keydown', function (e) {
-            if (e.isComposing) return;
-            const list = document.getElementById('custom-dropdown');
-            const listOpen = !list.hidden && list.classList.contains('active');
-            if (!listOpen && e.key !== 'Enter') return;
-            const items = list.querySelectorAll('li:not(.recent-header-item):not(.no-result-item)');
-            if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                UIStore.dropdownFocus++;
-                if (UIStore.dropdownFocus >= items.length) UIStore.dropdownFocus = 0;
-                updateHighlight(items, UIStore.dropdownFocus);
-            } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                UIStore.dropdownFocus--;
-                if (UIStore.dropdownFocus < 0) UIStore.dropdownFocus = items.length - 1;
-                updateHighlight(items, UIStore.dropdownFocus);
-            } else if (e.key === 'Enter') {
-                e.preventDefault();
-                const selectedItem = listOpen ? items[UIStore.dropdownFocus] : null;
-                if (selectedItem?.dataset.val) {
-                    this.value = selectedItem.dataset.val;
-                    checkClearBtn();
-                    startSearch(false, selectedItem.dataset.type || 'auto', selectedItem.dataset.isTarget === 'true');
-                } else {
-                    this.blur();
-                    startSearch(false, 'auto', false);
-                }
-            }
-        });
-
-        searchInput.addEventListener('blur', ({ relatedTarget }) => {
-            if (debouncedFilter.cancel) debouncedFilter.cancel();
-            searchEditPending = false;
-            if (dropdown.contains(relatedTarget)) return;
-            if (globalThis.AppBackend) clearCatalogDropdownCandidates(dropdown);
-            setTimeout(() => {
-                const active = document.activeElement;
-                if (active === searchInput || dropdown.contains(active)) return;
-                toggleSearchWrapper(false);
-            }, 75);
-        });
-        dropdown.addEventListener('focusout', ({ relatedTarget }) => {
-            if (!relatedTarget?.closest('#search-wrapper')) toggleSearchWrapper(false);
-        });
-    }
-
-    document.getElementById('clear-btn').addEventListener('click', function () {
-        searchInput.value = '';
-        this.hidden = true;
-        searchInput.focus();
-        window.PhotoCardSearch?.refreshSearchControls?.();
-        showRecentInDropdown();
-    });
 
     document.addEventListener('click', function (e) {
         // 지역 설정 드롭다운 외부 클릭 감지 (새로운 구조 대응)
@@ -2077,6 +2119,7 @@ function setActivePage(page) {
     document.querySelectorAll('#app-page-stack > .content-section').forEach(section => {
         setViewActive(section, section === page);
     });
+    if (page?.id === 'app-page-manage') measureDeferredCardWidths(page);
 }
 
 /* ==========================================================================
@@ -2859,16 +2902,20 @@ function checkClearBtn() {
     const button = document.getElementById('clear-btn');
     if (button) button.hidden = !input?.value || input.disabled;
 }
-function toggleSearchWrapper(isOpen, { immediate = false } = {}) {
+function toggleSearchWrapper(isOpen, { immediate = false, measureOnOpen = false } = {}) {
     const wrapper = document.getElementById('search-wrapper');
     const list = document.getElementById('custom-dropdown');
     if (!wrapper || !list) return;
-    clearTimeout(wrapper._dropdownHeightTimer);
+    cancelAnimationFrame(wrapper._dropdownHeightFrame);
+    const wasOpen = wrapper.classList.contains('active') && list.classList.contains('active') && !list.hidden;
+    const openingCandidates = isOpen && !wasOpen && measureOnOpen;
+    wrapper.classList.toggle('search-candidates-opening', openingCandidates);
+    if (!isOpen || !wasOpen) wrapper.classList.remove('search-suggestions-resizing');
 
     if (isOpen && Number(wrapper.dataset.suppressDropdownUntil || 0) > Date.now()) {
         list.classList.remove('active');
         list.hidden = true;
-        wrapper.classList.remove('active', 'photo-search-open');
+        wrapper.classList.remove('active', 'photo-search-open', 'search-suggestions-resizing', 'search-candidates-opening');
         wrapper.style.setProperty('--dropdown-height', '0px');
         return;
     }
@@ -2881,13 +2928,17 @@ function toggleSearchWrapper(isOpen, { immediate = false } = {}) {
         }
         list.hidden = false;
         list.classList.add('active');
-        wrapper._dropdownHeightTimer = setTimeout(() => {
+        const updateHeight = () => {
             if (!list.classList.contains('active')) return;
             const height = `${Math.min(list.scrollHeight, 250)}px`;
-            if (wrapper.style.getPropertyValue('--dropdown-height') !== height) {
+            const previousHeight = wrapper.style.getPropertyValue('--dropdown-height');
+            if (previousHeight !== height) {
+                wrapper.classList.toggle('search-suggestions-resizing', wasOpen && Number.parseFloat(previousHeight) > 0);
                 wrapper.style.setProperty('--dropdown-height', height);
             }
-        }, 50);
+        };
+        if (openingCandidates) updateHeight();
+        else wrapper._dropdownHeightFrame = requestAnimationFrame(updateHeight);
         return;
     }
 
@@ -4369,13 +4420,7 @@ async function fetchCardByNumber(input, force = false, printingSelection) {
                 input.dataset.raw = selectedPrinting.val;
             }
 
-            const numbersSet = ClientCache._nameToNos[res.name];
-            let numbers = numbersSet ? Array.from(numbersSet) : [];
-            if (res.raritiesByNo) {
-                Object.keys(res.raritiesByNo).forEach(no => {
-                    if (!numbers.includes(no)) numbers.push(no);
-                });
-            }
+            const numbers = Object.keys(res.raritiesByNo || {});
             if (cardNo && !numbers.includes(cardNo)) {
                 numbers.push(cardNo);
             }
@@ -5147,38 +5192,6 @@ function matchKorean(item, query) {
     return false;
 }
 
-/**
- * 카드명 자동완성 공통 관련도 정렬.
- * 완전 일치 → 앞부분 일치 → 더 앞에서 일치 → 짧은 이름 → 가나다순 순서입니다.
- */
-function compareCardNameSuggestion(a, b, query) {
-    const normalizedQuery = normalizeStr(query);
-    const normalizedA = a.normalized || normalizeStr(a.original || a.val || a);
-    const normalizedB = b.normalized || normalizeStr(b.original || b.val || b);
-
-    const exactA = normalizedA === normalizedQuery;
-    const exactB = normalizedB === normalizedQuery;
-    if (exactA !== exactB) return exactA ? -1 : 1;
-
-    const startsA = normalizedA.startsWith(normalizedQuery);
-    const startsB = normalizedB.startsWith(normalizedQuery);
-    if (startsA !== startsB) return startsA ? -1 : 1;
-
-    const indexA = normalizedA.indexOf(normalizedQuery);
-    const indexB = normalizedB.indexOf(normalizedQuery);
-    const positionA = indexA < 0 ? Number.MAX_SAFE_INTEGER : indexA;
-    const positionB = indexB < 0 ? Number.MAX_SAFE_INTEGER : indexB;
-    if (positionA !== positionB) return positionA - positionB;
-
-    const originalA = String(a.original || a.val || a);
-    const originalB = String(b.original || b.val || b);
-    return originalA.length - originalB.length || originalA.localeCompare(originalB, 'ko');
-}
-
-function sortCardNameSuggestions(items, query, limit = 8) {
-    return items.slice().sort((a, b) => compareCardNameSuggestion(a, b, query)).slice(0, limit);
-}
-
 function showRecentInDropdown() {
     const currentValue = document.getElementById('card-search').value;
     if (currentValue.trim()) {
@@ -5237,45 +5250,86 @@ function showRecentInDropdown() {
     toggleSearchWrapper(true);
 }
 
-function filterAndShowDropdown(val, isMobile = false) {
+function setCatalogDropdownCandidates(list, val, isMobile, matches, emptyMessage) {
+    list._catalogCandidates = matches;
+    list._catalogCandidateLocale = UIStore.currentRegion;
+    renderCatalogDropdown(list, val, isMobile, matches, { emptyMessage });
+}
+
+function renderCachedCatalogDropdown(list, val, isMobile, resetSelection = false) {
+    if (!list || !globalThis.AppBackend) return false;
+    const index = globalThis.YgoCardSuggestionIndex;
+    const local = index?.get(val, undefined, 5);
+    const cached = local ?? (index?.canSearch(val) ? globalThis.AppBackend.getCachedLocalCardSuggestions?.(val, undefined, 5)
+        : globalThis.AppBackend.getCachedCardSuggestions?.(val));
+    if (cached === undefined) return false;
+    list._catalogSuggestionRequest?.abort();
+    if (local !== undefined) globalThis.AppBackend.rememberSuggestionCids?.(local);
+    if (resetSelection) UIStore.dropdownFocus = -1;
+    setCatalogDropdownCandidates(list, val, isMobile, catalogSuggestionRows(cached));
+    return true;
+}
+
+function filterAndShowDropdown(val, isMobile = false, { cacheChecked = false } = {}) {
     if (!val.trim()) {
         if (isMobile) showMobileRecentInDropdown(); else showRecentInDropdown();
         return;
     }
     const list = document.getElementById(isMobile ? 'mobile-custom-dropdown' : 'custom-dropdown');
     if (!list) return;
-    const render = () => {
-        const matches = collectCatalogMatches(val, { autocomplete: true }).slice(0, 5);
-        list._catalogCandidates = matches;
-        renderCatalogDropdown(list, val, isMobile, matches);
+    if (!cacheChecked && renderCachedCatalogDropdown(list, val, isMobile)) return;
+    const render = (candidates, emptyMessage) => {
+        const matches = Array.isArray(candidates) ? catalogSuggestionRows(candidates)
+            : collectCatalogMatches(val, { autocomplete: true }).slice(0, 5);
+        setCatalogDropdownCandidates(list, val, isMobile, matches, emptyMessage);
     };
     if (!globalThis.AppBackend) return render();
     list._catalogSuggestionRequest?.abort();
     const request = list._catalogSuggestionRequest = new AbortController();
-    return globalThis.AppBackend.prepareSuggestions(val, isMobile, request.signal).then(current => {
-        if (current && !request.signal.aborted) render();
+    const locale = UIStore.currentRegion;
+    const cancelStatus = scheduleSuggestionStatus(request.signal, () => {
+        const input = document.getElementById(isMobile ? 'mobile-card-search' : 'card-search');
+        if (UIStore.currentRegion !== locale || !input || document.activeElement !== input
+            || (isMobile ? input.value.trim() : input.value) !== val) return;
+        if (!list.querySelector('.text-suggest')) {
+            renderCatalogDropdown(list, val, isMobile, [], { emptyMessage: '카드 추천을 불러오는 중…' });
+        }
     });
+    return globalThis.AppBackend.prepareSuggestions(val, isMobile, request.signal).then(current => {
+        if (current && !request.signal.aborted) render(current);
+    }, () => {
+        if (!request.signal.aborted) render([], '카드 추천을 불러오지 못했습니다.');
+    }).finally(cancelStatus);
 }
 
 function clearCatalogDropdownCandidates(list) {
     if (!list) return;
     list._catalogSuggestionRequest?.abort();
+    list.querySelector('.suggestion-status')?.remove();
     list._catalogCandidates = [];
     list.style.height = '';
     UIStore.dropdownFocus = -1;
+    list._catalogIndexPending = undefined;
 }
 
-function updatePendingCatalogDropdown(val, isMobile = false) {
+function updatePendingCatalogDropdown(val, isMobile = false, { cacheChecked = false } = {}) {
     const list = document.getElementById(isMobile ? 'mobile-custom-dropdown' : 'custom-dropdown');
-    if (!list) return;
+    if (!list) return false;
+    if (!cacheChecked && renderCachedCatalogDropdown(list, val, isMobile, true)) return true;
     list._catalogSuggestionRequest?.abort();
-    const query = normalizeStr(val.normalize('NFC'));
-    const consonantsOnly = /^[ㄱ-ㅎ]+$/.test(query);
-    const continuation = catalogueContinuationPattern(query);
-    const matches = query ? (list._catalogCandidates || []).filter(item => item.type === 'name'
-        ? matchesCatalogName(item, query, consonantsOnly, continuation)
-        : query.length >= 6 && item.normalized.includes(query)) : [];
-    renderCatalogDropdown(list, val, isMobile, matches, true);
+    if (globalThis.YgoCardSuggestionIndex?.canSearch(val)) {
+        list._catalogIndexPending = val;
+        UIStore.dropdownFocus = -1;
+        list.querySelector('.selected')?.classList.remove('selected');
+        return false;
+    }
+    const matching = globalThis.YgoCardNameAutocomplete;
+    const previous = list._catalogCandidateLocale === UIStore.currentRegion ? list._catalogCandidates || [] : [];
+    const matches = matching.normalize(val) ? matching.rankSuggestions(val, previous.map(item => ({
+        ...item, value: item.val,
+    }))) : [];
+    renderCatalogDropdown(list, val, isMobile, matches, { pending: true });
+    return false;
 }
 
 function holdOpenSuggestionDropdown(list) {
@@ -5288,10 +5342,37 @@ function holdOpenSuggestionDropdown(list) {
     return true;
 }
 
-function renderCatalogDropdown(list, val, isMobile, combinedMatches, pending = false) {
-    UIStore.dropdownFocus = -1;
-    const keepFrame = pending && !combinedMatches.length && holdOpenSuggestionDropdown(list);
-    if (!keepFrame) list.style.height = '';
+function scheduleSuggestionStatus(signal, show) {
+    const timer = setTimeout(() => {
+        if (!signal.aborted) show();
+    }, 300);
+    const cancel = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', cancel);
+    };
+    signal.addEventListener('abort', cancel, { once: true });
+    return cancel;
+}
+
+function createSuggestionStatus(message) {
+    const item = document.createElement('li');
+    item.className = 'suggestion-status item-no-match no-result-item color-text-002';
+    item.setAttribute('role', 'status');
+    item.textContent = message;
+    return item;
+}
+
+function renderCatalogDropdown(list, val, isMobile, combinedMatches, {
+    pending = false, emptyMessage = '일치하는 카드가 없습니다.'
+} = {}) {
+    list._catalogIndexPending = undefined;
+    const active = !isMobile && !pending && UIStore.dropdownFocus >= 0
+        ? list.querySelector(':scope > .text-suggest.selected') : null;
+    const selectedIndex = active ? combinedMatches.findIndex(match =>
+        match.type === active.dataset.type && match.val === active.dataset.val) : -1;
+    const selected = selectedIndex >= 0 ? active : null;
+    UIStore.dropdownFocus = selectedIndex;
+    list.style.height = '';
     if (isMobile) {
         // 최근 검색 버튼은 유지하고 자동완성 행만 갱신한다(가로 스크롤 위치도 유지).
         for (const child of Array.from(list.children)) {
@@ -5300,22 +5381,23 @@ function renderCatalogDropdown(list, val, isMobile, combinedMatches, pending = f
         if (!list.querySelector('.mobile-recent-container')) {
             appendMobileRecentHistory(list, JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'));
         }
+    } else if (selected) {
+        // 선택 행을 연결된 상태로 유지해 색상 전환을 이어 간다.
+        for (const child of Array.from(list.children)) {
+            if (child !== selected) child.remove();
+        }
     } else {
         list.innerHTML = '';
     }
 
     if (pending && combinedMatches.length === 0) {
-        if (keepFrame) return;
         if (isMobile) list.classList.toggle('active', list.children.length > 0);
         else toggleSearchWrapper(false, { immediate: true });
         return;
     }
 
     if (combinedMatches.length === 0) {
-        const noResult = document.createElement('li');
-        noResult.className = 'no-result-item color-text-002';
-        noResult.innerText = '일치하는 카드가 없습니다.';
-        list.appendChild(noResult);
+        list.appendChild(createSuggestionStatus(emptyMessage));
         if (isMobile) list.classList.add('active');
         else toggleSearchWrapper(true);
         return;
@@ -5325,12 +5407,14 @@ function renderCatalogDropdown(list, val, isMobile, combinedMatches, pending = f
         ? Hangul.disassemble(normalizeStr(val.normalize('NFC'))).join('')
         : '';
     const escapedQuery = escapeHTML(val);
-    combinedMatches.forEach(m => {
-        const li = document.createElement('li');
-        li.className = 'text-suggest color-type004';
-        li.dataset.val = m.val;
-        li.dataset.type = m.type;
-        li.dataset.isTarget = 'true';
+    combinedMatches.forEach((m, index) => {
+        const li = index === selectedIndex ? selected : document.createElement('li');
+        if (li !== selected) {
+            li.className = 'text-suggest color-type004';
+            li.dataset.val = m.val;
+            li.dataset.type = m.type;
+            li.dataset.isTarget = 'true';
+        }
 
         const tagColorClass = m.isOwned ? 'color-tint-theme' : 'color-tint-neutral';
         const textColorClass = m.isOwned ? 'color-text-theme' : 'color-text-001';
@@ -5370,16 +5454,22 @@ function renderCatalogDropdown(list, val, isMobile, combinedMatches, pending = f
             html = `<span class="ui-tag shape-rounded001 ${tagColorClass}">번호</span><span class="${textColorClass}">${html}</span>`;
         }
 
-        li.innerHTML = html;
+        if (li.innerHTML !== html) li.innerHTML = html;
+        if (li === selected) return;
         if (isMobile) {
             li.addEventListener('click', () => {
+                if (list._catalogIndexPending) return;
                 executeMobileSearch(m.val, m.type, true);
             });
         }
-        list.appendChild(li);
+        if (index < selectedIndex) list.insertBefore(li, selected);
+        else list.appendChild(li);
     });
     if (isMobile) list.classList.add('active');
-    else toggleSearchWrapper(true);
+    else {
+        toggleSearchWrapper(true, { measureOnOpen: true });
+        if (selected) scrollSearchDropdownItem(list, selected);
+    }
 }
 
 function deleteRecentItem(name, type = 'auto') {
@@ -6147,6 +6237,7 @@ async function startSearch(isInstant = false, searchType = 'auto', forcedIsTarge
     if (!inputEl) return;
     const name = inputEl.value.trim();
     if (!name) return;
+    if (navigationOptions.countConfirmedTerm) globalThis.YgoCardSuggestionIndex?.recordSearch?.(name);
 
     // 선택 즉시 닫고 blur로 예약된 자동완성도 취소합니다.
     inputEl.blur();
@@ -7470,16 +7561,45 @@ function usesRegistrationCatalog(field, input) {
         && !resolvedMobileName && ![container, row].some(element => element?.dataset.searchMode === 'name');
 }
 
+function getImmediateRegistrationSuggestions(query, field, limit) {
+    const index = globalThis.YgoCardSuggestionIndex;
+    return index?.get(query, field, limit)
+        ?? (index?.canSearch(query) ? globalThis.AppBackend.getCachedLocalCardSuggestions?.(query, field, limit)
+            : globalThis.AppBackend.getCachedCardSuggestions?.(query, field, limit));
+}
+
+async function loadRegistrationCatalogSuggestions(query, field, signal, limit) {
+    signal.throwIfAborted();
+    const index = globalThis.YgoCardSuggestionIndex;
+    if (index?.canSearch(query)) {
+        const candidates = await index.lookup(query, field, limit, signal);
+        signal.throwIfAborted();
+        if (candidates !== undefined) return candidates;
+    }
+    return globalThis.AppBackend.registrationSuggestions(query, field, signal, limit);
+}
+
 function registrationNameChoices(input) {
     const numberInput = getActiveContainer(input)?.querySelector('[data-field="no"]');
     const selection = registrationNumberSelections.get(numberInput);
     if (UIStore.mode === 'add' && selection?.number === numberInput?.value) return selection?.choices;
 }
 
+function rankCardFieldSuggestions(query, type, choices, limit = choices.length) {
+    const searchBoostFor = globalThis.YgoCardSuggestionIndex?.searchBoostLookup?.(type);
+    const entries = choices.flatMap(option => {
+        const candidate = typeof option === 'string' ? { value: option } : option;
+        if (typeof candidate?.value !== 'string') return [];
+        const { value, matchValue, cid, releaseDate, searchBoost } = candidate;
+        return [{ type, value, matchValue, cid, releaseDate, searchBoost, candidate }];
+    });
+    return globalThis.YgoCardNameAutocomplete.rankSuggestions(query, entries, limit, searchBoostFor).map(entry => entry.candidate);
+}
+
 function filterRegistrationCatalogSuggestions(candidates, field, value) {
     const query = normalizeStr(value.normalize('NFC'));
     if (!query || value.trim().length > 100) return [];
-    if (field === 'no') return candidates.filter(candidate => candidate.value.toLowerCase().includes(query));
+    if (field !== 'photo-name') return rankCardFieldSuggestions(value, field === 'no' ? 'number' : 'name', candidates);
 
     const matching = globalThis.YgoCardNameAutocomplete;
     const pattern = new RegExp(matching.pattern(query, matching.variants(query)), 'u');
@@ -7497,12 +7617,12 @@ async function confirmRegistrationNumber(input, value, candidate) {
         && input.value === value && nameInput?.value === initialName && registrationNumberSelections.get(input) === selection
         && usesRegistrationCatalog('no', input);
     try {
+        let cards = candidate?.cards;
         if (!candidate?.complete) {
-            const matches = await globalThis.AppBackend.registrationSuggestions(value, 'no');
-            candidate = matches.find(match => match.value === value);
+            cards = await globalThis.AppBackend.registrationNumberCards(value, isCurrent);
         }
         if (!isCurrent()) return;
-        const cards = candidate?.cards || [];
+        cards ??= [];
         if (cards.length > 1 && nameInput) {
             clearPageNameAndNo(input);
             updateSubCellsFromCache('', container);
@@ -7537,7 +7657,7 @@ async function confirmRegistrationNumber(input, value, candidate) {
             await fetchCardByNumber(input, true, match.printingId ? { cid, printingId: match.printingId } : undefined);
         }
     } catch {
-        if (isCurrent()) await fetchCardByNumber(input, true);
+        if (isCurrent()) showToast('카드 번호를 확인하지 못했습니다.', 'toast-warn');
     }
 }
 
@@ -7567,6 +7687,7 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
     let renderedQuery;
     let renderedCandidates = [];
     let lastCatalogCandidates = [];
+    let lastCatalogRegion;
     let lastNumberOptions;
     let lastNumberCandidates = [];
     const localCandidates = () => getSuggestions().map(option => typeof option === 'string' ? { value: option } : option);
@@ -7577,7 +7698,9 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
     const hide = () => {
         currentFocusIdx = -1;
         renderedCandidates = [];
+        dropdown.hidden = true;
         dropdown.style.height = '';
+        dropdown.replaceChildren();
         wrapper.classList.remove('active');
         input.classList.remove('active');
         dropdown.classList.remove('active');
@@ -7622,6 +7745,7 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
         renderedQuery = input.value;
         renderedCandidates = values;
         currentFocusIdx = -1;
+        dropdown.hidden = false;
         dropdown.style.height = '';
         dropdown.innerHTML = '';
         for (const candidate of values) {
@@ -7630,13 +7754,15 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
             li.className = 'custom-option';
             li.innerText = value;
             li.onmousedown = event => event.preventDefault();
-            li.onclick = () => commit(value, candidate);
+            li.onclick = () => {
+                if (renderedQuery !== undefined) commit(value, candidate);
+            };
             dropdown.appendChild(li);
         }
         if (!values.length) {
-            const li = document.createElement('li');
-            li.className = 'custom-option item-no-match';
-            li.innerText = emptyMessage ?? (input.dataset.field === 'no' ? '번호 확인' : '카드 이름 확인');
+            const li = emptyMessage ? createSuggestionStatus(emptyMessage) : document.createElement('li');
+            li.classList.add('custom-option', 'item-no-match');
+            if (!emptyMessage) li.innerText = input.dataset.field === 'no' ? '번호 확인' : '카드 이름 확인';
             dropdown.appendChild(li);
         }
         wrapper.classList.add('active');
@@ -7647,16 +7773,24 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
     const renderPendingValues = values => {
         if (values.length) {
             renderValues(values);
-        } else if (holdOpenSuggestionDropdown(dropdown)) {
-            currentFocusIdx = -1;
-            renderedCandidates = [];
-            dropdown.replaceChildren();
-            positionDropdown(dropdown, wrapper);
         } else {
             hide();
         }
     };
-    const render = () => {
+    const renderCatalogValues = candidates => {
+        lastCatalogCandidates = candidates.slice(0, 8);
+        lastCatalogRegion = UIStore.currentRegion;
+        suggestionsPending = false;
+        renderValues(lastCatalogCandidates, '일치하는 카드가 없습니다.');
+    };
+    const renderImmediateCatalogValues = query => {
+        const candidates = getImmediateRegistrationSuggestions(query, registrationField, 8);
+        if (candidates === undefined) return false;
+        scheduled.cancel();
+        renderCatalogValues(candidates);
+        return true;
+    };
+    const render = ({ cacheChecked = false } = {}) => {
         request?.abort();
         if (document.activeElement !== input || input.readOnly || input.disabled
             || input.closest('#mobile-entry-bottom-sheet')) { close(); return; }
@@ -7665,7 +7799,7 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
         if (choices) {
             lastCatalogCandidates = [];
             suggestionsPending = false;
-            renderValues(choices.filter(choice => normalizeStr(choice.value).includes(normalizeStr(query))));
+            renderValues(rankCardFieldSuggestions(query, 'name', choices));
             return;
         }
         if (!usesRegistrationCatalog(registrationField, input)) {
@@ -7679,24 +7813,31 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
             renderValues(matches);
             return;
         }
-        if (!query.trim()) { close(); return; }
+        const trimmedQuery = query.trim();
+        if (!trimmedQuery) { close(); return; }
+        if (!cacheChecked && renderImmediateCatalogValues(trimmedQuery)) return;
         suggestionsPending = true;
         const controller = request = new AbortController();
+        const region = UIStore.currentRegion;
         const isCurrent = () => !controller.signal.aborted && document.activeElement === input
-            && input.value === query && usesRegistrationCatalog(registrationField, input);
-        globalThis.AppBackend.registrationSuggestions(query.trim(), registrationField, controller.signal).then(remote => {
+            && input.value === query && UIStore.currentRegion === region && usesRegistrationCatalog(registrationField, input)
+            && !(registrationField === 'name' && registrationNameChoices(input));
+        const cancelStatus = scheduleSuggestionStatus(controller.signal, () => {
+            if (isCurrent() && !renderedCandidates.length) renderValues([], '카드 추천을 불러오는 중…');
+        });
+        loadRegistrationCatalogSuggestions(trimmedQuery, registrationField, controller.signal, 8).then(candidates => {
+            cancelStatus();
             if (!isCurrent()) return;
-            lastCatalogCandidates = remote.slice(0, 8);
-            suggestionsPending = false;
-            renderValues(lastCatalogCandidates);
+            renderCatalogValues(candidates);
         }, () => {
+            cancelStatus();
             if (!isCurrent()) return;
             lastCatalogCandidates = [];
             suggestionsPending = false;
             renderValues([], '카드 추천을 불러오지 못했습니다.');
         });
     };
-    const scheduled = debounce(render, 100);
+    const scheduled = debounce(() => render(), usesCatalog => usesCatalog ? CARD_SUGGESTION_DEBOUNCE_MS : 100);
     input._cardSearchController = { close, refresh: render };
     input.addEventListener('input', () => {
         dirty = true;
@@ -7715,18 +7856,33 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
             return;
         }
         const query = input.value.trim();
-        if (query && usesRegistrationCatalog(registrationField, input)) {
+        const usesCatalog = Boolean(query) && usesRegistrationCatalog(registrationField, input);
+        if (usesCatalog) {
+            if (renderImmediateCatalogValues(query)) return;
             suggestionsPending = true;
+            if (lastCatalogRegion !== UIStore.currentRegion) lastCatalogCandidates = [];
+            if (globalThis.YgoCardSuggestionIndex?.canSearch(query)) {
+                if (lastCatalogCandidates.length && renderedCandidates.length) {
+                    renderedQuery = undefined;
+                    currentFocusIdx = -1;
+                    updateHighlight(dropdown.querySelectorAll('li:not(.item-no-match)'), currentFocusIdx);
+                } else {
+                    hide();
+                }
+                scheduled.cancel();
+                render({ cacheChecked: true });
+                return;
+            }
             renderPendingValues(filterRegistrationCatalogSuggestions(lastCatalogCandidates, registrationField, input.value));
         } else if (query && registrationField === 'no' && UIStore.mode === 'add' && wrapper.dataset.options
             && wrapper.dataset.options === lastNumberOptions) {
             suggestionsPending = true;
-            renderPendingValues(lastNumberCandidates.filter(candidate => candidate.value.toUpperCase().includes(query.toUpperCase())));
+            renderPendingValues(rankCardFieldSuggestions(query, 'number', lastNumberCandidates));
         } else {
             close();
         }
         // 조회 결과의 하위 필드는 이 시점에 초기화하거나 갱신하지 않습니다.
-        scheduled();
+        scheduled(usesCatalog);
     });
     input.addEventListener('focus', () => {
         if (!suggestionsPending && (dirty || input.value !== committedValue)) render();
@@ -7766,6 +7922,7 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
             close();
         } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
+            if (suggestionsPending && renderedQuery === undefined) return;
             if (!dropdown.classList.contains('active') && !suggestionsPending) render();
             const items = dropdown.querySelectorAll('li:not(.item-no-match)');
             if (!items.length) return;
@@ -7776,191 +7933,99 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
     });
 }
 
+function availableCardSuggestions(ranked, isAvailable, limit) {
+    const available = [];
+    for (const candidate of ranked) {
+        if (!isAvailable(candidate)) continue;
+        available.push(candidate);
+        if (available.length === limit) break;
+    }
+    return available;
+}
+
+function getOwnedCardNameSuggestions(query, row, limit) {
+    const names = [...cardCacheInstance.getOwnedNamesSet()].sort();
+    const ranked = rankCardFieldSuggestions(query, 'name', names);
+    if (!row) return ranked.slice(0, limit);
+    const isDepleted = UIStore.mode === 'move' ? isMoveCardDepleted : isCardDepleted;
+    return availableCardSuggestions(ranked, candidate => cardCacheInstance.getManagementNosByName(candidate.value)
+        .some(number => !isDepleted(number, row)), limit);
+}
+
 function setupCardNameAutocomplete(wrapper) {
     const input = wrapper.querySelector('input');
-    const showAllOwnedNames = () => {
-        let allNames = cardCacheInstance.getAllNames();
-        const ownedNamesSet = cardCacheInstance.getOwnedNamesSet();
-        
-        const targetRow = getRowFromInput(input);
-
-        let filteredNames = [];
-        for (let i = 0; i < allNames.length; i++) {
-            const name = allNames[i];
-            if (ownedNamesSet.has(name)) {
-                if (targetRow) {
-                    const nos = cardCacheInstance.getManagementNosByName(name);
-                    const allDepleted = nos.every(no => UIStore.mode === 'move' ? isMoveCardDepleted(no, targetRow) : isCardDepleted(no, targetRow));
-                    if (allDepleted) continue;
-                }
-                filteredNames.push(name);
-                if (filteredNames.length >= 8) break; // 8개 매칭 충족 시 조기 종료
-            }
-        }
-        return filteredNames;
-    };
-
-    const handleInput = () => {
-        const query = input.value.replace(/\s+/g, '').toLowerCase();
-        if (!query) {
-            return showAllOwnedNames();
-        }
-
-        const ownedNamesSet = cardCacheInstance.getOwnedNamesSet();
-
-        const targetRow = getRowFromInput(input);
-
-        let matches = [];
-        const localNamesNormalized = cardCacheInstance.getAllNamesNormalized();
-        const queryChosung = getChosung(query);
-
-        for (let i = 0; i < localNamesNormalized.length; i++) {
-            const item = localNamesNormalized[i];
-            if (!ownedNamesSet.has(item.original)) continue;
-
-            if (item.chosung.includes(queryChosung)) {
-                if (Hangul.search(item.normalized, query) !== -1) {
-                    if (targetRow) {
-                        const nos = cardCacheInstance.getManagementNosByName(item.original);
-                        const allDepleted = nos.every(no => UIStore.mode === 'move' ? isMoveCardDepleted(no, targetRow) : isCardDepleted(no, targetRow));
-                        if (allDepleted) continue;
-                    }
-                    matches.push(item);
-                }
-            }
-        }
-
-        return sortCardNameSuggestions(matches, query, 8).map(item => item.original);
-    };
-
-    setupCardSearchDropdown(wrapper, handleInput, fetchCardByName);
+    setupCardSearchDropdown(wrapper, () => getOwnedCardNameSuggestions(input.value, getRowFromInput(input), 8), fetchCardByName);
 }
 
 function setupGlobalCardNameAutocomplete(wrapper) {
     const input = wrapper.querySelector('input');
     const handleInput = () => {
-        const query = input.value.trim().toLowerCase();
-
-        if (!query) {
-            return [];
-        }
-
-        const normalizedQuery = query.replace(/\s+/g, '');
-        const queryChosung = getChosung(normalizedQuery);
-        let matches = [];
-        if (typeof CardDataStore.allCardNamesNormalized !== 'undefined' && CardDataStore.allCardNamesNormalized.length > 0) {
-            for (let i = 0; i < CardDataStore.allCardNamesNormalized.length; i++) {
-                const item = CardDataStore.allCardNamesNormalized[i];
-                if (item.chosung.includes(queryChosung)) {
-                    if (Hangul.search(item.normalized, normalizedQuery) !== -1) {
-                        matches.push(item);
-                    }
-                }
-            }
-        } else {
-            const localNamesNormalized = cardCacheInstance.getAllNamesNormalized();
-            for (let i = 0; i < localNamesNormalized.length; i++) {
-                const item = localNamesNormalized[i];
-                if (item.chosung.includes(queryChosung)) {
-                    if (Hangul.search(item.normalized, normalizedQuery) !== -1) {
-                        matches.push(item);
-                    }
-                }
-            }
-        }
-
-        return sortCardNameSuggestions(matches, normalizedQuery, 8).map(item => item.original);
+        if (!input.value.trim()) return [];
+        const globalNames = CardDataStore.allCardNamesNormalized;
+        const names = globalNames?.length ? globalNames.map(item => item.original) : cardCacheInstance.getAllNames();
+        return rankCardFieldSuggestions(input.value, 'name', names, 8);
     };
 
     setupCardSearchDropdown(wrapper, handleInput, fetchCardByName, 'name');
 }
 
+function readCardNumberOptions(wrapper) {
+    try {
+        const options = JSON.parse(wrapper?.dataset.options || '[]');
+        return options.map(option => {
+            if (typeof option === 'string') return option;
+            if (option.val?.startsWith('printing:')) {
+                return { value: option.text, matchValue: option.matchValue, printingKey: option.val };
+            }
+            return option.val;
+        }).filter(Boolean);
+    } catch {
+        return [];
+    }
+}
+
+function getLocalCardNumberSuggestions(query, wrapper, row, { name, owned, scoped, limit }) {
+    let source = readCardNumberOptions(wrapper);
+    if (owned) {
+        const ownedNumbers = cardCacheInstance.getManagementNumbers();
+        const namedNumbers = name ? cardCacheInstance.getManagementNosByName(name) : [];
+        const eligible = namedNumbers.length ? namedNumbers : ownedNumbers;
+        const labels = new Set(eligible);
+        const bases = cardCacheInstance.getManagementNumberBases();
+        if (!source.length) source = eligible;
+        const candidates = source.filter(value => typeof value === 'string' && labels.has(value.trim().toUpperCase()))
+            .map(value => ({ value, matchValue: bases?.get(value.trim().toUpperCase()) }));
+        const ranked = rankCardFieldSuggestions(query, 'number', candidates);
+        if (!row) return ranked.slice(0, limit);
+        const isDepleted = UIStore.mode === 'move' ? isMoveCardDepleted : isCardDepleted;
+        return availableCardSuggestions(ranked, candidate => !isDepleted(candidate.value.trim().toUpperCase(), row), limit);
+    }
+
+    if (!source.length && scoped) {
+        try {
+            const data = JSON.parse(row?.dataset.cardData || '{}');
+            source = data.numbers?.length ? data.numbers : Object.keys(data.raritiesByNo || {});
+        } catch { }
+    }
+    if (!source.length && !scoped) {
+        source = CardDataStore.allCardNumbers?.length ? CardDataStore.allCardNumbers : cardCacheInstance.getOwnedNumbers();
+    }
+    return rankCardFieldSuggestions(query, 'number', source, limit);
+}
+
 function setupCardNoAutocomplete(wrapper) {
     const input = wrapper.querySelector('input');
-    const isDiscardOrMove = (UIStore.mode === 'discard') || (UIStore.mode === 'move') || (wrapper.id && (wrapper.id.startsWith('wrap-discard') || wrapper.id.startsWith('wrap-move') || wrapper.id.startsWith('wrap-from')));
-
-    const getNameVal = () => {
-        const cardEl = input.closest('.desktop-info-card') || getRowFromInput(input);
-        if (cardEl) {
-            const nameInp = cardEl.querySelector('.desktop-card-name, [data-field="name"]');
-            return nameInp ? nameInp.value.trim() : "";
-        }
-        return "";
-    };
-
-    const getSourceList = () => {
-        let src = [];
-        if (wrapper.dataset.options) {
-            try {
-                const options = JSON.parse(wrapper.dataset.options);
-                if (options && options.length > 0) {
-                    src = options.map(opt => typeof opt?.val === 'string' && opt.val.startsWith('printing:')
-                        ? { value: opt.text, printingKey: opt.val } : typeof opt === 'object' ? opt.val : opt);
-                }
-            } catch (e) { }
-        }
-        if (src.length === 0) {
-            const targetRow = getRowFromInput(input);
-            if (targetRow && targetRow.dataset.cardData) {
-                try {
-                    const cardData = JSON.parse(targetRow.dataset.cardData);
-                    if (cardData.numbers && cardData.numbers.length > 0) {
-                        src = cardData.numbers;
-                    } else if (cardData.raritiesByNo) {
-                        src = Object.keys(cardData.raritiesByNo);
-                    }
-                } catch (e) { }
-            }
-        }
-        if (src.length === 0 && getActiveContainer(input)?.dataset.searchMode === 'name'
-            && UIStore.mode === 'add') return src;
-        if (src.length === 0) {
-            const nameVal = getNameVal();
-            if (nameVal) {
-                if (UIStore.mode === 'add') {
-                    const allNos = (typeof ClientCache !== 'undefined' && ClientCache._nameToNos) ? ClientCache._nameToNos[nameVal] : null;
-                    if (allNos) {
-                        src = Array.from(allNos);
-                    }
-                } else {
-                    const nosByName = cardCacheInstance.getManagementNosByName(nameVal);
-                    if (nosByName.length > 0) {
-                        src = nosByName;
-                    }
-                }
-            }
-        }
-        if (src.length === 0) {
-            src = (UIStore.mode === 'add')
-                ? ((typeof CardDataStore.allCardNumbers !== 'undefined' && CardDataStore.allCardNumbers.length > 0) ? CardDataStore.allCardNumbers : cardCacheInstance.getOwnedNumbers())
-                : cardCacheInstance.getManagementNumbers();
-        }
-        if (isDiscardOrMove) {
-            const targetRow = getRowFromInput(input);
-            if (targetRow) {
-                src = src.filter(no => !(UIStore.mode === 'move' ? isMoveCardDepleted(no, targetRow) : isCardDepleted(no, targetRow)));
-            }
-        }
-        return src;
-    };
-
     const handleInput = () => {
-        const val = input.value.trim();
-        const source = getSourceList();
-        const query = val.toUpperCase();
-
-        let matches = [];
-        for (let i = 0; i < source.length; i++) {
-            const no = source[i];
-            // 카드 번호이므로 단순 문자열 포함 여부만 검사
-            if ((no.value ?? no).toUpperCase().includes(query)) {
-                matches.push(no);
-                if (matches.length >= 8) break; // 8개 매칭 충족 시 조기 종료
-            }
-        }
-        return matches;
+        const row = getRowFromInput(input);
+        const container = getActiveContainer(input);
+        const name = (input.closest('.desktop-info-card') || row)?.querySelector('.desktop-card-name, [data-field="name"]')?.value.trim();
+        return getLocalCardNumberSuggestions(input.value, wrapper, row, {
+            name,
+            owned: UIStore.mode !== 'add',
+            scoped: [container, row].some(element => element?.dataset.searchMode === 'name'),
+            limit: 8,
+        });
     };
-
     setupCardSearchDropdown(wrapper, handleInput, fetchCardByNumber, 'no');
 }
 
@@ -8107,11 +8172,24 @@ function applyInputWidth({ wrapper, extraSpace, minWidth }, textWidth) {
     geometry.width = `${Math.max(textWidth + extraSpace + 10, minWidth)}px`;
 }
 
+const deferredCardWidths = new WeakSet();
+
+function measureDeferredCardWidths(view) {
+    for (const input of view?.querySelectorAll('.desktop-card-input') ?? []) {
+        if (deferredCardWidths.has(input)) updateInputAutoWidth(input);
+    }
+}
+
 function updateInputAutoWidth(inputEl) {
     if (!inputEl?.classList.contains('desktop-card-input') ||
         !Object.hasOwn(inputAutoWidthMinimums, inputEl.dataset.field)) return;
     const wrapper = inputEl.closest('.custom-select-wrapper');
     if (!wrapper) return;
+    if (inputEl.closest('#app-page-manage[inert], #app-page-manage .mode-form[inert]')) {
+        deferredCardWidths.add(inputEl);
+        return;
+    }
+    deferredCardWidths.delete(inputEl);
 
     let span = document.getElementById('input-width-tester');
     if (!span) {
@@ -12201,7 +12279,10 @@ function handleManageUI(mode, preserveInputNodes = false) {
     if (typeof resizeGrid === 'function') resizeGrid();
 
     // 검색에서 돌아올 때는 공백·원시 값·선택 상태까지 작성 중인 노드를 유지한다.
-    if (preserveInputNodes) return;
+    if (preserveInputNodes) {
+        measureDeferredCardWidths(document.getElementById(targetId));
+        return;
+    }
 
     // 관리 페이지 진입 및 탭 전환 시 신버전 카드 렌더링 및 올바른 모드로 바인딩
     if (document.documentElement.classList.contains('is-mobile-device')) {
@@ -13036,6 +13117,7 @@ function showMobileRecentInDropdown() {
 function clearMobileAllRecent(e) {
     if (e) e.stopPropagation();
     localStorage.setItem(RECENT_KEY, '[]');
+    globalThis.YgoCardSuggestionIndex?.clearSearchCounts?.();
     document.querySelector('#mobile-custom-dropdown .mobile-recent-container')?.remove();
     
     // 다시 검색창 텍스트 상태를 확인하여 렌더링 방식 결정
@@ -13072,7 +13154,7 @@ async function executeMobileSearch(query, searchType = 'auto', forcedIsTarget = 
     }
     
     try {
-        const pendingSearch = startSearch(false, searchType, forcedIsTarget);
+        const pendingSearch = startSearch(false, searchType, forcedIsTarget, { countConfirmedTerm: true });
         closeMobileSearch(true);
         await pendingSearch;
     } finally {
@@ -13102,13 +13184,23 @@ function initMobileSearchListeners() {
             if (mSearchInput.value.trim() !== val) return;
             if (globalThis.AppBackend && !document.getElementById('mobile-search-overlay')?.classList.contains('active')) return;
             mobileFilterAndShowDropdown(val);
-        }, 100);
+        }, CARD_SUGGESTION_DEBOUNCE_MS);
 
         mSearchInput.addEventListener('input', (e) => {
             const val = e.target.value.trim();
             if (val) {
                 if (mClearBtn) mClearBtn.hidden = false;
-                if (globalThis.AppBackend) updatePendingCatalogDropdown(val, true);
+                if (globalThis.AppBackend && updatePendingCatalogDropdown(val, true)) {
+                    debouncedMobileFilter.cancel();
+                    return;
+                }
+                if (globalThis.AppBackend && globalThis.YgoCardSuggestionIndex?.canSearch(val)) {
+                    debouncedMobileFilter.cancel();
+                    if (document.getElementById('mobile-search-overlay')?.classList.contains('active')) {
+                        filterAndShowDropdown(val, true, { cacheChecked: true });
+                    }
+                    return;
+                }
                 debouncedMobileFilter(val);
             } else {
                 debouncedMobileFilter.cancel && debouncedMobileFilter.cancel();
@@ -13407,6 +13499,8 @@ function openSheetInputOverlay(type, trigger, label, value, onSelect = null) {
     input.value = value;
     clearBtn.hidden = !value;
     list.style.height = '';
+    delete list.dataset.staleRegistrationSuggestions;
+    list.hidden = false;
     list.innerHTML = '';
     overlay.setAttribute('aria-label', label);
     input.setAttribute('aria-label', label);
@@ -13450,11 +13544,18 @@ function clearOverlayInput() {
 
 let registrationOverlaySuggestions;
 let registrationOverlayLastSuggestions = [];
+let registrationOverlayLastRegion;
 
-function renderCardOverlaySuggestions(list, candidates, { remember = true } = {}) {
-    if (remember) registrationOverlayLastSuggestions = candidates;
-    if (remember || candidates.length) list.style.height = '';
+function renderCardOverlaySuggestions(list, candidates, { remember = true, message } = {}) {
+    delete list.dataset.staleRegistrationSuggestions;
+    if (remember) {
+        registrationOverlayLastSuggestions = candidates;
+        registrationOverlayLastRegion = UIStore.currentRegion;
+    }
+    const registration = UIStore.mode === 'add' && (activeOverlayType === 'name' || activeOverlayType === 'no');
+    if (registration || remember || candidates.length) list.style.height = '';
     else holdOpenSuggestionDropdown(list);
+    list.hidden = registration && !candidates.length && !message;
     list.replaceChildren(...candidates.map(candidate => {
         const { value } = candidate;
         const item = document.createElement('li');
@@ -13462,9 +13563,24 @@ function renderCardOverlaySuggestions(list, candidates, { remember = true } = {}
         item.className = 'ui-button color-type004 text-suggest';
         item.setAttribute('role', 'button');
         item.tabIndex = 0;
-        item.onclick = () => selectOverlayItem(value, candidate);
+        item.onclick = () => {
+            if (!list.dataset.staleRegistrationSuggestions) selectOverlayItem(value, candidate);
+        };
         return item;
     }));
+    if (message) {
+        const status = createSuggestionStatus(message);
+        if (!registration) status.className = 'item-no-match color-text-001 no-result-item';
+        list.appendChild(status);
+    }
+}
+
+function renderImmediateRegistrationOverlaySuggestions(list, field, query) {
+    const candidates = getImmediateRegistrationSuggestions(query, field, 10);
+    if (candidates === undefined) return false;
+    const message = candidates.length ? undefined : '일치하는 카드가 없습니다.';
+    renderCardOverlaySuggestions(list, candidates.slice(0, 10), { message });
+    return true;
 }
 
 async function showRegistrationCatalogSuggestions(list, field, query, fieldInput) {
@@ -13472,21 +13588,30 @@ async function showRegistrationCatalogSuggestions(list, field, query, fieldInput
     const row = photoName ? null : currentEditingRow;
     const searchInput = document.getElementById('overlay-search-input');
     const controller = registrationOverlaySuggestions = new AbortController();
+    const region = UIStore.currentRegion;
     const isCurrent = () => !controller.signal.aborted && activeOverlayType === field && searchInput.value.trim() === query
-        && (photoName || (currentEditingRow === row && usesRegistrationCatalog(field, fieldInput)));
+        && (photoName || (currentEditingRow === row && UIStore.currentRegion === region && usesRegistrationCatalog(field, fieldInput)
+            && !(field === 'name' && registrationNameChoices(fieldInput))));
+    if (!photoName && !list.querySelector('.text-suggest')) {
+        renderCardOverlaySuggestions(list, [], { remember: false });
+    }
+    const cancelStatus = photoName ? null : scheduleSuggestionStatus(controller.signal, () => {
+        if (isCurrent() && !list.querySelector('.text-suggest')) {
+            renderCardOverlaySuggestions(list, [], { remember: false, message: '카드 추천을 불러오는 중…' });
+        }
+    });
     try {
-        const candidates = await globalThis.AppBackend.registrationSuggestions(query, photoName ? 'name' : field, controller.signal);
+        const candidates = photoName
+            ? await globalThis.AppBackend.registrationSuggestions(query, 'name', controller.signal, 10)
+            : await loadRegistrationCatalogSuggestions(query, field, controller.signal, 10);
         if (!isCurrent()) return;
-        renderCardOverlaySuggestions(list, candidates.slice(0, 10));
+        const message = !photoName && !candidates.length ? '일치하는 카드가 없습니다.' : undefined;
+        renderCardOverlaySuggestions(list, candidates.slice(0, 10), { message });
     } catch {
         if (!isCurrent()) return;
-        registrationOverlayLastSuggestions = [];
-        list.style.height = '';
-        const message = document.createElement('li');
-        message.className = 'item-no-match color-text-001 no-result-item';
-        message.setAttribute('role', 'status');
-        message.textContent = '카드 추천을 불러오지 못했습니다.';
-        list.replaceChildren(message);
+        renderCardOverlaySuggestions(list, [], { message: '카드 추천을 불러오지 못했습니다.' });
+    } finally {
+        cancelStatus?.();
     }
 }
 
@@ -13523,14 +13648,18 @@ function showOverlaySuggestions(query) {
     const fieldInput = document.getElementById(`sheet-card-${field}`);
     const choices = field === 'name' && registrationNameChoices(fieldInput);
     if (choices) {
-        renderCardOverlaySuggestions(list, choices.filter(choice => normalizeStr(choice.value).includes(normalizeStr(query))));
+        renderCardOverlaySuggestions(list, rankCardFieldSuggestions(query, 'name', choices));
         return;
     }
     if (usesRegistrationCatalog(field, fieldInput)) {
-        if (query.trim()) void showRegistrationCatalogSuggestions(list, field, query.trim(), fieldInput);
-        else renderCardOverlaySuggestions(list, []);
+        const value = query.trim();
+        if (!value) renderCardOverlaySuggestions(list, []);
+        else if (!renderImmediateRegistrationOverlaySuggestions(list, field, value)) {
+            void showRegistrationCatalogSuggestions(list, field, value, fieldInput);
+        }
         return;
     }
+    list.hidden = false;
     if (field === 'pack') {
         if (query.trim()) void showPackOverlaySuggestions(query.trim(), list);
         else {
@@ -13550,64 +13679,11 @@ function showOverlaySuggestions(query) {
 
     if (activeOverlayType === 'name') {
         if (!normalizedQuery && !isMove && !isDiscard) return;
-        const localNamesNormalized = cardCacheInstance.getAllNamesNormalized();
-        let matches = [];
-
-        if (isMove || isDiscard) {
-            const ownedNamesSet = cardCacheInstance.getOwnedNamesSet();
-            if (!normalizedQuery) {
-                for (let i = 0; i < localNamesNormalized.length; i++) {
-                    const item = localNamesNormalized[i];
-                    if (ownedNamesSet.has(item.original)) {
-                        const nos = cardCacheInstance.getManagementNosByName(item.original);
-                        const allDepleted = nos.every(no => isMove ? isMoveCardDepleted(no, editingRow) : isCardDepleted(no, editingRow));
-                        if (!allDepleted) {
-                            matches.push(item.original);
-                            if (matches.length >= 10) break;
-                        }
-                    }
-                }
-            } else {
-                const queryChosung = getChosung(normalizedQuery);
-                for (let i = 0; i < localNamesNormalized.length; i++) {
-                    const item = localNamesNormalized[i];
-                    if (ownedNamesSet.has(item.original)) {
-                        if (item.chosung.includes(queryChosung)) {
-                            if (Hangul.search(item.normalized, normalizedQuery) !== -1) {
-                                const nos = cardCacheInstance.getManagementNosByName(item.original);
-                                const allDepleted = nos.every(no => isMove ? isMoveCardDepleted(no, editingRow) : isCardDepleted(no, editingRow));
-                                if (!allDepleted) {
-                                    matches.push(item.original);
-                                    if (matches.length >= 10) break;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            if (!normalizedQuery) {
-                for (let i = 0; i < Math.min(localNamesNormalized.length, 10); i++) {
-                    matches.push(localNamesNormalized[i].original);
-                }
-            } else {
-                const queryChosung = getChosung(normalizedQuery);
-                for (let i = 0; i < localNamesNormalized.length; i++) {
-                    const item = localNamesNormalized[i];
-                    if (item.chosung.includes(queryChosung)) {
-                        if (Hangul.search(item.normalized, normalizedQuery) !== -1) {
-                            matches.push(item.original);
-                            if (matches.length >= 10) break;
-                        }
-                    }
-                }
-            }
-        }
-
-        renderCardOverlaySuggestions(list, matches.map(value => ({ value })));
+        const matches = isMove || isDiscard
+            ? getOwnedCardNameSuggestions(query, editingRow, 10)
+            : rankCardFieldSuggestions(query, 'name', cardCacheInstance.getAllNames(), 10);
+        renderCardOverlaySuggestions(list, matches);
     } else if (activeOverlayType === 'no') {
-        let source = [];
-
         // 바텀시트의 번호 필드가 검색 중 상태이면 목록을 비우고 안내 표시
         const sheetNoEl = document.getElementById('sheet-card-no');
         if (sheetNoEl && sheetNoEl.dataset.lockedForName === 'true') {
@@ -13618,91 +13694,15 @@ function showOverlaySuggestions(query) {
             return;
         }
 
-        // 1. 모바일 바텀시트 자신의 번호 래퍼에 보관된 options 정보를 1순위로 조회 (자기 참조 구조)
-        const noWrap = sheetNoEl ? sheetNoEl.closest('.sheet-input-box') : null;
-        if (noWrap && noWrap.dataset.options) {
-            try {
-                const options = JSON.parse(noWrap.dataset.options);
-                if (options && options.length > 0) {
-                    if (UIStore.mode === 'add' && options.some(option => option.val?.startsWith('printing:'))) {
-                        const candidates = options.filter(option => normalizeStr(option.text).includes(normalizedQuery)).slice(0, 10);
-                        renderCardOverlaySuggestions(list, candidates.map(option => ({ value: option.text, printingKey: option.val })));
-                        return;
-                    }
-                    source = options.map(opt => typeof opt === 'object' ? opt.val : opt);
-                }
-            } catch (e) {
-                console.error("Failed to parse sheet noWrap options:", e);
-            }
-        }
-
-        // 2. 옵션 데이터가 설정되어 있지 않다면 캐시 폴백 처리
-        if (!source.length && UIStore.mode === 'add' && (
-            editingRow?.dataset.searchMode === 'name'
-            || (editingRow?.dataset.cardData && document.getElementById('sheet-card-name')?.classList.contains('hyperlink-style'))
-        )) {
-            try { source = JSON.parse(editingRow.dataset.cardData || '{}').numbers || []; } catch {}
-            if (!source.length) {
-                list.replaceChildren();
-                return;
-            }
-        }
-        if (source.length === 0) {
-            if (isMove || isDiscard) {
-                let ownedNumbers = cardCacheInstance.getManagementNumbers();
-                ownedNumbers = ownedNumbers.filter(no => isMove ? !isMoveCardDepleted(no, editingRow) : !isCardDepleted(no, editingRow));
-
-                const nameVal = document.getElementById('sheet-card-name').value.trim();
-                if (nameVal) {
-                    const nosByName = cardCacheInstance.getManagementNosByName(nameVal);
-                    if (nosByName.length > 0) {
-                        const ownedSet = new Set(ownedNumbers);
-                        source = nosByName.filter(no => ownedSet.has(no));
-                    } else {
-                        source = ownedNumbers;
-                    }
-                } else {
-                    source = ownedNumbers;
-                }
-            } else {
-                const nameVal = document.getElementById('sheet-card-name').value.trim();
-                if (nameVal) {
-                    // 한글 번역명이 아닌 원본 고유 영문명을 키값으로 치환하여 캐시 맵 쿼리 실행
-                    let cacheName = nameVal;
-                    if (editingRow && editingRow.dataset.cardData) {
-                        try {
-                            const cData = JSON.parse(editingRow.dataset.cardData);
-                            if (cData && cData.name) cacheName = cData.name;
-                        } catch {}
-                    }
-                    const allNos = (typeof ClientCache !== 'undefined' && ClientCache._nameToNos) ? ClientCache._nameToNos[cacheName] : null;
-                    if (allNos) {
-                        source = Array.from(allNos);
-                    } else {
-                        // 등록 모드에서는 사용자 소장 재고에 기인한 필터링을 생략하고, 발매 번호 풀로 안전하게 폴백
-                        source = (typeof CardDataStore.allCardNumbers !== 'undefined' && Array.isArray(CardDataStore.allCardNumbers) && CardDataStore.allCardNumbers.length > 0)
-                            ? CardDataStore.allCardNumbers
-                            : cardCacheInstance.getOwnedNumbers();
-                    }
-                } else {
-                    source = (typeof CardDataStore.allCardNumbers !== 'undefined' && Array.isArray(CardDataStore.allCardNumbers) && CardDataStore.allCardNumbers.length > 0)
-                        ? CardDataStore.allCardNumbers
-                        : cardCacheInstance.getOwnedNumbers();
-                }
-            }
-        }
-
-        let matches = [];
-        const queryUpper = normalizedQuery.toUpperCase();
-        for (let i = 0; i < source.length; i++) {
-            const no = source[i];
-            if (no.toUpperCase().includes(queryUpper)) {
-                matches.push(no);
-                if (matches.length >= 10) break;
-            }
-        }
-
-        renderCardOverlaySuggestions(list, matches.map(value => ({ value })));
+        const nameInput = document.getElementById('sheet-card-name');
+        const matches = getLocalCardNumberSuggestions(query, sheetNoEl?.closest('.sheet-input-box'), editingRow, {
+            name: nameInput?.value.trim(),
+            owned: isMove || isDiscard,
+            scoped: editingRow?.dataset.searchMode === 'name'
+                || Boolean(editingRow?.dataset.cardData && nameInput?.classList.contains('hyperlink-style')),
+            limit: 10,
+        });
+        renderCardOverlaySuggestions(list, matches);
     } else if (activeOverlayType === 'loc' || activeOverlayType === 'to') {
         const isMove = (UIStore.mode === 'move');
         const isDiscard = (UIStore.mode === 'discard');
@@ -14493,7 +14493,7 @@ function initOverlaySearchListeners() {
         const show = (val) => {
             if (isManagedSheetOpen(document.getElementById('mobile-sheet-input-overlay'))) showOverlaySuggestions(val);
         };
-        const debouncedShowSuggestions = debounce(show, 100);
+        const debouncedShowSuggestions = debounce(show, (_value, usesCatalog) => usesCatalog ? CARD_SUGGESTION_DEBOUNCE_MS : 100);
         const debouncedShowPackSuggestions = debounce(show, 100);
         overlayInput._cancelSuggestions = () => {
             debouncedShowSuggestions.cancel();
@@ -14519,17 +14519,43 @@ function initOverlaySearchListeners() {
             }
             const val = e.target.value.trim();
             if (val) {
+                if (overlayClearBtn) overlayClearBtn.hidden = false;
                 const field = activeOverlayType;
+                let usesCatalog = false;
                 if (field === 'photo-name' || (UIStore.mode === 'add' && (field === 'name' || field === 'no'))) {
                     const list = document.getElementById('overlay-suggestions-list');
-                    const choices = field === 'name' && registrationNameChoices(document.getElementById('sheet-card-name'));
+                    const fieldInput = document.getElementById(`sheet-card-${field}`);
+                    const choices = field === 'name' && registrationNameChoices(fieldInput);
+                    usesCatalog = field !== 'photo-name' && !choices && usesRegistrationCatalog(field, fieldInput);
+                    if (list && usesCatalog
+                        && isManagedSheetOpen(document.getElementById('mobile-sheet-input-overlay'))
+                        && renderImmediateRegistrationOverlaySuggestions(list, field, val)) {
+                        debouncedShowSuggestions.cancel();
+                        return;
+                    }
+                    if (field !== 'photo-name' && registrationOverlayLastRegion !== UIStore.currentRegion) {
+                        registrationOverlayLastSuggestions = [];
+                    }
+                    if (usesCatalog && globalThis.YgoCardSuggestionIndex?.canSearch(val)) {
+                        if (list && !list.hidden && registrationOverlayLastSuggestions.length && list.querySelector('.text-suggest')) {
+                            list.dataset.staleRegistrationSuggestions = 'true';
+                            for (const item of list.children) {
+                                item.tabIndex = -1;
+                                item.setAttribute('aria-disabled', 'true');
+                            }
+                        } else if (list) {
+                            renderCardOverlaySuggestions(list, [], { remember: false });
+                        }
+                        debouncedShowSuggestions.cancel();
+                        show(val);
+                        return;
+                    }
                     const matches = choices
-                        ? choices.filter(choice => normalizeStr(choice.value).includes(normalizeStr(val)))
-                        : filterRegistrationCatalogSuggestions(registrationOverlayLastSuggestions, field === 'photo-name' ? 'name' : field, val);
+                        ? rankCardFieldSuggestions(val, 'name', choices)
+                        : filterRegistrationCatalogSuggestions(registrationOverlayLastSuggestions, field, val);
                     if (list) renderCardOverlaySuggestions(list, matches, { remember: false });
                 }
-                if (overlayClearBtn) overlayClearBtn.hidden = false;
-                (pack ? debouncedShowPackSuggestions : debouncedShowSuggestions)(val);
+                (pack ? debouncedShowPackSuggestions : debouncedShowSuggestions)(val, usesCatalog);
             } else {
                 registrationOverlayLastSuggestions = [];
                 debouncedShowSuggestions.cancel && debouncedShowSuggestions.cancel();

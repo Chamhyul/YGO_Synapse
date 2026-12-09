@@ -9,6 +9,7 @@ const { configuration }=require('../config.cjs');
 const { createAuthentication }=require('../auth.cjs');
 const { createDatabase }=require('../db.cjs');
 const { createRepository }=require('../repository.cjs');
+const { rankSuggestions }=require('../../../public/card-name-autocomplete.js');
 const Hangul=require('../../../public/vendor/ui/1c892e8a26f8b37e51cd118e4cc61d864de6e4fc1f1df5d3386bdfe5277a0b7f.js');
 const { accountView }=require('../account.cjs');
 const { parseMyCardRows } = require('../../../functions/services/migrationService.js');
@@ -881,6 +882,86 @@ test('한 글자 초성 앞부분 인덱스와 등록 경량 응답은 후보 �
   } finally {
     await admin.query('delete from catalog.card_localizations where cid=any($1::integer[])',[cids]);
     await admin.query('delete from catalog.cards where cid=any($1::integer[])',[cids]);
+  }
+});
+test('추천은 이름·번호 후보를 공통 정렬한 뒤 제한하고 정확 번호의 모든 연결을 조회한다', async () => {
+  const cids = [906100, 906101, 906102, 906103, 906104, 906105];
+  const pid = 'sorted-suggestions-fixture';
+  const nameRows = [
+    [cids[0], 'ko', '앞 정렬견본(가나)'],
+    [cids[1], 'ko', '정렬견본(가나) 뒤'],
+    [cids[2], 'ko', '정렬견본(가나)'],
+    [cids[3], 'ko', '정렬견본(가나)'],
+    [cids[3], 'ja', '検索見本(甲乙)'],
+    [cids[4], 'en', 'zq-aCue [A]'],
+    [cids[5], 'fr', 'ZQ-ACUE [a]'],
+  ];
+  const numberRows = [
+    [cids[0], 'AS-ZQ-X01'], [cids[1], 'ZQ-X 01'], [cids[2], 'ZQ-X01'],
+    [cids[3], 'ZQ-X01'], [cids[4], 'ZQ-X'], [cids[5], 'ZQ-ACUE00'],
+  ];
+  const names = nameRows.map(([cid,, value]) => ({ type: 'name', value, cid: String(cid) }));
+  const combined = names.filter(({cid, value}) => cid !== String(cids[3]) || value !== '정렬견본(가나)')
+    .map(item => item.value === '정렬견본(가나)' ? {type:'name',value:item.value} : item);
+  const numbers = numberRows.filter(([cid]) => cid !== cids[3])
+    .map(([cid,value]) => value === 'ZQ-X01' ? {type:'number',value} : {type:'number',value,cid:String(cid)});
+  const search = params => request('/api/v2/search?' + new URLSearchParams({ mode: 'autocomplete', view: 'candidates', ...params }));
+  try {
+    await admin.query("insert into catalog.cards(cid,card_type) select cid,'Monster' from unnest($1::integer[]) as cid", [cids]);
+    await admin.query(`insert into catalog.card_localizations(cid,locale,name)
+      select * from unnest($1::integer[],$2::text[],$3::text[])`, [0,1,2].map(index => nameRows.map(row => row[index])));
+    await admin.query("insert into catalog.packs(pid,locale,name) values($1,'ko','정렬 시험')", [pid]);
+    await admin.query("insert into catalog.pack_cards(pid,locale,cid) select $1,'ko',cid from unnest($2::integer[]) as cid", [pid,cids]);
+    await admin.query(`insert into catalog.card_printings(cid,pid,locale,number,number_status)
+      select cid,$1,'ko',number,'known' from unnest($2::integer[],$3::text[]) as rows(cid,number)`,
+      [pid,...[0,1].map(index => numberRows.map(row => row[index]))]);
+
+    for (const [q, field, candidates] of [
+      ['정 렬견본(가나)'.normalize('NFD'), 'name', names],
+      ['ㅈㄹㄱㅂ', 'name', names],
+      ['ㅈ', 'name', [...names, {type:'name',value:'쌍둥이 자매 엘프',cid:'4538'}]],
+      ['ㄱ', undefined, [...combined, {type:'name',value:'명왕결계파',cid:'14742'}]],
+      ['検索見本(甲', 'name', names],
+      ['zQ-Acue [A]', 'name', names],
+      ['ZQ-X', 'number', numbers],
+      ['ZQ-X 01', 'number', numbers],
+      ['정렬견본(가나)', undefined, combined],
+      ['zq-acue', undefined, [...combined, ...numbers]],
+    ]) {
+      for (const limit of [2, 8]) {
+        const expected = rankSuggestions(q, candidates, limit);
+        assert.ok(expected.length, q);
+        const result = await search({q, limit, ...(field ? {field} : {})});
+        assert.equal(result.status, 200, q);
+        assert.deepEqual(result.body, {success:true,suggestions:expected}, q);
+      }
+    }
+    const cardRoute = '/api/v2/search?' + new URLSearchParams({
+      mode:'autocomplete',view:'number-cards',field:'number',q:'zq-x 01',locale:'ja',limit:1,
+    });
+    let after = '0';
+    const links = [];
+    do {
+      const result = await request(cardRoute + '&after=' + after);
+      assert.equal(result.status, 200);
+      links.push(...result.body.cards);
+      after = result.body.next;
+    } while (after);
+    assert.deepEqual(links, [
+      {cid:String(cids[1]),name:'정렬견본(가나) 뒤'},
+      {cid:String(cids[2]),name:'정렬견본(가나)'},
+      {cid:String(cids[3]),name:'検索見本(甲乙)'},
+    ]);
+    assert.equal((await request('/api/v2/environment')).body.cardSuggestionVersion, 1);
+    assert.equal((await search({q:'ZQ-X',after:906100})).status, 400);
+    assert.equal((await search({q:'ZQ-X',limit:26})).status, 400);
+    assert.equal((await search({q:'ZQ-X',view:'number-cards'})).status, 400);
+  } finally {
+    await admin.query('delete from catalog.card_printings where pid=$1', [pid]);
+    await admin.query('delete from catalog.pack_cards where pid=$1', [pid]);
+    await admin.query('delete from catalog.packs where pid=$1', [pid]);
+    await admin.query('delete from catalog.card_localizations where cid=any($1::integer[])', [cids]);
+    await admin.query('delete from catalog.cards where cid=any($1::integer[])', [cids]);
   }
 });
 test('rarity-artwork pairs and language-scoped artwork IDs stay distinct',async()=>{

@@ -8,7 +8,10 @@ const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-
 const clearFingerprint = createHash('sha256').update(JSON.stringify({ action:'clear' })).digest('hex');
 const locales = ['ko','ja','ae','cn','en','de','fr','it','es','pt'];
 const { initials: hangulInitials, isOpenSyllable: isOpenHangulSyllable, variants: nameVariants,
-  pattern: namePattern } = require('../../public/card-name-autocomplete.js');
+  pattern: namePattern, normalize: normalizeAutocomplete } = require('../../public/card-name-autocomplete.js');
+const indexedAutocompleteName = "lower(regexp_replace(n.name,'[[:space:]]','','g'))";
+const indexedAutocompleteNumber = 'lower(p.number)';
+const normalizedAutocompleteNumber = "regexp_replace(lower(p.number),'[[:space:]]','','g')";
 function autocompleteKeys(query, hangul) {
   const tokens = [...query].map((char, index, chars) => {
     if (hangul && hangulInitials.includes(char)) return 'i' + char;
@@ -17,6 +20,10 @@ function autocompleteKeys(query, hangul) {
   });
   if (tokens.length === 1) return tokens;
   return [...new Set(tokens.slice(1).map((token, index) => tokens[index] + token))];
+}
+function numberAutocompleteKeys(query) {
+  // 일반 번호 인덱스의 문자 키로 내부 공백이 있는 판본도 찾는다.
+  return [...new Set([...query].map(char => 'e' + char))];
 }
 const itemProjection = `select i.id, i.variant_id::text as "variantId", v.rarity_id::text as "rarityId", i.location_id as "locationId", i.quantity::text,
   p.cid::text, p.id::text as "printingId", coalesce(i.import_details->>'number',p.number,i.unresolved_details->>'number') as number,
@@ -303,10 +310,115 @@ function createRepository(db) {
       order by c.cid limit 50`, [query.normalize('NFC').trim(), locale]);
     return rows;
   }
+  function queryCatalogSearch(sql, args, { autocomplete, onTiming, traceId }) {
+    // PostgreSQL 세션에서 같은 요청을 찾을 수 있게 쿼리 앞에 UUID만 기록한다.
+    const trace = autocomplete && typeof traceId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(traceId)
+      ? `/* preview-trace:${traceId} */\n` : '';
+    return autocomplete && onTiming && typeof db.queryCatalog === 'function'
+      ? db.queryCatalog(trace + sql,args,{onTiming}) : db.pool.query(trace + sql,args);
+  }
+  async function searchSuggestions(query, limit, field, timing) {
+    if (!query) return { suggestions: [] };
+    const args = [limit];
+    const bind = value => `$${args.push(value)}`;
+    const characters = [...query];
+    const staged = characters.length === 1;
+    const hasInitial = characters.some(char => hangulInitials.includes(char));
+    const input = field !== 'name' || !hasInitial ? bind(query) : null;
+    const sources = [];
+    const middle = [];
+    function addSource(columns, table, match, prefix, exact) {
+      if (staged) {
+        sources.push(`select ${columns}, case when ${exact} then 0 else 1 end as rank from ${table} where ${prefix}`);
+        middle.push(`select ${columns}, 2 as rank from ${table} where ${match} and not (${prefix})`);
+      } else {
+        sources.push(`select ${columns}, case when ${exact} then 0 when ${prefix} then 1 else 2 end as rank
+          from ${table} where ${match}`);
+      }
+    }
+    if (field !== 'number') {
+      const name = indexedAutocompleteName;
+      const variants = nameVariants(query);
+      const pattern = bind(namePattern(query, variants));
+      const keys = variants.map(variant =>
+        `catalog.autocomplete_keys(${name},true) @> ${bind(autocompleteKeys(variant,true))}::text[]`);
+      const match = `(${name} COLLATE "C")`;
+      let exact = hasInitial
+        ? `${match} ~ ('^(' || ${pattern} || ')$')` : `${match} = ${input}`;
+      let prefix = `${match} ~ ('^(' || ${pattern} || ')')`;
+      if (staged && hasInitial) {
+        const first = `left(${name},1) collate "C"`;
+        const low = 0xac00 + hangulInitials.indexOf(query) * 588;
+        prefix = `${first} between '가' and '힣' and
+          ${first} between ${bind(String.fromCodePoint(low))} and ${bind(String.fromCodePoint(low + 587))}`;
+        exact = `char_length(${name})=1`;
+      }
+      addSource(`'name'::text as type, n.name collate "C" as value, ${name} collate "C" as normalized, n.cid`,
+        'catalog.card_localizations n', `(${keys.join(' or ')}) and ${match} ~ ${pattern}`, prefix, exact);
+    }
+    if (field !== 'name') {
+      const number = normalizedAutocompleteNumber;
+      const keys = bind(numberAutocompleteKeys(query));
+      addSource(`'number'::text as type, p.number collate "C" as value, ${number} collate "C" as normalized, p.cid`,
+        'catalog.card_printings p',
+        `p.number is not null and catalog.autocomplete_keys(${indexedAutocompleteNumber},false) @> ${keys}::text[]
+          and position(${input} in ${number}) > 0`,
+        `p.number is not null and starts_with(${number},${input})`, `${number} = ${input}`);
+    }
+    const order = `candidate.rank, candidate.normalized collate "C", candidate.value collate "C",
+      candidate.type collate "C", candidate.cid`;
+    const ranked = (items, budget) => `
+      select candidate.* from (
+        select type, value, normalized, rank, case when min(cid)=max(cid) then min(cid) end as cid
+        from (${items.join(' union all ')}) matches
+        group by type, value, normalized, rank${field === 'name' ? ', matches.cid' : ''}
+      ) candidate order by ${order} limit ${budget}`;
+    // 한 글자 입력에서 우선 후보가 상한을 채우면 LIMIT 0으로 중간 일치 조회를 건너뛴다.
+    const candidates = staged ? `
+      with priority as materialized (${ranked(sources, '$1::integer')}),
+      candidate as (
+        select * from priority
+        union all
+        (${ranked(middle, '(select $1::integer - count(*) from priority)')})
+      )` : `with candidate as (${ranked(sources, '$1::integer')})`;
+    const sql = `${candidates}
+      select candidate.type, candidate.value, candidate.cid::text as cid
+      from candidate order by ${order}`;
+    const { rows } = await queryCatalogSearch(sql, args, timing);
+    return { suggestions: rows.map(({ type, value, cid }) => cid === null ? { type, value } : { type, value, cid }) };
+  }
+  async function searchCardsByNumber(query, locale, after, limit, timing) {
+    if (!query) return { cards: [], next: null };
+    const { rows } = await queryCatalogSearch(`
+      with selected as (
+        select distinct p.cid from catalog.card_printings p
+        where p.number is not null and catalog.autocomplete_keys(${indexedAutocompleteNumber},false) @> $5::text[]
+          and ${normalizedAutocompleteNumber} = $1 and p.cid > $3::integer
+        order by p.cid limit $4
+      )
+      select s.cid::text, coalesce(l.name,fallback.name) as name
+      from selected s
+      left join catalog.card_localizations l on l.cid=s.cid and l.locale=$2
+      left join lateral (
+        select name from catalog.card_localizations where cid=s.cid order by locale limit 1
+      ) fallback on l.name is null
+      order by s.cid`, [query, locale, after, limit + 1, numberAutocompleteKeys(query)], timing);
+    const cards = rows.slice(0, limit);
+    return { cards, next: rows.length > limit ? cards.at(-1).cid : null };
+  }
   async function search(query,locale='ko',after='0',limit=50,{autocomplete=false,field,view,continuation=false,onTiming,traceId}={}){
     if(typeof query!=='string'||query.length>100||!locales.includes(locale)||!/^\d{1,10}$/.test(after)||Number(after)>2147483647||!Number.isInteger(limit)||limit<1||limit>100)throw fail('INVALID_QUERY');
-    const normalized=query.normalize('NFC').replace(/\s+/gu,'').toLowerCase();
+    const normalized=normalizeAutocomplete(query);
     if (field != null && (!autocomplete || !['name', 'number'].includes(field))) throw fail('INVALID_QUERY');
+    const timing = { autocomplete, onTiming, traceId };
+    if (view === 'candidates') {
+      if (!autocomplete || Number(after) !== 0 || limit > 25) throw fail('INVALID_QUERY');
+      return searchSuggestions(normalized, limit, field, timing);
+    }
+    if (view === 'number-cards') {
+      if (!autocomplete || field !== 'number') throw fail('INVALID_QUERY');
+      return searchCardsByNumber(normalized, locale, after, limit, timing);
+    }
     if (view != null && (view !== 'suggestions' || !autocomplete || !field)) throw fail('INVALID_QUERY');
     const indexed = normalized !== '';
     const ranked = autocomplete && indexed;
@@ -316,7 +428,7 @@ function createRepository(db) {
       const exactCid = /^[1-9]\d{0,9}$/.test(normalized) && Number(normalized) <= 2147483647 ? Number(normalized) : null;
       args.push(autocompleteKeys(normalized, true), autocompleteKeys(normalized, false), exactCid);
     }
-    const name = "lower(regexp_replace(n.name,'[[:space:]]','','g'))";
+    const name = indexedAutocompleteName;
     const hasInitial = [...normalized].some(char => hangulInitials.includes(char));
     const fullNameMatch = value => hasInitial ? `${value} ~ ('^(' || $5 || ')$')` : `${value} = $1`;
     const prefixNameMatch = value => `${value} ~ ('^(' || $5 || ')')`;
@@ -416,9 +528,6 @@ function createRepository(db) {
     } else if (indexed) {
       candidates = `with candidates as materialized (${matches()} order by cid limit $4)`;
     }
-    // PostgreSQL 세션에서 같은 요청을 찾을 수 있게 쿼리 앞에 UUID만 기록한다.
-    const trace=autocomplete && typeof traceId==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(traceId)
-      ? `/* preview-trace:${traceId} */\n` : '';
     const matchedNames = `array(select n.name from catalog.card_localizations n
       where n.cid=c.cid and ($1='' or ${name} ~ $5)
       order by ${ranked ? `${nameRank}, ` : ''}n.locale) as "matchedNames"`;
@@ -429,7 +538,7 @@ function createRepository(db) {
       : `c.card_type as type,c.atk,c.def,c.properties,c.lv,c.attribute,c.race,c.pendulum_scale as "pendulumScale",c.revision::text,
         (select jsonb_agg(jsonb_build_object('locale',n.locale,'name',n.name) order by n.locale) from catalog.card_localizations n where n.cid=c.cid) as localizations,
         ${matchedNames},${matchedNumbers}`;
-    const sql=`${trace}${candidates} select c.cid::text,coalesce(l.name,fallback.name) as name,${resultFields}
+    const sql=`${candidates} select c.cid::text,coalesce(l.name,fallback.name) as name,${resultFields}
       from catalog.cards c ${indexed ? 'join candidates using (cid)' : ''}
       left join catalog.card_localizations l on l.cid=c.cid and l.locale=$2
       left join lateral(select name from catalog.card_localizations where cid=c.cid order by locale limit 1) fallback on true
@@ -437,8 +546,7 @@ function createRepository(db) {
        or exists(select from catalog.card_localizations n where n.cid=c.cid and lower(regexp_replace(n.name,'[[:space:]]','','g')) ~ $5)
        or exists(select from catalog.card_printings p where p.cid=c.cid and position($1 in lower(p.number))>0))`}
       order by ${ranked ? 'candidates.rank, ' : ''}c.cid limit $4`;
-    const rows=(await (autocomplete && onTiming && typeof db.queryCatalog==='function'
-      ? db.queryCatalog(sql,args,{onTiming}) : db.pool.query(sql,args))).rows;
+    const { rows } = await queryCatalogSearch(sql,args,timing);
     const more=rows.length>limit,cards=rows.slice(0,limit);return {cards,next:more?cards.at(-1).cid:null};
   }
   async function details(cards, locale, { combine = false, inventoryOnly = false, rarityGroups, queryable = db.pool, timing = (_name,work)=>work() } = {}) {

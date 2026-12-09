@@ -52,6 +52,7 @@ data/models/
 
 # Local-only UI previews and their server
 /previews/
+/public/_local-card-suggestions/
 
 # 실제 대상의 로컬 운영 준비값과 검토용 배포 묶음
 /operations/user-storage/local/

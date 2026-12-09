@@ -28,9 +28,12 @@ const client=(()=>{
  const printingById=(card,id)=>{if(!card)return;let map=printingsByCard.get(card);if(!map){map=new Map(card.printings.map(p=>[p.id,p]));printingsByCard.set(card,map);}return map.get(id);};
  const packNumberKey=p=>`${p.number||'번호 없음'} (${p.packName} · ${p.locale} · ${p.id})`.toUpperCase();
  const matchesNumber=(p,key)=>[numberKey(p),packNumberKey(p)].some(value=>value.toUpperCase()===String(key).toUpperCase());
+ const sameCatalogNumber=(left,right)=>left!=null && (root.YgoCardNameAutocomplete
+  ? root.YgoCardNameAutocomplete.normalize(left)===root.YgoCardNameAutocomplete.normalize(right)
+  : left.toUpperCase()===right.toUpperCase());
  function registrationPrintings(card,key){
   const value=String(key||'').trim().toUpperCase();
-  return card?.printings.filter(p=>value && (matchesNumber(p,value) || p.number?.toUpperCase()===value)) || [];
+  return card?.printings.filter(p=>value && (matchesNumber(p,value) || sameCatalogNumber(p.number,value))) || [];
  }
  function registrationNumberOptions(card,printings){
   const counts=new Map(),positions=new Map();
@@ -41,11 +44,12 @@ const client=(()=>{
   });
   return printings.map((printing,index)=>{
    const label=labels[index];
-   if(counts.get(label)===1)return {val:`printing:${printing.id}`,text:label};
+   const option={val:`printing:${printing.id}`,matchValue:printing.number || '번호 없음'};
+   if(counts.get(label)===1)return {...option,text:label};
    const rarities=[...new Set(card.variants.filter(v=>v.printingId===printing.id).map(v=>root.getLocalizedRarity?.(v.rarityId)).filter(Boolean))];
    const position=(positions.get(label)||0)+1;
    positions.set(label,position);
-   return {val:`printing:${printing.id}`,text:`${label} · 수록 ${position}${rarities.length?` (${rarities.join(', ')})`:''}`};
+   return {...option,text:`${label} · 수록 ${position}${rarities.length?` (${rarities.join(', ')})`:''}`};
   });
  }
  const artworkSlots=new WeakMap();
@@ -185,13 +189,14 @@ const client=(()=>{
    if(!byNumber.has(group.base))byNumber.set(group.base,[]);
    byNumber.get(group.base).push([key,group]);
   }
-  const cards=[],numbersByName=new Map(),usedNumbers=new Set();
+  const cards=[],numbersByName=new Map(),numberBaseByLabel=new Map(),usedNumbers=new Set();
   for(const [base,groups] of byNumber){
    for(const [,group] of groups.sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true}))){
     const label=groups.length===1 ? base : `${base} (${group.label || '수록'})`;
     let number=label, copy=1;
     while(usedNumbers.has(number.toUpperCase()) || (number!==base && byNumber.has(number.toUpperCase())))number=`${label} · ${++copy}`;
     usedNumbers.add(number.toUpperCase());
+    numberBaseByLabel.set(number.toUpperCase(),base);
     for(const fields of group.rows){
      fields[1]=number;
      cards.push(Object.freeze(fields));
@@ -200,7 +205,7 @@ const client=(()=>{
     }
    }
   }
-  return {cards:Object.freeze(cards),numbers:[...usedNumbers].sort(),numbersByName};
+  return {cards:Object.freeze(cards),numbers:[...usedNumbers].sort(),numbersByName,numberBaseByLabel};
  }
  function buildSnapshot(){
   const allCards=[],managementEntries=[],displayLocations=new Map(),kindKeys=new Set(),rarities={},rarityLabels=new Map();let amount=0;
@@ -300,7 +305,7 @@ const client=(()=>{
  function searchResult(card,key,matchedNumber,printingId){
   if(!card)return {success:false,isError:true,name:'카드 확인하세요',message:'카탈로그에서 카드를 찾을 수 없습니다.'};
   const matching=printingId ? [printingById(card,printingId)] : key ? registrationPrintings(card,key) : null;
-  const printings=card.printings.filter(p=>card.variants.some(v=>v.printingId===p.id)&&(matching ? matching.includes(p) : matchedNumber ? p.number?.toUpperCase()===matchedNumber.toUpperCase() : p.locale===UIStore.currentRegion)),variants=card.variants.filter(v=>printings.some(p=>p.id===v.printingId));
+  const printings=card.printings.filter(p=>card.variants.some(v=>v.printingId===p.id)&&(matching ? matching.includes(p) : matchedNumber ? sameCatalogNumber(p.number,matchedNumber) : p.locale===UIStore.currentRegion)),variants=card.variants.filter(v=>printings.some(p=>p.id===v.printingId));
   const number=p=>matchedNumber || (key && packNumberKey(p)===String(key).toUpperCase()) ? packNumberKey(p) : numberKey(p);
   const numberOptions=registrationNumberOptions(card,matching?card.printings.filter(p=>card.variants.some(v=>v.printingId===p.id)):printings);
   return {...metadata(card),numbers:printings.map(number),numberOptions,printingId:printings.length===1?printings[0].id:null,illustrations:[...new Set(variants.map(v=>artSlot(card,v)))],rarities:['레어도',...new Set(variants.map(v=>v.rarityId))],raritiesByNo:Object.fromEntries(printings.map(p=>[number(p),['레어도',...new Set(variants.filter(v=>v.printingId===p.id).map(v=>v.rarityId))]]))};
@@ -451,11 +456,12 @@ const client=(()=>{
    if(seedCards.length||ids.length)measureLoginStage('catalog_index',index,'getUserData');
   }finally{signal?.removeEventListener('abort',cancel);}
  }
- async function search(query,{after='0',limit=50,autocomplete=false,field,view,signal,updateIndex=true,continuation=false}={}){
-  const params=new URLSearchParams({q:query,locale:UIStore.currentRegion||'ko',after,limit});
+ async function search(query,{locale=UIStore.currentRegion||'ko',after='0',limit=50,autocomplete=false,field,view,source,signal,updateIndex=true,continuation=false}={}){
+  const params=new URLSearchParams({q:query,locale,after,limit});
   if(autocomplete)params.set('mode','autocomplete');
   if(field)params.set('field',field);
   if(view)params.set('view',view);
+  if(source)params.set('source',source);
   if(continuation)params.set('continuation','1');
   const value=await api('search?'+params,undefined,{includeToken:!autocomplete,signal});
   if(updateIndex)rememberSearchResults(value);
@@ -468,7 +474,7 @@ const client=(()=>{
   }}index();
  }
  async function searchAutocomplete(query,options){
-  const args={...options,autocomplete:true};
+  const args={...options,autocomplete:true,updateIndex:false};
   const matching=root.YgoCardNameAutocomplete;
   const versions=options.field==='number'||!matching ? [] : matching.variants(matching.normalize(query));
   if(versions.length<=1)return search(query,args);
@@ -476,7 +482,7 @@ const client=(()=>{
 
   // 구형 시험 API도 기존 인덱스에서 각 완성형을 조회한다.
   const replies=await Promise.all(versions.map((value,i)=>search(value,{
-   ...args,field:i===0?args.field:'name',updateIndex:false
+   ...args,field:i===0?args.field:'name'
   })));
   const cards=new Map();
   for(const reply of replies)for(const card of reply.cards){
@@ -494,24 +500,134 @@ const client=(()=>{
   const ordered=[...cards.values()].map(card=>({card,rank:rank(card)}))
    .sort((a,b)=>a.rank-b.rank||Number(a.card.cid)-Number(b.card.cid));
   const visible=ordered.slice(0,options.limit).map(({card})=>card);
-  const result={cards:visible,next:ordered.length>visible.length||replies.some(reply=>reply.next) ? visible.at(-1)?.cid??null : null};
-  if(options.updateIndex!==false)rememberSearchResults(result);
-  return result;
+  return {cards:visible,next:ordered.length>visible.length||replies.some(reply=>reply.next) ? visible.at(-1)?.cid??null : null};
  }
- async function registrationSuggestions(query,field,signal){
-  const result=await searchAutocomplete(query,{limit:25,field:field==='name'?'name':'number',view:'suggestions',signal,updateIndex:false});
-  if(field==='name')return result.cards.flatMap(card=>[...new Set(card.matchedNames)]
-   .map(value=>({value,cid:card.cid})));
+ const cardSuggestionCache=new Map();
+ const cardSuggestionCacheMaxEntries=64;
+ const cardSuggestionCacheTtlMs=60_000;
+ function cardSuggestionCacheKey(query,field,limit){
+  if(typeof query!=='string'||query.length>100)return;
+  const normalized=root.YgoCardNameAutocomplete?.normalize(query) ?? query.normalize('NFC').replace(/\s+/gu,'').toLowerCase();
+  if(!normalized)return;
+  return JSON.stringify([UIStore.currentRegion||'ko',state.cardSuggestionVersion,state.nameAutocompleteContinuation,field,limit,normalized]);
+ }
+ function readCardSuggestionCache(key,localOnly=false){
+  const entry=cardSuggestionCache.get(key);
+  if(!entry)return;
+  if(entry.expiresAt<=Date.now()){
+   cardSuggestionCache.delete(key);
+   return;
+  }
+  if(localOnly && !entry.local)return;
+  cardSuggestionCache.delete(key);
+  cardSuggestionCache.set(key,entry);
+  return entry.suggestions;
+ }
+ function getCachedCardSuggestions(query,field,limit=field?25:5){
+  return readCardSuggestionCache(cardSuggestionCacheKey(query,field,limit));
+ }
+ function getCachedLocalCardSuggestions(query,field,limit){
+  return readCardSuggestionCache(cardSuggestionCacheKey(query,field,limit),true);
+ }
+ function requestLocalNameSuggestions(query,field,limit,signal,locale){
+  if((field && field!=='name') || root.document?.documentElement?.dataset?.localCardCandidates!=='1'
+    || typeof query!=='string' || query.length>100)return;
+  const matching=root.YgoCardNameAutocomplete;
+  if(!matching?.jamoQueryFor?.(matching.normalize?.(query) ?? ''))return;
+  signal?.throwIfAborted();
+  return search(query,{locale,limit,autocomplete:true,field,view:'candidates',source:'local',signal,updateIndex:false}).then(value=>{
+   signal?.throwIfAborted();
+   return Array.isArray(value?.suggestions) ? value.suggestions : undefined;
+  },()=>{
+   signal?.throwIfAborted();
+  });
+ }
+ async function loadCardSuggestions(query,field,limit,signal,load){
+  const locale=UIStore.currentRegion||'ko';
+  const key=cardSuggestionCacheKey(query,field,limit);
+  const cached=readCardSuggestionCache(key);
+  if(cached!==undefined)return cached;
+  const localRequest=requestLocalNameSuggestions(query,field,limit,signal,locale);
+  const localSuggestions=localRequest && await localRequest;
+  const local=localSuggestions!==undefined;
+  if(localRequest && !local){
+   signal?.throwIfAborted();
+   const recovered=readCardSuggestionCache(key,true);
+   if(recovered!==undefined)return recovered;
+  }
+  const suggestions=localSuggestions ?? await load(locale);
+  if(localRequest && !local && !signal?.aborted){
+   const recovered=readCardSuggestionCache(key,true);
+   if(recovered!==undefined)return recovered;
+  }
+  // 로컬 색인 복구 뒤 구형 API의 빈 응답을 재사용하지 않도록 한다.
+  if(key!==undefined && !signal?.aborted && Array.isArray(suggestions) && (!localRequest || local || suggestions.length)){
+   cardSuggestionCache.delete(key);
+   cardSuggestionCache.set(key,{suggestions,local,expiresAt:Date.now()+cardSuggestionCacheTtlMs});
+   if(cardSuggestionCache.size>cardSuggestionCacheMaxEntries)cardSuggestionCache.delete(cardSuggestionCache.keys().next().value);
+  }
+  return suggestions;
+ }
+ function catalogSuggestions(query,signal){
+  return loadCardSuggestions(query,undefined,5,signal,locale=>fetchCatalogSuggestions(query,signal,locale));
+ }
+ async function fetchCatalogSuggestions(query,signal,locale){
+  if(state.cardSuggestionVersion===1){
+   const result=await search(query,{locale,limit:5,autocomplete:true,view:'candidates',signal,updateIndex:false});
+   return result.suggestions;
+  }
+  const result=await searchAutocomplete(query,{locale,limit:5,signal});
+  const candidates=new Map();
+  for(const card of result.cards)for(const [type,values] of [['name',card.matchedNames],['number',card.matchedNumbers]]){
+   for(const value of values ?? []){
+    const key=type+':'+value, previous=candidates.get(key);
+    if(!previous)candidates.set(key,{type,value,cid:card.cid});
+    else if(previous.cid!==card.cid)delete previous.cid;
+   }
+  }
+  const items=[...candidates.values()];
+  return root.YgoCardNameAutocomplete?.rankSuggestions(query,items,5) ?? items.slice(0,5);
+ }
+ function registrationSuggestions(query,field,signal,limit=25){
+  return loadCardSuggestions(query,field,limit,signal,locale=>fetchRegistrationSuggestions(query,field,signal,limit,locale));
+ }
+ async function fetchRegistrationSuggestions(query,field,signal,limit,locale){
+  if(state.cardSuggestionVersion===1){
+   const result=await search(query,{locale,limit,autocomplete:true,field:field==='name'?'name':'number',view:'candidates',signal,updateIndex:false});
+   return result.suggestions;
+  }
+  const result=await searchAutocomplete(query,{locale,limit:25,field:field==='name'?'name':'number',view:'suggestions',signal});
+  if(field==='name'){
+   const names=result.cards.flatMap(card=>[...new Set(card.matchedNames)].map(value=>({type:'name',value,cid:card.cid})));
+   return root.YgoCardNameAutocomplete?.rankSuggestions(query,names,limit) ?? names.slice(0,limit);
+  }
   const numbers=new Map();
   for(const card of result.cards)for(const value of new Set(card.matchedNumbers)){
-   if(!numbers.has(value))numbers.set(value,{value,cards:[],complete:result.next===null});
+   if(!numbers.has(value))numbers.set(value,{type:'number',value,cards:[],complete:result.next===null});
    numbers.get(value).cards.push({value:card.name,cid:card.cid});
   }
-  return [...numbers.values()];
+  const items=[...numbers.values()];
+  return root.YgoCardNameAutocomplete?.rankSuggestions(query,items,limit) ?? items.slice(0,limit);
+ }
+ async function registrationNumberCards(number,isCurrent){
+  if(state.cardSuggestionVersion!==1){
+   const matches=await registrationSuggestions(number,'no');
+   return matches.find(match=>sameCatalogNumber(match.value,number))?.cards ?? [];
+  }
+  const cards=[];
+  let after='0';
+  do {
+   const result=await search(number,{after,limit:100,autocomplete:true,field:'number',view:'number-cards',updateIndex:false});
+   if(!isCurrent())return [];
+   cards.push(...result.cards.map(({cid,name})=>({cid,value:name ?? '미확인 카드'})));
+   if(result.next!==null && (!/^[1-9]\d{0,9}$/.test(result.next) || Number(result.next)<=Number(after)))throw Error('카드 번호 응답을 확인할 수 없습니다.');
+   after=result.next;
+  } while(after);
+  return cards;
  }
  async function registrationNumber(cid,number){
   const card=await ensureCard(cid);
-  const printings=card.printings.filter(p=>p.number?.toUpperCase()===number.toUpperCase()
+  const printings=card.printings.filter(p=>sameCatalogNumber(p.number,number)
    && card.variants.some(v=>v.printingId===p.id));
   const printing=printings.length===1?printings[0]:null;
   return {name:card.name,number:printing?numberKey(printing):null,printingId:printing?.id,multiple:printings.length>1};
@@ -1004,7 +1120,7 @@ const client=(()=>{
   }
   return unavailable();
  }
- return {inventoryPrintingLabel,state,store,ready,login,loginFirebase,registration,dispatch,snapshot,inventoryRarityLabel,inventoryCsvEntry,metadata,artSlot,registrationOptions,registrationSuggestions,registrationNumber,search,searchAutocomplete,ensureCard,resolveDeckCardIds,lookupPhotoCardNames,prepareMembershipEntry,requestMembership,applyMembershipResult,packSuggestions,fetchPackPage,
+ return {inventoryPrintingLabel,state,store,ready,login,loginFirebase,registration,dispatch,snapshot,inventoryRarityLabel,inventoryCsvEntry,metadata,artSlot,registrationOptions,registrationSuggestions,registrationNumberCards,registrationNumber,search,catalogSuggestions,getCachedCardSuggestions,getCachedLocalCardSuggestions,ensureCard,resolveDeckCardIds,lookupPhotoCardNames,prepareMembershipEntry,requestMembership,applyMembershipResult,packSuggestions,fetchPackPage,
   isQualifiedNumber:value=>state.cards.some(card=>card.printings.some(printing=>matchesNumber(printing,value)))};
 })();
 let registrationAppCheck;
@@ -1160,14 +1276,35 @@ async function loadCatalog(state,sequence){
  finally{if(current()){state.pending=false;renderCatalogResults(state);}}
 }
 const suggestionSequences = { desktop: 0, mobile: 0 };
+function rememberSuggestionCids(candidates) {
+ for(const {type,value:label,cid} of candidates){
+  if(cid)ClientCache.registerCid(cid,type==='name'?[label]:[],type==='number'?[label]:[]);
+ }
+}
 async function prepareSuggestions(value, mobile, signal) {
  const key = mobile ? 'mobile' : 'desktop', sequence = ++suggestionSequences[key];
  if (!value?.trim()) return true;
- try { await client.searchAutocomplete(value, { limit: 5, signal }); } catch (_) {}
- const input = document.getElementById(mobile ? 'mobile-card-search' : 'card-search');
- if (signal?.aborted || sequence !== suggestionSequences[key]
-  || (input && ((mobile ? input.value.trim() : input.value) !== value || document.activeElement !== input))) return false;
- return true;
+ const locale = UIStore.currentRegion;
+ const isCurrent = () => {
+  const input = document.getElementById(mobile ? 'mobile-card-search' : 'card-search');
+  return !signal?.aborted && sequence === suggestionSequences[key] && UIStore.currentRegion === locale
+   && (!input || ((mobile ? input.value.trim() : input.value) === value && document.activeElement === input));
+ };
+ try {
+  const local=root.YgoCardSuggestionIndex;
+  let candidates=local?.get?.(value,undefined,5);
+  if(candidates===undefined && local?.canSearch(value)){
+   candidates=client.getCachedLocalCardSuggestions(value,undefined,5) ?? await local.lookup(value,undefined,5,signal);
+  }
+  if(!isCurrent())return false;
+  candidates ??= await client.catalogSuggestions(value,signal);
+  if(!isCurrent())return false;
+  rememberSuggestionCids(candidates);
+  return candidates;
+ } catch (error) {
+  if (isCurrent()) throw error;
+  return false;
+ }
 }
 const sqlGalleryGroups=new WeakMap();
 function artworkImage(source, sameLocale = true) {
@@ -1431,6 +1568,7 @@ function initAuth() {
   }
   client.state.auth=environment?.authMode==='firebase'?'firebase':'demo';
   client.state.nameAutocompleteContinuation=environment?.nameAutocompleteContinuation===true;
+  client.state.cardSuggestionVersion=environment?.cardSuggestionVersion;
   client.state.inventoryCsvReferences=environment?.inventoryCsvReferenceVersion===1;
   client.state.directLoginRead=productionHost && environment?.environment==='production'
    && environment.authMode==='firebase' && environment.loginReadDirectVersion===1;
@@ -1593,8 +1731,9 @@ root.AppBackend = Object.freeze({
  membershipEnabled:provider=>Boolean(client.state.firebaseUser && client.state.membershipProviders?.includes(provider)),
  identifyOwnedRow,
  buildAuthPayload: () => ({}), refreshInventory: () => applyUserData(client.snapshot()),
- loadCatalog, prepareSuggestions, preloadArtwork, preloadCard, inventoryArtworkUrl, getCardLinkData, galleryEntries, galleryLabel, onSelectionChange,applyPhotoIllustration,
- getRegistrationOptions:client.registrationOptions, registrationSuggestions:client.registrationSuggestions, registrationNumber:client.registrationNumber,
+ loadCatalog, prepareSuggestions, rememberSuggestionCids, getCachedCardSuggestions:client.getCachedCardSuggestions,
+ getCachedLocalCardSuggestions:client.getCachedLocalCardSuggestions, preloadArtwork, preloadCard, inventoryArtworkUrl, getCardLinkData, galleryEntries, galleryLabel, onSelectionChange,applyPhotoIllustration,
+ getRegistrationOptions:client.registrationOptions, registrationSuggestions:client.registrationSuggestions, registrationNumberCards:client.registrationNumberCards, registrationNumber:client.registrationNumber,
  resolveDeckCardIds:client.resolveDeckCardIds, lookupPhotoCardNames:client.lookupPhotoCardNames, prepareMembershipEntry:client.prepareMembershipEntry, discordReturnSession,
  isQualifiedNumber:client.isQualifiedNumber, packSuggestions:client.packSuggestions, fetchPackPage:client.fetchPackPage,
 });

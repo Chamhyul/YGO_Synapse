@@ -1,12 +1,14 @@
 'use strict';
 const http = require('node:http');
 const https = require('node:https');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { performance } = require('node:perf_hooks');
 const { readPublicNotices } = require('./notices.cjs');
-const { readFile } = require('node:fs/promises');
+const { readFile, stat } = require('node:fs/promises');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
+const { promisify } = require('node:util');
+const { gunzip, gzip } = require('node:zlib');
 const { createPublicAssets, contentSecurityPolicy } = require('./public-assets.cjs');
 
 const previewOrigin = 'https://ygo-supabase-transition-271248187848.asia-northeast3.run.app';
@@ -26,6 +28,20 @@ const photoAuthAssets = new Map([
 const localPhotoPreviewHosts = new Set(['localhost:5005', '127.0.0.1:5005']);
 const photoCardNamesPath = '/api/v2/photo/card-names';
 const registrationCatalogPath = '/api/v2/catalog/registration';
+const suggestionDirectory = '/_local-card-suggestions/';
+const priorityAssetPath = suggestionDirectory + 'priority-gzip.txt';
+const appStyleBlock = /<!-- local-preview:styles -->\s*([\s\S]*?)\s*<!-- \/local-preview:styles -->/;
+const appStyleLink = /<link\s+(?:rel="stylesheet"\s+href="([^"]+)"|href="([^"]+)"\s+rel="stylesheet")\s*\/?>/g;
+const appStylePath = /^\/styles\/local-preview-[0-9a-f]{20}\.css$/;
+const cardWorkerPath = '/card-suggestion-worker.js';
+const cardWorkerSources = [
+  '/vendor/ui/1c892e8a26f8b37e51cd118e4cc61d864de6e4fc1f1df5d3386bdfe5277a0b7f.js',
+  '/card-name-autocomplete.js',
+  '/card-suggestion-index-data.js',
+  cardWorkerPath,
+];
+const compress = promisify(gzip);
+const decompress = promisify(gunzip);
 const detectorWorkerPermissions = new Map([
   ['/photo-card-model-worker.js', "'wasm-unsafe-eval'"],
   ['/photo-card-worker.js', "'unsafe-eval'"],
@@ -41,6 +57,11 @@ function localContentSecurityPolicy(pathname, host) {
 
 const timeMark = () => ({ epoch: Date.now(), monotonic: performance.now() });
 const elapsedMs = (from, to) => from && to ? Number((to.monotonic - from.monotonic).toFixed(3)) : null;
+
+async function assetSignature(paths) {
+  const stats = await Promise.all(paths.map(path => stat(path)));
+  return JSON.stringify(stats.map((info, index) => [paths[index], info.mtimeMs, info.ctimeMs, info.size]));
+}
 
 async function jsonBody(req, limit) {
   if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) throw Object.assign(Error('INVALID_COMMAND'), { status: 415 });
@@ -69,6 +90,193 @@ function fetchEncodedResponse(url, { headers, signal, method='GET', body }) {
   });
 }
 
+function acceptsEncoding(header, encoding) {
+  const values = header.toLowerCase().split(',').map(entry => {
+    const [name, ...parameters] = entry.trim().split(';').map(part => part.trim());
+    const weight = parameters.find(part => part.startsWith('q='));
+    return [name, weight === undefined ? 1 : Number(weight.slice(2))];
+  });
+  const weights = new Map(values);
+  return (weights.get(encoding) ?? weights.get('*') ?? 0) > 0;
+}
+
+async function readSuggestionManifest(findAsset) {
+  const file = await findAsset(suggestionDirectory + 'manifest.json');
+  return file && JSON.parse(await readFile(file.path, 'utf8'));
+}
+
+function startupSuggestionIndex(findAsset) {
+  const bodies = new Map();
+  return async (accept = '', manifest) => {
+    const { indexColumns } = manifest ?? await readSuggestionManifest(findAsset) ?? {};
+    if (typeof indexColumns !== 'string' || !/^index-columns-(?:v2-)?[0-9a-f]{20}\.txt$/.test(indexColumns)) return;
+    for (const encoding of ['br', 'gzip']) {
+      if (!acceptsEncoding(accept, encoding)) continue;
+      const name = encoding === 'br' ? indexColumns.replace('index-columns-', 'index-columns-br-') : indexColumns;
+      let body = bodies.get(name);
+      if (!body) {
+        const file = await findAsset(suggestionDirectory + name);
+        if (!file) continue;
+        body = bodies.get(name) ?? readFile(file.path);
+        bodies.set(name, body);
+        if (bodies.size > 4) bodies.delete(bodies.keys().next().value);
+      }
+      try {
+        return { indexColumns, encoding, body: await body };
+      } catch (error) {
+        if (bodies.get(name) === body) bodies.delete(name);
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+  };
+}
+
+function createPriorityAssetReader(findAsset) {
+  let cached;
+  return async () => {
+    let entry;
+    try {
+      const file = await findAsset(priorityAssetPath);
+      if (!file) return;
+      const info = await stat(file.path);
+      const signature = JSON.stringify([file.path, info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs]);
+      if (cached?.signature !== signature) {
+        const asset = readFile(file.path).then(body => ({
+          body, type: file.type, etag: `"${createHash('sha256').update(body).digest('hex')}"`,
+        }));
+        cached = { signature, asset };
+      }
+      entry = cached;
+      return await entry.asset;
+    } catch (error) {
+      if (cached === entry) cached = undefined;
+      if (!['ENOENT', 'ENOTDIR', 'EACCES'].includes(error.code)) throw error;
+    }
+  };
+}
+
+function createLocalCardCandidates(findAsset, findStartupIndex, readPriorityAsset) {
+  let matching, indexData, cached;
+  async function readPriority(manifest, state) {
+    try {
+      if (manifest.priority !== 1) return;
+      const asset = await readPriorityAsset();
+      if (!asset) return;
+      if (state.priority?.etag !== asset.etag) {
+        state.priority = {
+          etag: asset.etag,
+          decoded: decompress(asset.body).then(bytes => {
+            const snapshot = JSON.parse(bytes.toString('utf8'));
+            if (matching.isPrioritySnapshot(snapshot, manifest)) return snapshot;
+          }).catch(() => undefined),
+        };
+      }
+      return await state.priority.decoded;
+    } catch {
+      // 사전 후보 파일 교체 중에도 같은 버전의 전체 색인을 사용할 수 있습니다.
+    }
+  }
+  async function readFull(manifest) {
+    const asset = await findStartupIndex('gzip', manifest);
+    if (!asset) return;
+    return indexData.unpackBinaryIndex(await decompress(asset.body), manifest.counts, true);
+  }
+  return async (query, field, limit, cancelled) => {
+    try {
+      if (!indexData) {
+        const [matchingFile, dataFile] = await Promise.all([
+          findAsset('/card-name-autocomplete.js'), findAsset('/card-suggestion-index-data.js'),
+        ]);
+        if (!matchingFile || !dataFile) return null;
+        matching = require(matchingFile.path);
+        indexData = require(dataFile.path);
+      }
+      const key = matching.normalize(query);
+      if (!key || !matching.jamoQueryFor(key)) return null;
+      const manifest = await readSuggestionManifest(findAsset);
+      if (manifest?.version !== 4 || !manifest.counts?.names || !manifest.counts?.numbers) return null;
+      const version = JSON.stringify([manifest.indexColumns, manifest.hot, manifest.prefix]);
+      if (cached?.version !== version) cached = { version };
+      const snapshot = cached;
+      const priority = limit <= 10 ? await readPriority(manifest, snapshot) : undefined;
+      if (cancelled()) return null;
+      const candidates = matching.prioritySuggestions(priority, key, field, limit);
+      if (candidates !== undefined) return candidates;
+      snapshot.full ??= readFull(manifest).then(full => {
+        if (!full) snapshot.full = undefined;
+        return full;
+      }, () => {
+        snapshot.full = undefined;
+      });
+      const index = await snapshot.full;
+      return index && !cancelled() ? indexData.searchPackedIndex(key, field, limit, index) : null;
+    } catch {
+      // 로컬 파일을 사용할 수 없으면 호출자가 기존 시험 API에서 조회합니다.
+      return null;
+    }
+  };
+}
+
+function createAppStyles(findAsset) {
+  const bundles = new Map();
+  let inputs;
+  let latest;
+  async function rewrite(html) {
+    const block = appStyleBlock.exec(html);
+    if (!block) return html;
+    if (inputs?.links !== block[1]) {
+      const links = [...block[1].matchAll(appStyleLink)].map(([, first, second]) => first ?? second);
+      if (links.length < 2 || block[1].replace(appStyleLink, '').trim()
+        || links.some(link => !/^\/?(?:styles|vendor\/ui)\/[\w.-]+\.css(?:\?[^#]*)?$/.test(link))) return html;
+      const files = await Promise.all(links.map(link => findAsset('/' + link.replace(/^\//, '').split('?')[0])));
+      if (files.some(file => !file)) return html;
+      inputs = { links: block[1], paths: files.map(file => file.path) };
+    }
+    const { paths } = inputs;
+    try {
+      const signature = await assetSignature(paths);
+      if (latest?.signature !== signature) {
+        const parts = await Promise.all(paths.map(path => readFile(path, 'utf8')));
+        // 현재 링크 순서를 보존하고 별도 파일이 필요한 문법은 기존 링크로 제공한다.
+        const unsafe = parts.some(css => /^\s*@(import|charset|namespace)\b/im.test(css)
+          || /url\(\s*['"]?(?!['"]|\s|\/|data:|https?:|#)/i.test(css));
+        if (unsafe) return html;
+        const body = Buffer.from(parts.join('\n'));
+        const hash = createHash('sha256').update(body).digest('hex').slice(0, 20);
+        const path = `/styles/local-preview-${hash}.css`;
+        if (!bundles.has(path)) {
+          bundles.set(path, { body, compressed: await compress(body) });
+          if (bundles.size > 8) bundles.delete(bundles.keys().next().value);
+        }
+        latest = { signature, path };
+      }
+      return html.replace(block[0], `<link rel="stylesheet" href="${latest.path}">`);
+    } catch (error) {
+      if (!['ENOENT', 'ENOTDIR', 'EACCES'].includes(error.code)) throw error;
+      inputs = undefined;
+      return html;
+    }
+  }
+  return { rewrite, get: path => bundles.get(path) };
+}
+
+function createCardWorker(findAsset) {
+  let cached;
+  return async () => {
+    const files = await Promise.all(cardWorkerSources.map(findAsset));
+    if (files.some(file => !file)) return;
+    const paths = files.map(file => file.path);
+    const signature = await assetSignature(paths);
+    if (cached?.signature !== signature) {
+      const scripts = await Promise.all(paths.map(path => readFile(path, 'utf8')));
+      const worker = scripts.pop();
+      const matching = scripts.join('\n;\n');
+      cached = { signature, body: `'use strict';\nfunction loadBundledCardMatching() {\n${matching}\n}\n${worker}` };
+    }
+    return cached.body;
+  };
+}
+
 function createLocalPreview({
   webRoot = process.env.TRANSITION_WEB_ROOT || '/app/web',
   upstreamOrigin = process.env.TRANSITION_REMOTE_API_ORIGIN || previewFirebaseOrigin,
@@ -81,6 +289,11 @@ function createLocalPreview({
   if (upstreamOrigin === previewRequestOrigin) upstreamOrigin = previewOrigin;
   if (![previewOrigin, previewFirebaseOrigin].includes(upstreamOrigin)) throw Error('INVALID_PREVIEW_API_ORIGIN');
   const findAsset = createPublicAssets(webRoot);
+  const findStartupIndex = startupSuggestionIndex(findAsset);
+  const readPriorityAsset = createPriorityAssetReader(findAsset);
+  const localCardCandidates = createLocalCardCandidates(findAsset, findStartupIndex, readPriorityAsset);
+  const appStyles = createAppStyles(findAsset);
+  const readCardWorker = createCardWorker(findAsset);
   const server = http.createServer(async (req, res) => {
     const received = timeMark();
     let remoteController, remoteDeadline;
@@ -114,11 +327,59 @@ function createLocalPreview({
     const json = (status, code) => { writeHeaders(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ success: false, code })); };
     try {
       const url = new URL(req.url, 'http://localhost');
+      if (url.pathname === priorityAssetPath && ['GET', 'HEAD'].includes(req.method)) {
+        const asset = await readPriorityAsset();
+        if (!asset) return json(404, 'NOT_FOUND');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('ETag', asset.etag);
+        const matchingTag = req.headers['if-none-match']?.split(',').some(value => {
+          const tag = value.trim();
+          return tag === '*' || tag === asset.etag || tag === 'W/' + asset.etag;
+        });
+        if (matchingTag) return res.writeHead(304).end();
+        res.writeHead(200, { 'Content-Type': asset.type, 'Content-Length': asset.body.length });
+        return res.end(req.method === 'HEAD' ? undefined : asset.body);
+      }
+      if (url.pathname === suggestionDirectory + 'startup-index' && ['GET', 'HEAD'].includes(req.method)) {
+        const index = await findStartupIndex(req.headers['accept-encoding']);
+        res.setHeader('Vary', 'Accept-Encoding');
+        if (!index) return json(404, 'NOT_FOUND');
+        const etag = `"${index.indexColumns}-${index.encoding}"`;
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('ETag', etag);
+        res.setHeader('X-Ygo-Suggestion-Index', index.indexColumns);
+        if (req.headers['if-none-match'] === etag) return res.writeHead(304).end();
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Encoding': index.encoding,
+          'Content-Length': index.body.length });
+        return res.end(req.method === 'HEAD' ? undefined : index.body);
+      }
+      if (appStylePath.test(url.pathname) && ['GET', 'HEAD'].includes(req.method)) {
+        const bundle = appStyles.get(url.pathname);
+        if (!bundle) return json(404, 'NOT_FOUND');
+        const compressed = acceptsEncoding(req.headers['accept-encoding'] || '', 'gzip');
+        const body = compressed ? bundle.compressed : bundle.body;
+        const headers = { 'Content-Type': 'text/css; charset=utf-8', 'Content-Length': body.length,
+          Vary: 'Accept-Encoding', 'Cache-Control': 'public, max-age=31536000, immutable' };
+        if (compressed) headers['Content-Encoding'] = 'gzip';
+        res.writeHead(200, headers);
+        return res.end(req.method === 'HEAD' ? undefined : body);
+      }
       const file = ['GET', 'HEAD'].includes(req.method) ? await findAsset(url.pathname) : null;
       res.setHeader('Content-Security-Policy', localContentSecurityPolicy(url.pathname, file && req.headers.host));
       if (file) {
-        const body = req.method === 'HEAD' ? undefined : await readFile(file.path);
-        res.writeHead(200, { 'Content-Type': file.type }); return res.end(body);
+        let body;
+        if (req.method === 'GET') {
+          if (url.pathname === '/' || url.pathname === '/index.html') {
+            const html = await readFile(file.path, 'utf8');
+            body = await appStyles.rewrite(html.replace(
+              /(<html\b[^>]*\bdata-backend="supabase")/i, '$1 data-local-card-candidates="1"',
+            ));
+          } else {
+            if (url.pathname === cardWorkerPath) body = await readCardWorker();
+            body ??= await readFile(file.path);
+          }
+        }
+        return res.writeHead(200, { 'Content-Type': file.type }).end(body);
       }
       const firebaseAsset = req.method==='GET' && firebaseAppCheckAssets.has(url.pathname);
       const photoAuthAsset = req.method === 'GET' && photoAuthAssets.get(url.pathname);
@@ -135,6 +396,22 @@ function createLocalPreview({
         res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Firebase-AppCheck' }); return res.end();
       }
       if (!['GET', 'POST'].includes(req.method)) return json(405, 'METHOD_NOT_ALLOWED');
+      const params = url.searchParams;
+      const publicRead = req.method === 'GET' && req.headers.authorization === undefined;
+      const cardAutocomplete = publicRead && url.pathname === '/api/v2/search' && params.get('mode') === 'autocomplete';
+      if (cardAutocomplete && params.get('view') === 'candidates' && params.get('source') === 'local') {
+        const query = params.get('q');
+        const field = params.get('field') ?? undefined;
+        const limit = Number(params.get('limit') ?? '5');
+        if (!query || query.length > 100 || (field !== undefined && field !== 'name')
+          || !Number.isInteger(limit) || limit < 1 || limit > 25
+          || (params.get('after') ?? '0') !== '0') return json(400, 'INVALID_QUERY');
+        const cancelled = () => req.aborted || res.destroyed;
+        const suggestions = await localCardCandidates(query, field, limit, cancelled);
+        if (cancelled()) return;
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ success: true, suggestions }));
+      }
       if (photoCardNames && req.method !== 'POST') return json(405, 'METHOD_NOT_ALLOWED');
       if (url.pathname === '/api/v2/notices') {
         if (req.method !== 'GET') return json(405, 'METHOD_NOT_ALLOWED');
@@ -168,9 +445,7 @@ function createLocalPreview({
       const packDetail = req.method === 'GET' && /^\/api\/v2\/packs\/[a-z0-9-]{1,40}\/cards$/i.test(url.pathname);
       const packLookup = url.pathname === '/api/v2/packs'
         || /^\/api\/v2\/packs\/[a-z0-9-]{1,40}\/cids$/i.test(url.pathname);
-      const cardAutocomplete = url.pathname === '/api/v2/search' && url.searchParams.get('mode') === 'autocomplete';
-      const directPublicRead = req.method === 'GET' && req.headers.authorization === undefined
-        && (packLookup || packDetail || url.pathname === '/api/v2/packs/suggestions' || cardAutocomplete);
+      const directPublicRead = publicRead && (packLookup || packDetail || url.pathname === '/api/v2/packs/suggestions' || cardAutocomplete);
       const destination = firebaseAsset ? firebaseAuthOrigin
         : photo || photoAuthAsset ? productionPhotoOrigin
           : directPublicRead || photoCardNames ? previewOrigin : upstreamOrigin;
@@ -181,7 +456,7 @@ function createLocalPreview({
         headers['Accept-Encoding'] = req.headers['accept-encoding'] || 'identity';
         res.appendHeader('Vary', 'Accept-Encoding');
       }
-      if (directPublicRead && cardAutocomplete) {
+      if (cardAutocomplete) {
         traceId = randomUUID();
         headers['X-Preview-Trace-Id'] = traceId;
         upstreamStarted = timeMark();
@@ -222,6 +497,7 @@ function createLocalPreview({
   });
   server.headersTimeout = 15000;
   server.requestTimeout = 20000;
+  server.once('listening', () => { void findStartupIndex('br, gzip').catch(() => {}); });
   return { server, close: () => new Promise(resolve => server.close(resolve)) };
 }
 

@@ -468,7 +468,10 @@ function mobileSearchFixture() {
     const context = vm.createContext({
         UIStore: { isMobileSearchInProgress: false },
         document: { getElementById: id => id === 'card-search' ? input : id === 'mobile-search-btn' ? { querySelector: () => icon } : null },
-        startSearch: (...args) => { events.push(['start', ...args]); return pending; },
+        startSearch: (instant, type, isTarget, options) => {
+            events.push(['start', instant, type, isTarget, options?.countConfirmedTerm]);
+            return pending;
+        },
         closeMobileSearch: fromPopState => events.push(['close', fromPopState]),
     });
     const script = fs.readFileSync(require.resolve('../public/script.js'), 'utf8');
@@ -480,7 +483,7 @@ test('모바일 검색은 실행 직후 오버레이를 닫고 네트워크 응�
     const f = mobileSearchFixture();
     const pending = f.context.executeMobileSearch('ABC-001', 'number', true);
     assert.equal(f.input.value, 'ABC-001');
-    assert.deepEqual(f.events, [['start', false, 'number', true], ['close', true]]);
+    assert.deepEqual(f.events, [['start', false, 'number', true, true], ['close', true]]);
     assert.equal(f.context.UIStore.isMobileSearchInProgress, true);
     assert.equal(f.icon.innerText, 'autorenew');
     assert.equal(f.classes.has('loading-spin'), true);
@@ -495,7 +498,7 @@ test('모바일 검색은 실행 직후 오버레이를 닫고 네트워크 응�
 test('모바일 검색 실패 시에도 닫힌 오버레이를 다시 닫거나 history를 되돌리지 않고 로딩을 끝낸다', async () => {
     const f = mobileSearchFixture();
     const pending = f.context.executeMobileSearch('카드');
-    assert.deepEqual(f.events, [['start', false, 'auto', null], ['close', true]]);
+    assert.deepEqual(f.events, [['start', false, 'auto', null, true], ['close', true]]);
     f.fail(new Error('조회 실패'));
     await assert.rejects(pending, /조회 실패/);
     assert.equal(f.context.UIStore.isMobileSearchInProgress, false);

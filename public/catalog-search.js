@@ -1,14 +1,14 @@
-// Shared matching for the dropdown and the complete catalog results.
+// 카탈로그 검색 결과와 로컬 자동완성 후보를 구성합니다.
 const catalogNumberIndexes = new WeakMap();
 
-function catalogueContinuationPattern(query) {
-    const matching = globalThis.YgoCardNameAutocomplete;
-    const variants = matching?.variants(query);
-    return variants?.length > 1 ? new RegExp(matching.pattern(query, variants), 'u') : null;
+function catalogSuggestionRows(candidates) {
+    const names = cardCacheInstance.getOwnedNamesSet();
+    const numbers = cardCacheInstance.getOwnedNumbersSet();
+    return candidates.map(candidate => ({ ...candidate, val: candidate.value, isOwned: candidate.type === 'name'
+        ? names.has(candidate.value) : numbers.has(candidate.value.trim().toUpperCase()) }));
 }
 
-function matchesCatalogName(item, query, consonantsOnly, continuation) {
-    if (continuation) return continuation.test(item.normalized.normalize('NFC'));
+function matchesCatalogName(item, query, consonantsOnly) {
     return item.normalized.includes(query) || (consonantsOnly
         ? item.chosung.includes(query)
         : typeof Hangul !== 'undefined' && typeof Hangul.search === 'function' && Hangul.search(item.normalized, query) !== -1);
@@ -17,15 +17,22 @@ function matchesCatalogName(item, query, consonantsOnly, continuation) {
 function collectCatalogMatches(value, { autocomplete = false } = {}) {
     const query = normalizeStr(autocomplete ? value.normalize('NFC') : value);
     if (!query) return [];
-    const continuation = autocomplete ? catalogueContinuationPattern(query) : null;
+    const names = CardDataStore.allCardNamesNormalized.length
+        ? CardDataStore.allCardNamesNormalized : cardCacheInstance.getAllNamesNormalized();
+    if (autocomplete) {
+        const numbers = CardDataStore.allCardNumbers.length ? CardDataStore.allCardNumbers : cardCacheInstance.getOwnedNumbers();
+        const candidates = [
+            ...names.map(item => ({ type: 'name', value: item.original })),
+            ...numbers.map(number => ({ type: 'number', value: String(number) })),
+        ];
+        return catalogSuggestionRows(globalThis.YgoCardNameAutocomplete.rankSuggestions(value, candidates, 5));
+    }
     const consonantsOnly = /^[ㄱ-ㅎ]+$/.test(query);
     const ownedNames = cardCacheInstance.getOwnedNamesSet();
     const ownedNumbers = cardCacheInstance.getOwnedNumbersSet();
-    const names = CardDataStore.allCardNamesNormalized.length
-        ? CardDataStore.allCardNamesNormalized : cardCacheInstance.getAllNamesNormalized();
     const matches = [];
     for (const item of names) {
-        if (matchesCatalogName(item, query, consonantsOnly, continuation)) matches.push({ type: 'name', val: item.original,
+        if (matchesCatalogName(item, query, consonantsOnly)) matches.push({ type: 'name', val: item.original,
             normalized: item.normalized, chosung: item.chosung, isOwned: ownedNames.has(item.original) });
     }
     if (query.length >= 6) {

@@ -590,14 +590,59 @@ test('Supabase 기본 페이지에서 연결 모듈이 없으면 기존 요청 �
 });
 
 test('추천 응답을 기다리다 입력란을 벗어나면 늦은 결과로 목록을 다시 열지 않는다', async () => {
-    const f = fixture();
+    const f = fixture({ matchedNames: ['합성 카드'], matchedNumbers: [] });
     const input = { value: '합성' };
     f.context.document = { activeElement: input, getElementById: () => input };
     const pending = f.backend.prepareSuggestions('합성', false);
     f.context.document.activeElement = null;
     assert.equal(await pending, false);
     f.context.document.activeElement = input;
-    assert.equal(await f.backend.prepareSuggestions('합성', false), true);
+    assert.deepEqual(Array.from(await f.backend.prepareSuggestions('합성', false), item => item.value), ['합성 카드']);
+});
+
+test('현재 검색어의 추천 실패만 표시할 수 있게 전달한다', async () => {
+    const f = fixture();
+    const input = { value: '합성' };
+    f.context.document = { activeElement: input, getElementById: () => input };
+    f.context.fetch = async () => { throw new Error('합성 추천 조회 실패'); };
+
+    await assert.rejects(f.backend.prepareSuggestions('합성', false), /합성 추천 조회 실패/);
+    const stale = f.backend.prepareSuggestions('합성', false);
+    f.context.document.activeElement = null;
+    assert.equal(await stale, false);
+});
+
+test('후보 API는 필드별 상한을 사용하고 공유 번호는 정확 조회를 끝까지 이어 간다', async () => {
+    const f = fixture();
+    const input = { value: '0' };
+    Object.assign(f.context, {
+        window: f.context, UserStore: {},
+        document: { activeElement: input, getElementById: id => id === 'card-search' ? input : {} },
+    });
+    const calls = [];
+    f.context.fetch = async url => {
+        const resource = new URL(url, 'http://localhost');
+        if (resource.pathname === '/api/v2/environment') return {
+            ok: true, json: async () => ({ environment: 'demo', authMode: 'demo', cardSuggestionVersion: 1 }),
+        };
+        const params = Object.fromEntries(resource.searchParams);
+        calls.push(params);
+        const result = params.view === 'number-cards' ? {
+            cards: [{ cid: params.after === '0' ? '4007' : '4011', name: params.after === '0' ? '합성 카드 A' : '합성 카드 B' }],
+            next: params.after === '0' ? '4007' : null,
+        } : { suggestions: [{ type: 'number', value: 'TEST-KR001' }] };
+        return { ok: true, json: async () => result };
+    };
+
+    await f.backend.initAuth();
+    assert.deepEqual(Array.from(await f.backend.prepareSuggestions('0', false), item => item.value), ['TEST-KR001']);
+    assert.deepEqual(Array.from(await f.backend.registrationSuggestions('0', 'no', undefined, 8), item => item.value), ['TEST-KR001']);
+    const cards = await f.backend.registrationNumberCards('TEST-KR001', () => true);
+    assert.deepEqual(Array.from(cards, item => [item.cid, item.value]), [['4007', '합성 카드 A'], ['4011', '합성 카드 B']]);
+    assert.deepEqual(calls.map(({ q, view, field, after, limit }) => [q, view, field, after, limit]), [
+        ['0', 'candidates', undefined, '0', '5'], ['0', 'candidates', 'number', '0', '8'],
+        ['TEST-KR001', 'number-cards', 'number', '0', '100'], ['TEST-KR001', 'number-cards', 'number', '4007', '100'],
+    ]);
 });
 
 test('구형 API에서도 자모를 이어 쓸 수 있는 카드 이름을 조회한다', async () => {
@@ -616,11 +661,210 @@ test('구형 API에서도 자모를 이어 쓸 수 있는 카드 이름을 조�
     assert.deepEqual(Array.from(candidates, ({ value }) => value), ['푸른 눈의 백룡']);
 });
 
-test('로그인 중에도 공개 자동완성만 인증 토큰을 생략한다', async () => {
+test('로컬 대체 색인은 메인 검색과 이름 등록에서 자소 후보를 조회하고 재사용한다', async () => {
     const f = fixture({}, 'test-only-session');
+    const input = { value: '블랙 맺' };
+    f.context.document = { documentElement: { dataset: { localCardCandidates: '1' } },
+        activeElement: input, getElementById: () => input };
+    f.context.YgoCardNameAutocomplete = require('../public/card-name-autocomplete.js');
+    let indexed;
+    let workerLookups = 0;
+    f.context.YgoCardSuggestionIndex = {
+        get: () => indexed, canSearch: () => true,
+        async lookup() { workerLookups++; },
+    };
+    const requests = [];
+    f.context.fetch = async (url, options) => {
+        const params = Object.fromEntries(new URL(url, 'http://localhost').searchParams);
+        requests.push(params);
+        assert.equal(options.headers.Authorization, undefined);
+        return { ok: true, json: async () => params.source === 'local'
+            ? { success: true, suggestions: [{ type: 'name', value: '블랙 매지션', cid: '4007' }] }
+            : { cards: [], next: null } };
+    };
+
+    assert.deepEqual(Array.from(await f.backend.prepareSuggestions(input.value, false), item => item.value), ['블랙 매지션']);
+    assert.deepEqual(Array.from(await f.backend.prepareSuggestions(input.value, false), item => item.value), ['블랙 매지션']);
+    assert.equal(workerLookups, 1);
+    indexed = [{ type: 'name', value: '블랙 매지션 걸', cid: '4011' }];
+    assert.deepEqual(Array.from(await f.backend.prepareSuggestions(input.value, false), item => item.value), ['블랙 매지션 걸']);
+    assert.equal(workerLookups, 1);
+    assert.deepEqual(Array.from(await f.backend.registrationSuggestions('블랙 매짓', 'name', undefined, 8), item => item.value), ['블랙 매지션']);
+    assert.deepEqual(Array.from(f.backend.getCachedLocalCardSuggestions('블 랙 매 짓', 'name', 8), item => item.value), ['블랙 매지션']);
+    await f.backend.registrationSuggestions('블랙 맺', 'no', undefined, 8);
+    assert.deepEqual(requests.map(({ q, field, limit, mode, view, source }) => [q, field, limit, mode, view, source]), [
+        ['블랙 맺', undefined, '5', 'autocomplete', 'candidates', 'local'],
+        ['블랙 매짓', 'name', '8', 'autocomplete', 'candidates', 'local'],
+        ['블랙 맺', 'number', '25', 'autocomplete', 'suggestions', undefined],
+    ]);
+});
+
+test('로컬 대체 조회의 누락과 오류는 시험 API로 이어지고 취소는 대기를 끝낸다', async () => {
+    const f = fixture();
+    f.context.document = { documentElement: { dataset: { localCardCandidates: '1' } } };
+    f.context.YgoCardNameAutocomplete = require('../public/card-name-autocomplete.js');
+    const requests = [];
+    const controller = new AbortController();
+    const aborted = Error('새 입력');
+    let snapshotAvailable = false;
+    f.context.fetch = async (url, { signal }) => {
+        const params = new URL(url, 'http://localhost').searchParams;
+        const query = params.get('q');
+        requests.push([query, params.get('source')]);
+        if (params.get('source') !== 'local') return { ok: true, json: async () => ({ cards: [], next: null }) };
+        if (query === '블랙 매짓') return { ok: false, status: 503, json: async () => ({ code: 'SERVICE_UNAVAILABLE' }) };
+        if (query === '블랙 매지션') {
+            assert.equal(signal, controller.signal);
+            controller.abort(aborted);
+        }
+        return { ok: true, json: async () => ({ success: true,
+            suggestions: snapshotAvailable && query === '블랙 맺'
+                ? [{ type: 'name', value: '블랙 매지션', cid: '4007' }] : null }) };
+    };
+
+    assert.equal((await f.backend.registrationSuggestions('블랙 맺', 'name')).length, 0);
+    assert.equal((await f.backend.registrationSuggestions('블랙 매짓', 'name')).length, 0);
+    assert.equal(f.backend.getCachedCardSuggestions('블랙 맺', 'name'), undefined);
+    assert.equal(f.backend.getCachedCardSuggestions('블랙 매짓', 'name'), undefined);
+    snapshotAvailable = true;
+    assert.deepEqual(Array.from(await f.backend.registrationSuggestions('블랙 맺', 'name'), item => item.value), ['블랙 매지션']);
+    await assert.rejects(f.backend.registrationSuggestions('블랙 매지션', 'name', controller.signal), aborted);
+    assert.deepEqual(requests, [
+        ['블랙 맺', 'local'], ['블랙 맺', null], ['블랙 매짓', 'local'], ['블랙 매짓', null],
+        ['블랙 맺', 'local'], ['블랙 매지션', 'local'],
+    ]);
+});
+
+test('늦은 원격 추천은 먼저 회복된 로컬 추천 캐시를 덮지 않는다', async () => {
+    const f = fixture();
+    f.context.document = { documentElement: { dataset: { localCardCandidates: '1' } } };
+    f.context.YgoCardNameAutocomplete = require('../public/card-name-autocomplete.js');
+    const remote = Promise.withResolvers();
+    const waiting = Promise.withResolvers();
+    const suggestions = [{ type: 'name', value: '블랙 매지션', cid: '4007' }];
+    let snapshotAvailable = false;
+    f.context.fetch = async url => {
+        if (new URL(url, 'http://localhost').searchParams.get('source') === 'local') {
+            return { ok: true, json: async () => ({ suggestions: snapshotAvailable ? suggestions : null }) };
+        }
+        waiting.resolve();
+        return remote.promise;
+    };
+
+    const first = f.backend.registrationSuggestions('블랙 맺', 'name');
+    await waiting.promise;
+    snapshotAvailable = true;
+    assert.deepEqual(await f.backend.registrationSuggestions('블랙 맺', 'name'), suggestions);
+    remote.resolve({ ok: true, json: async () => ({ cards: [{ cid: '4011', matchedNames: ['블랙 매지션 걸'] }] }) });
+    assert.deepEqual(await first, suggestions);
+    assert.deepEqual(f.backend.getCachedLocalCardSuggestions('블랙 맺', 'name', 25), suggestions);
+});
+
+test('로컬 응답이 늦게 비었더라도 복구된 후보가 있으면 원격 요청을 시작하지 않는다', async () => {
+    const f = fixture();
+    f.context.document = { documentElement: { dataset: { localCardCandidates: '1' } } };
+    f.context.YgoCardNameAutocomplete = require('../public/card-name-autocomplete.js');
+    const initialLocal = Promise.withResolvers();
+    const suggestions = [{ type: 'name', value: '블랙 매지션', cid: '4007' }];
+    let localReads = 0;
+    f.context.fetch = async url => {
+        assert.equal(new URL(url, 'http://localhost').searchParams.get('source'), 'local');
+        if (++localReads === 1) return initialLocal.promise;
+        return { ok: true, json: async () => ({ suggestions }) };
+    };
+
+    const first = f.backend.registrationSuggestions('블랙 맺', 'name');
+    assert.deepEqual(await f.backend.registrationSuggestions('블랙 맺', 'name'), suggestions);
+    initialLocal.resolve({ ok: true, json: async () => ({ suggestions: null }) });
+    assert.deepEqual(await first, suggestions);
+    assert.equal(localReads, 2);
+});
+
+test('로컬 후보를 기다리는 사이 지역을 바꿔도 시작 지역으로 원격 추천을 요청한다', async () => {
+    const f = fixture();
+    f.context.document = { documentElement: { dataset: { localCardCandidates: '1' } } };
+    f.context.YgoCardNameAutocomplete = require('../public/card-name-autocomplete.js');
+    const local = Promise.withResolvers();
+    const requests = [];
+    f.context.fetch = async url => {
+        const params = new URL(url, 'http://localhost').searchParams;
+        const locale = params.get('locale');
+        const source = params.get('source');
+        requests.push([locale, source]);
+        if (source === 'local') return local.promise;
+        return { ok: true, json: async () => ({ cards: [{ cid: '4007', matchedNames: [locale + ' 블랙 매지션'] }] }) };
+    };
+
+    const pending = f.backend.registrationSuggestions('블랙 맺', 'name');
+    f.context.UIStore.currentRegion = 'en';
+    local.resolve({ ok: true, json: async () => ({ suggestions: null }) });
+    assert.deepEqual(Array.from(await pending, ({ value }) => value), ['ko 블랙 매지션']);
+    assert.deepEqual(requests, [['ko', 'local'], ['ko', null]]);
+    assert.equal(f.backend.getCachedCardSuggestions('블랙 맺', 'name'), undefined);
+    f.context.UIStore.currentRegion = 'ko';
+    assert.deepEqual(Array.from(f.backend.getCachedCardSuggestions('블랙 맺', 'name'), ({ value }) => value), ['ko 블랙 매지션']);
+});
+
+test('자동완성 캐시는 동일한 언어·조회 범위의 정규화된 입력만 60초 동안 재사용한다', async () => {
+    const f = fixture({ matchedNames: ['합성 카드'], matchedNumbers: ['TEST-KR001'] });
+    const input = { value: 'Test-KR001' };
+    let now = 100;
+    f.context.Date = class extends Date { static now() { return now; } };
+    f.context.document = { activeElement: input, getElementById: () => input };
+
+    await f.backend.prepareSuggestions(input.value, false);
+    assert.ok(f.backend.getCachedCardSuggestions(' test-kr001 '));
+    assert.equal(f.backend.getCachedCardSuggestions(' '.repeat(100) + input.value), undefined);
+    assert.equal(f.backend.getCachedCardSuggestions(input.value, 'no', 8), undefined);
+    await f.backend.registrationSuggestions(input.value, 'no', undefined, 8);
+    assert.ok(f.backend.getCachedCardSuggestions('test-kr001', 'no', 8));
+    assert.equal(f.backend.getCachedCardSuggestions(input.value, 'no', 10), undefined);
+    assert.equal(f.backend.getCachedCardSuggestions(input.value, 'name', 8), undefined);
+    await f.backend.registrationSuggestions('test-kr001', 'no', undefined, 8);
+    assert.equal(f.requests.length, 2);
+
+    f.context.UIStore.currentRegion = 'en';
+    assert.equal(f.backend.getCachedCardSuggestions(input.value), undefined);
+    assert.equal(f.backend.getCachedCardSuggestions(input.value, 'no', 8), undefined);
+    f.context.UIStore.currentRegion = 'ko';
+    now += 59_999;
+    assert.ok(f.backend.getCachedCardSuggestions(input.value));
+    now++;
+    assert.equal(f.backend.getCachedCardSuggestions(input.value), undefined);
+    await f.backend.prepareSuggestions(input.value, false);
+    assert.equal(f.requests.length, 3);
+});
+
+test('자동완성 캐시는 최신 64개 성공 응답을 보관하며 실패·취소 응답은 다시 조회한다', async () => {
+    const f = fixture();
+    const controller = new AbortController();
+    let requests = 0;
+    f.context.fetch = async url => {
+        requests++;
+        const query = new URL(url, 'http://localhost').searchParams.get('q');
+        if (query === '실패') throw new Error('추천 오류');
+        if (query === '취소') controller.abort();
+        return { ok: true, json: async () => ({ cards: [], next: null }) };
+    };
+    await assert.rejects(f.backend.registrationSuggestions('실패', 'name'), /추천 오류/);
+    assert.equal(f.backend.getCachedCardSuggestions('실패', 'name'), undefined);
+    await f.backend.registrationSuggestions('취소', 'name', controller.signal);
+    assert.equal(f.backend.getCachedCardSuggestions('취소', 'name'), undefined);
+
+    for (let i = 0; i < 64; i++) await f.backend.registrationSuggestions('번호' + i, 'no');
+    assert.equal(f.backend.getCachedCardSuggestions('번호0', 'no').length, 0);
+    await f.backend.registrationSuggestions('번호0', 'no');
+    assert.equal(requests, 66);
+    await f.backend.registrationSuggestions('번호64', 'no');
+    assert.equal(f.backend.getCachedCardSuggestions('번호1', 'no'), undefined);
+    assert.equal(f.backend.getCachedCardSuggestions('번호0', 'no').length, 0);
+});
+
+test('로그인 중에도 공개 자동완성만 인증 토큰을 생략한다', async () => {
+    const f = fixture({ matchedNames: ['합성 카드'], matchedNumbers: [] }, 'test-only-session');
     const input = { value: '합성' };
     f.context.document = { activeElement: input, getElementById: () => input };
-    assert.equal(await f.backend.prepareSuggestions(input.value, false), true);
+    assert.deepEqual(Array.from(await f.backend.prepareSuggestions(input.value, false), item => item.value), ['합성 카드']);
     assert.equal(new URL(f.requests[0].url, 'http://localhost:5005').searchParams.get('mode'), 'autocomplete');
     assert.equal(f.requests[0].options.headers.Authorization, undefined);
 

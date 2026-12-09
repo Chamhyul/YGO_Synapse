@@ -263,7 +263,7 @@ function createServer({ config, database, authentication, repository, loadNotice
         res.writeHead(204,{'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Content-Type,Authorization,X-Firebase-AppCheck'});return res.end();
       }
       // 공개 준비 요청에도 기존 허용 Origin 정책을 적용한다. 응답은 인증·DB 접근 권한이 아니다.
-      if (req.method === 'GET' && endpoint === '/api/v2/environment') return json(200,{success:true,environment:config.environment,authMode:config.mode,nameAutocompleteContinuation:true,inventoryCsvReferenceVersion:1,
+      if (req.method === 'GET' && endpoint === '/api/v2/environment') return json(200,{success:true,environment:config.environment,authMode:config.mode,nameAutocompleteContinuation:true,cardSuggestionVersion:1,inventoryCsvReferenceVersion:1,
         ...(config.environment==='production'&&config.mode==='firebase'?{loginReadDirectVersion:1}:{}),
         membershipProviders:Object.keys(membershipWriter?.providers || {})});
       if (endpoint === '/api/v2/notices') return req.method === 'GET' ? json(200, await loadNotices()) : json(405, {success:false,code:'METHOD_NOT_ALLOWED'});
@@ -307,7 +307,9 @@ function createServer({ config, database, authentication, repository, loadNotice
           });
         }
         const continuation = autocomplete && url.searchParams.get('continuation') === '1';
-        return await catalogJson({success:true,...await repository.search(url.searchParams.get('q')||'',url.searchParams.get('locale')||'ko',url.searchParams.get('after')||'0',Number(url.searchParams.get('limit')||50),{autocomplete,field:url.searchParams.get('field') ?? undefined,view:url.searchParams.get('view') ?? undefined,continuation,...(observed?{onTiming,traceId}:{})})});
+        const view = url.searchParams.get('view') ?? undefined;
+        const limit = Number(url.searchParams.get('limit') || (view === 'candidates' ? 10 : 50));
+        return await catalogJson({success:true,...await repository.search(url.searchParams.get('q')||'',url.searchParams.get('locale')||'ko',url.searchParams.get('after')||'0',limit,{autocomplete,field:url.searchParams.get('field') ?? undefined,view,continuation,...(observed?{onTiming,traceId}:{})})});
       }
       const card = /^\/api\/v2\/cards\/([1-9]\d{0,9})$/.exec(endpoint);
       if (req.method === 'GET' && card) {
