@@ -44,7 +44,7 @@ function harness({ response = result(), tokenVersion = 'version-current', readFa
       if (apiGate) await apiGate.promise; return response;
     },
     applyMembershipStatus(value) { events.push('apply'); applied.push(value); }, showToast(message) { toasts.push(message); },
-    followMembershipClaims() {}, setDiscordMembershipHeader() {}, setInventorySyncStatus() {}, showLoading() {}, updateAuthUI() {}, updateUserInfoCard() {}, applyUserData() {}, loadUserSettings() {}, loadUserTheme() {},
+    followMembershipClaims() {}, setDiscordMembershipHeader() {}, setInventorySyncStatus() {}, showLoading() {}, updateUserInfoCard() {}, applyUserData() {}, loadUserSettings() {}, loadUserTheme() {},
     checkAndHideInitialLoading() {}, console: { error() {} }, getYoutubeAccessTokenViaSecondaryApp: async () => 'synthetic-oauth-token',
     M: { Modal: { getInstance: () => ({ close() {} }) } }, document: { title: '시험', getElementById: () => null,querySelectorAll:()=>[] },
     resetMembershipVerifyModal() {}, waitForDiscordServiceUser: async () => user,

@@ -1,6 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {fixture,requests,signIn,ready,failed}=require('./fixtures/supabase-login.cjs');
+const {sharedLoginFixture,requests,signIn,ready,failed}=require('./fixtures/supabase-login.cjs');
+const fixture=sharedLoginFixture();
 const account={inventoryCatalogVersion:1,inventoryCatalogBatchVersion:1};
 async function payload(f){return f.page.evaluate(()=>({snapshot:fixture.lastSnapshot,names:CardDataStore.allCardNames,numbers:CardDataStore.allCardNumbers,master:CardDataStore.masterJSON,
  metadata:[...cidMetaMemoryCache].map(([id,{cachedAt,...value}])=>[id,value])}));}
@@ -9,17 +10,14 @@ test('1000종은 40개 기존 요청과 같은 전체 결과·순서를 10개 �
  for(const combined of [false,true]){
   const f=await fixture({inventoryCount:1000,account:combined?account:{inventoryCatalogVersion:1},detailDelay:2});
   try{await signIn(f);await ready(f);values.push(await payload(f));
-   assert.equal(requests(f,combined?'catalog/inventory-batches':'catalog/registration').length,combined?10:40);
+   assert.equal(requests(f,'catalog/inventory-batches').length,combined?10:0);
+   assert.equal(requests(f,'catalog/registration').length,combined?0:40);
    assert.equal(f.traffic.peak,2);assert.equal(f.traffic.rejected,0);assert(f.traffic.batchSizes.every(size=>size<=25));
    if(combined){assert.equal(f.traffic.workPeak,2);assert.equal(f.traffic.groupCompleted,40);assert(f.traffic.bundleSizes.every(size=>size===4));
     assert(requests(f,'catalog/inventory-batches').every(call=>call.appCheck==='synthetic-app-check'&&!call.authorization));}
   }finally{await f.close();}
  }
  assert.deepEqual(values[1],values[0]);
-});
-test('새 지원 표식이 없는 API는 기존 25종 경로를 사용한다',async()=>{
- const f=await fixture({inventoryCount:125,account:{inventoryCatalogVersion:1}});
- try{await signIn(f);await ready(f);assert.equal(requests(f,'catalog/registration').length,5);assert.equal(requests(f,'catalog/inventory-batches').length,0);}finally{await f.close();}
 });
 test('뒤 HTTP 응답이 먼저 끝나도 25종 묶음의 원래 순서로 한 번만 반영한다',async()=>{
  const f=await fixture({inventoryCount:200,account,detailDelay:1,detailDelays:[120,1,1,1,1,1,1,1]});

@@ -8,8 +8,7 @@ const {chromium} = require('playwright');
 const {fulfillTestWebAsset} = require('../docker/offline-web-assets.cjs');
 const origin = 'http://admin-layout.test';
 const pages = ['home','notices','cards','settings','server-logs','admin-logs'];
-const output = process.env.TEST_ARTIFACT_DIR || '/tmp/admin-layout';
-const baseline = process.env.ADMIN_LAYOUT_BASELINE === '1';
+const {captureScreenshot} = require('./fixtures/browser-test.cjs');
 async function fixture(page, name) {
     const html = fs.readFileSync(`functions/templates/admin/${name}.html`,'utf8')
         .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'')
@@ -61,7 +60,6 @@ async function fixture(page, name) {
     await page.evaluate(() => document.fonts.ready);
 }
 test('관리자 6개 문서의 테마·화면 폭·정렬·세그먼트·확대 글꼴을 검증한다',async()=>{
-    fs.mkdirSync(output,{recursive:true});
     const browser=await chromium.launch({headless:true});
     try {
         for(const name of pages) {
@@ -72,40 +70,36 @@ test('관리자 6개 문서의 테마·화면 폭·정렬·세그먼트·확대 
                 for(const width of [1440,1024,768,390,320]) {
                     await page.setViewportSize({width,height:width<500?844:1000});
                     await page.evaluate(mobile=>document.documentElement.classList.toggle('is-mobile-device',mobile),width<500);
-                    if(!baseline) {
-                        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`${name}/${theme}/${width}: 가로 넘침`);
-                        const overflowing=await page.locator('main :is(input,select,textarea,button,a), .admin-header :is(button,a), .admin-bottom-nav a').evaluateAll(nodes=>nodes.filter(el=>{
-                            const rect=el.getBoundingClientRect();return rect.width && rect.height && (rect.left<-.5 || rect.right>innerWidth+.5);
-                        }).map(el=>el.id || el.className));
-                        assert.deepEqual(overflowing,[],`${name}/${theme}/${width}: 가려진 조작 요소`);
-                        const layout=await page.evaluate(()=>{
-                            const rect=el=>el.getBoundingClientRect();
-                            const main=rect(document.querySelector('main')), header=rect(document.querySelector('.admin-header'));
-                            return {main:main.x,header:header.x};
-                        });
-                        assert.ok(Math.abs(layout.main-layout.header)<1,`${name}: 헤더와 본문 외곽 정렬`);
-                    }
-                    if(!baseline && width===1440 && ['notices','settings','cards'].includes(name)) {
+                    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`${name}/${theme}/${width}: 가로 넘침`);
+                    const overflowing=await page.locator('main :is(input,select,textarea,button,a), .admin-header :is(button,a), .admin-bottom-nav a').evaluateAll(nodes=>nodes.filter(el=>{
+                        const rect=el.getBoundingClientRect();return rect.width && rect.height && (rect.left<-.5 || rect.right>innerWidth+.5);
+                    }).map(el=>el.id || el.className));
+                    assert.deepEqual(overflowing,[],`${name}/${theme}/${width}: 가려진 조작 요소`);
+                    const layout=await page.evaluate(()=>{
+                        const rect=el=>el.getBoundingClientRect();
+                        const main=rect(document.querySelector('main')), header=rect(document.querySelector('.admin-header'));
+                        return {main:main.x,header:header.x};
+                    });
+                    assert.ok(Math.abs(layout.main-layout.header)<1,`${name}: 헤더와 본문 외곽 정렬`);
+                    if(width===1440 && ['notices','settings','cards'].includes(name)) {
                         const tops=await page.locator(name==='notices'?'.admin-notices-layout .admin-home-section-heading h2':name==='settings'?'.admin-settings-grid .admin-home-section-heading h2':'.admin-cards-layout .admin-home-section-heading h2').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().top));
                         assert.ok(Math.max(...tops)-Math.min(...tops)<1,`${name}: 나란한 패널 제목 기준선`);
                     }
-                    if(width===1440||width===390)await page.screenshot({path:path.join(output,`${name}-${theme}-${width}.png`),fullPage:true});
+                    if(width===1440||width===390)await captureScreenshot(page,'/tmp/admin-layout',`${name}-${theme}-${width}.png`,{fullPage:true});
                 }
             }
-            if(!baseline) {
-                for(const size of ['150%','200%']) {
-                    await page.evaluate(size=>document.documentElement.style.fontSize=size,size);
-                    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`${name}: 글꼴 ${size}`);
-                    assert.deepEqual(await page.locator('main :is(input,select,textarea,button), .admin-header :is(button,a)').evaluateAll(nodes=>nodes.filter(el=>{const r=el.getBoundingClientRect();return r.width&&r.height&&(r.left<-.5||r.right>innerWidth+.5);}).map(el=>el.id||el.className)),[],`${name}: 글꼴 ${size} 조작 요소 경계`);
-                }
-                if(name==='home') {
-                    await page.evaluate(()=>document.documentElement.style.fontSize='');
-                    const options=page.locator('[data-trend-days]');
-                    const first=await options.nth(0).boundingBox(),second=await options.nth(1).boundingBox();
-                    assert.ok(first.height>=44 && Math.abs(first.width-second.width)<1 && Math.abs(first.y-second.y)<1,'기간 선택의 크기와 기준선');
-                    await options.nth(1).evaluate(el=>{el.setAttribute('aria-pressed','true');el.previousElementSibling.setAttribute('aria-pressed','false');});
-                    assert.equal(await page.locator('.ui-segment__indicator').evaluate(el=>getComputedStyle(el).transform),'matrix(1, 0, 0, 1, 64, 0)');
-                }
+            for(const size of ['150%','200%']) {
+                await page.evaluate(size=>document.documentElement.style.fontSize=size,size);
+                assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`${name}: 글꼴 ${size}`);
+                assert.deepEqual(await page.locator('main :is(input,select,textarea,button), .admin-header :is(button,a)').evaluateAll(nodes=>nodes.filter(el=>{const r=el.getBoundingClientRect();return r.width&&r.height&&(r.left<-.5||r.right>innerWidth+.5);}).map(el=>el.id||el.className)),[],`${name}: 글꼴 ${size} 조작 요소 경계`);
+            }
+            if(name==='home') {
+                await page.evaluate(()=>document.documentElement.style.fontSize='');
+                const options=page.locator('[data-trend-days]');
+                const first=await options.nth(0).boundingBox(),second=await options.nth(1).boundingBox();
+                assert.ok(first.height>=44 && Math.abs(first.width-second.width)<1 && Math.abs(first.y-second.y)<1,'기간 선택의 크기와 기준선');
+                await options.nth(1).evaluate(el=>{el.setAttribute('aria-pressed','true');el.previousElementSibling.setAttribute('aria-pressed','false');});
+                assert.equal(await page.locator('.ui-segment__indicator').evaluate(el=>getComputedStyle(el).transform),'matrix(1, 0, 0, 1, 64, 0)');
             }
             await page.close();
         }

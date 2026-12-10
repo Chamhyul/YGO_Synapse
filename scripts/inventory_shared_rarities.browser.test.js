@@ -1,6 +1,7 @@
 'use strict';
 const{test}=require('node:test'),assert=require('node:assert/strict');
-const{fixture,signIn,ready,failed,requests}=require('./fixtures/supabase-login.cjs');
+const{sharedLoginFixture,signIn,ready,failed,requests}=require('./fixtures/supabase-login.cjs');
+const fixture=sharedLoginFixture();
 test('레어도 공유 전송은 1000종 결과·순서·색인·App Check·10요청을 보존하며 지원 표식으로만 사용한다',async()=>{
  const values=[];
  for(const shared of [false,true]){

@@ -75,12 +75,10 @@ test('초기 데이터는 본문 중복 없이 Storage 링크와 generation만 �
   const routes=loadModule('routes/initialData.js',{
     'firebase-functions/v2/https':{onRequest:(_,fn)=>fn},
     '../config/firebase':{
-      db:{collection:()=>({doc:()=>({})})},admin:{},FieldValue:{},
       getBucket:()=>({name:'test.appspot.com',file:name=>({getMetadata:async()=>[metadata[name]]})}),
     },
     '../services/cardResources':require('../services/cardResources'),
-    '../utils/inventoryStorage':{},'../services/inventoryMigrationService':{},
-    '../utils/auth':{setCors(){},verifyAppCheck:async()=>true,verifyRegisteredUser:async()=>null},
+    '../utils/auth':{setCors(){},verifyAppCheck:async()=>true},
   });
   let body;
   const res={status(){return this;},json(value){body=value;return this;}};

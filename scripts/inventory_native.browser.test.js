@@ -1,6 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {fixture,requests,signIn,ready,failed}=require('./fixtures/supabase-login.cjs');
+const {sharedLoginFixture,requests,signIn,ready,failed}=require('./fixtures/supabase-login.cjs');
+const fixture=sharedLoginFixture();
 test('목록용 카드는 설명문 없이 로그인하고 상세 클릭 때 전체 자료를 한 번만 조회한다',async()=>{
  const f=await fixture({inventoryCount:64,account:{inventoryCatalogVersion:1}});
  try{

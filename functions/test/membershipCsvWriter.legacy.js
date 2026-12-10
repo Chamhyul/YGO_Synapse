@@ -23,12 +23,13 @@ test('기존 명단 백업의 활성 참조·작업 형식·회원 시각과 지
     assert.throws(()=>C.candidateValue({members,fingerprint:C.digest(members)}));
     assert.throws(()=>C.candidateValue({...legacy,fingerprint:C.digest(original)}));
   }
-  for(const updatedAt of [-1,0.5,Number.MAX_SAFE_INTEGER+1,'0',null,NaN,Infinity]){
-    const members=[{...member,updatedAt}];
-    assert.throws(()=>C.valueFor('csv/legacyUsers',members));
-    assert.throws(()=>C.candidateValue({members,fingerprint:C.digest(members),legacyList:true}));
-  }
-  for(const changed of [{...member,updatedAt:0,unexpected:true},{...member,memberName:' 합성 회원 ',updatedAt:0},{...member,channelId:'invalid',updatedAt:0}]){
+  const invalidTimes=[-1,0.5,Number.MAX_SAFE_INTEGER+1,'0',null,NaN,Infinity];
+  for(const changed of [
+    ...invalidTimes.map(updatedAt=>({...member,updatedAt})),
+    {...member,updatedAt:0,unexpected:true},
+    {...member,memberName:' 합성 회원 ',updatedAt:0},
+    {...member,channelId:'invalid',updatedAt:0},
+  ]){
     const members=[changed];
     assert.throws(()=>C.valueFor('csv/legacyUsers',members));
     assert.throws(()=>C.candidateValue({members,fingerprint:C.digest(members),legacyList:true}));

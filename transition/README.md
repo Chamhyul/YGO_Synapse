@@ -11,7 +11,7 @@
 | 크롤러 | 서울 Cloud Run Job `ygo-supabase-crawler`, 512 MiB·1 vCPU, 수동 실행 |
 | Hosting | `firebase.transition.json`의 `supabase-transition` 미리보기 채널 |
 
-원격 카드 자료는 운영 공개 카드 자료와 공식 DB의 카드·수록 메타데이터로 구성한다. 기본 5005는 기존 Firebase Google·X 인증을 사용하며 보유 정보는 시험 DB에 저장한다. Compose의 `database`는 5021 합성 데모용이며 `database-test`는 격리 검사용이다.
+원격 카드 자료는 운영 공개 카드 자료와 공식 DB의 카드·수록 메타데이터로 구성한다. 기본 5005는 기존 Firebase Google·X 인증을 사용하며 보유 정보는 시험 DB에 저장한다. 5021 합성 데모는 `compose.demo.yaml`의 `database`를 사용한다. `compose.yaml`의 `database-test`는 격리 검사용이며, 이전 `preview-data`를 사용하는 `database`는 `legacy-preview` 프로필 또는 서비스 이름으로 명시할 때만 실행한다.
 
 DB 연결과 세션 서명은 Secret Manager의 `ygo-synapse-transition-db`, `ygo-synapse-transition-crawler-db`, `ygo-synapse-transition-session`으로 주입한다. 연결 이름은 [API 명세](cloud-run.preview.yaml)와 [설정 도구](provision-secrets.py)를 참조한다. 비밀값을 파일·웹 산출물에 넣지 않는다.
 

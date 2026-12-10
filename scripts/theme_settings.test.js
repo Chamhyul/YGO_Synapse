@@ -49,7 +49,7 @@ function fixture({ stored = {}, dark = false, blocked = false } = {}) {
         },
         UserStore: { user: null, settings: {} },
         UIStore: {},
-        followMembershipClaims() {}, applyMembershipStatus() {}, updateAuthUI() {},
+        followMembershipClaims() {}, applyMembershipStatus() {},
         updateUserInfoCard() {}, applyUserData() {}, checkAndHideInitialLoading() {},
         IS_DETAIL_MODE_KEY: 'yugioh_modal_detail_mode',
         updateMetaThemeColor(mode) { metaColor = mode === 'dark' ? '#1e1e1e' : '#f0f0f0'; },

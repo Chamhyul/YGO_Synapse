@@ -2,7 +2,6 @@ const { readSourceFile } = require('./sourceFile');
 // 합성 DB·파일·인증만 사용한다. 운영 접속과 공유 에뮬레이터 데이터는 사용하지 않는다.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { createInventoryCardLookup } = require('../services/inventoryCardLookup');

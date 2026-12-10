@@ -164,27 +164,24 @@ for (const [route, body, query, status] of [
   });
 }
 
-test('구버전 CSV API는 인증·저장소 호출 없이 410으로 거부하고 비밀정보를 남기지 않는다', async () => {
-  const f = routeFixture();
-  const res = response();
-  await f.exports.checkMembershipCsv({ method: 'POST', body: { userChannelId: SECRET, accessToken: SECRET },
-    query: { userChannelId: SECRET }, headers: { authorization: `Bearer ${SECRET}` } }, res);
-  assert.equal(res.statusCode, 410);
-  assert.equal(res.body.code, 'YOUTUBE_PROOF_REQUIRED');
-  assert.equal(res.body.success, false);
-  assert.deepEqual(f.calls, []);
-  assert.equal(f.logs.length, 0);
-  assert.ok(!JSON.stringify({ logs: f.logs, body: res.body }).includes(SECRET));
-});
-
-test('구버전 Discord API는410으로 거부하며 비밀정보를 기록하지 않는다', async () => {
-  const f = routeFixture(), res = response();
-  await f.exports.checkMembershipDiscord({ method: 'POST', body: { code: SECRET, redirectUri: SECRET } }, res);
-  assert.equal(res.statusCode, 410);
-  assert.equal(res.body.code, 'DISCORD_PROOF_REQUIRED');
-  assert.equal(f.logs.length, 0);
-  assert.ok(!JSON.stringify(res.body).includes(SECRET));
-});
+for (const [route, code, request] of [
+  ['checkMembershipCsv', 'YOUTUBE_PROOF_REQUIRED', {
+    body: { userChannelId: SECRET, accessToken: SECRET },
+    query: { userChannelId: SECRET }, headers: { authorization: `Bearer ${SECRET}` },
+  }],
+  ['checkMembershipDiscord', 'DISCORD_PROOF_REQUIRED', { body: { code: SECRET, redirectUri: SECRET } }],
+]) {
+  test(`구버전 ${route}는 인증·저장소 호출 없이 410으로 거부하고 비밀정보를 남기지 않는다`, async () => {
+    const f = routeFixture(), res = response();
+    await f.exports[route]({ method: 'POST', ...request }, res);
+    assert.equal(res.statusCode, 410);
+    assert.equal(res.body.code, code);
+    assert.equal(res.body.success, false);
+    assert.deepEqual(f.calls, []);
+    assert.equal(f.logs.length, 0);
+    assert.ok(!JSON.stringify(res.body).includes(SECRET));
+  });
+}
 
 for (const [method, general] of [['verifyUser', false], ['verifyAppCheck', false], ['verifyAppCheck', true]]) {
   test(`${method} 인증 오류는 토큰과 원본 오류 메시지를 기록하지 않는다 (general=${general})`, async () => {
