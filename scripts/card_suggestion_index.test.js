@@ -8,6 +8,7 @@ const vm = require('node:vm');
 const { createHash } = require('node:crypto');
 const { brotliCompressSync, brotliDecompressSync, constants, gzipSync, gunzipSync } = require('node:zlib');
 const { build } = require('./build-card-suggestion-index.cjs');
+const { prepare } = require('./prepare-card-suggestion-hosting.cjs');
 const { createLocalPreview } = require('../transition/api/local-preview.cjs');
 const { normalize, rankSuggestions, applySearchCounts, prioritySuggestions } = require('../public/card-name-autocomplete.js');
 const YgoCardSuggestionIndexData = require('../public/card-suggestion-index-data.js');
@@ -34,6 +35,54 @@ function writeCsv(file, rows) {
     const records = rows.map(([value, cid]) => `"${value.replaceAll('"', '""')}",${cid}`);
     fs.writeFileSync(file, ['value,cid', ...records, ''].join('\r\n'));
 }
+
+test('Hosting은 후보와 정렬 자료를 보존한 작은 전체 열 색인을 제공한다', t => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ygo-suggestion-hosting-test-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const snapshot = path.join(directory, 'snapshot');
+    const output = path.join(directory, 'hosting');
+    const web = path.join(__dirname, '../public');
+    writeCsv(path.join(directory, 'names.csv'), names);
+    writeCsv(path.join(directory, 'numbers.csv'), numbers);
+    const manifest = build(directory, snapshot);
+    const first = prepare(snapshot, web, output);
+    const asset = name => fs.readFileSync(path.join(output, first.directory.slice(1), name));
+    assert.deepEqual(asset('priority.bin'), fs.readFileSync(path.join(snapshot, 'priority-gzip.txt')));
+    assert.deepEqual(asset('priority.json'), gunzipSync(asset('priority.bin')));
+    const original = gunzipSync(fs.readFileSync(path.join(snapshot, manifest.indexColumns)));
+    const compact = asset('startup-index');
+    assert.ok(compact.length < original.length);
+    const metadata = JSON.parse(compact.toString('utf8', 4, 4 + compact.readUInt32LE(0)));
+    assert.equal(metadata.names.prefixStride, 8);
+    assert.equal(metadata.numbers.prefixStride, 32);
+    const decoded = YgoCardSuggestionIndexData.unpackBinaryIndex(compact, manifest.counts, true);
+    const baseline = YgoCardSuggestionIndexData.unpackBinaryIndex(original, manifest.counts, true);
+    for (const field of ['names', 'numbers']) {
+        for (let row = 0; row < baseline[field].length; row++) {
+            assert.deepEqual(decoded[field].at(row), baseline[field].at(row));
+        }
+    }
+    for (const field of ['namePostings', 'nameJamoPostings', 'numberPostings']) {
+        assert.equal(decoded[field].keyCount, Object.keys(baseline[field].keys).length);
+    }
+    assert.equal(decoded.namePostings.keyWidth, 4);
+    const queries = [...names, ...numbers].map(([value]) => value);
+    queries.push('블랙 맺', '블랙 매짓', '말', 'ㅏ', 'ㄱㄴ', '𠮷竜', 'KR', '일치하지 않는 카드');
+    for (const query of queries) {
+        for (const field of [undefined, 'name', 'no']) {
+            assert.deepEqual(searchPackedIndex(query, field, 5, decoded), searchPackedIndex(query, field, 5, baseline));
+        }
+    }
+    assert.equal(first.headers[1].headers['Content-Encoding'], undefined);
+    assert.equal(first.headers[1].headers['X-Ygo-Suggestion-Index'], manifest.indexColumns);
+    const html = fs.readFileSync(path.join(output, 'index.html'), 'utf8');
+    assert.ok(html.includes(first.directory));
+    assert.ok(html.includes('"priorityJson":true'));
+    const manifestFile = path.join(snapshot, 'manifest.json');
+    const savedManifest = JSON.parse(fs.readFileSync(manifestFile));
+    fs.writeFileSync(manifestFile, JSON.stringify({ ...savedManifest, generatedAt: '2026-12-10' }));
+    assert.equal(prepare(snapshot, web, output).directory, first.directory);
+});
 
 test('같은 색인을 다시 생성해도 기존 압축 파일과 보고 크기를 보존한다', t => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ygo-suggestion-rebuild-test-'));
@@ -446,20 +495,29 @@ test('일치하는 미리 받은 색인만 읽고 본문 실패는 같은 버전
     const worker = fs.readFileSync(path.join(__dirname, '../public/card-suggestion-worker.js'), 'utf8');
     const matching = require('../public/card-name-autocomplete.js');
 
-    for (const failedBody of [false, true]) {
+    const cases = [
+        { published: false, failedBody: false },
+        { published: false, failedBody: true },
+        { published: true, failedBody: false },
+        { published: true, failedBody: true },
+    ];
+    for (const { published, failedBody } of cases) {
         const ready = Promise.withResolvers();
         const result = Promise.withResolvers();
+        const reading = Promise.withResolvers();
         const requests = [];
         const native = new Response(gunzipSync(columns), { headers: { 'X-Ygo-Suggestion-Index': manifest.indexColumns } });
         const readBody = native.arrayBuffer.bind(native);
         let nativeReads = 0;
         native.arrayBuffer = () => {
             nativeReads++;
+            reading.resolve();
             return failedBody ? Promise.reject(new Error('선요청 본문 수신 실패')) : readBody();
         };
         let receive;
         vm.runInNewContext(worker, {
             Response, DecompressionStream, TextDecoder, YgoCardNameAutocomplete: matching, YgoCardSuggestionIndexData,
+            loadBundledCardMatching: published ? () => {} : undefined,
             self: { addEventListener(_, handler) { receive = handler; } }, importScripts() {},
             async fetch(url) {
                 const file = url.split('/').at(-1);
@@ -475,13 +533,67 @@ test('일치하는 미리 받은 색인만 읽고 본문 실패는 같은 버전
         });
         receive({ data: { type: 'prefetch' } });
         assert.deepEqual(requests, ['startup-index']);
-        assert.equal(nativeReads, 0);
+        if (published) await reading.promise;
+        assert.equal(nativeReads, Number(published));
         receive({ data: { type: 'init', manifest, entries: [], countRevision: 0 } });
         await ready.promise;
         receive({ data: { id: 1, input: 'KR0', field: 'no', limit: 5 } });
         assert.equal((await result.promise)?.[0].value, 'KR0');
         assert.equal(nativeReads, 1);
         assert.deepEqual(requests, failedBody ? ['startup-index', manifest.indexColumns] : ['startup-index']);
+    }
+});
+
+test('게시 워커는 분할 색인을 한 번 조립하고 손상된 조각은 완전한 색인으로 대체한다', { timeout: 5000 }, async t => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ygo-suggestion-parts-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    writeCsv(path.join(directory, 'names.csv'), [['블랙 매지션', 64]]);
+    writeCsv(path.join(directory, 'numbers.csv'), [['KR0', 64]]);
+    const destination = path.join(directory, 'index');
+    const manifest = build(directory, destination);
+    const startup = gunzipSync(fs.readFileSync(path.join(destination, manifest.indexColumns)));
+    const segments = Array.from({ length: 4 }, (_, i) => {
+        const offset = Math.floor(startup.length * i / 4);
+        return { file: `startup-index-part-${i}`, offset, length: Math.floor(startup.length * (i + 1) / 4) - offset };
+    });
+    const generation = 'parts-test';
+    const headers = { 'X-Ygo-Suggestion-Index': manifest.indexColumns, 'X-Ygo-Suggestion-Generation': generation };
+    const worker = fs.readFileSync(path.join(__dirname, '../public/card-suggestion-worker.js'), 'utf8');
+    for (const failure of [null, 'generation', 'length']) {
+        const ready = Promise.withResolvers();
+        const result = Promise.withResolvers();
+        const requests = [];
+        let receive;
+        let signal;
+        vm.runInNewContext(worker, {
+            Response, AbortController, TextDecoder, YgoCardSuggestionIndexData,
+            YgoCardNameAutocomplete: require('../public/card-name-autocomplete.js'), loadBundledCardMatching() {},
+            publishedCardSuggestionParts: { generation, columns: manifest.indexColumns, total: startup.length, segments },
+            self: { addEventListener(_, handler) { receive = handler; } },
+            async fetch(url, options) {
+                const file = url.split('/').at(-1);
+                requests.push(file);
+                if (file === 'startup-index') return new Response(startup, { headers });
+                signal = options.signal;
+                const segment = segments.find(part => part.file === file);
+                const damaged = segment === segments[1];
+                const end = segment.offset + segment.length - Number(damaged && failure === 'length');
+                const partHeaders = damaged && failure === 'generation'
+                    ? { ...headers, 'X-Ygo-Suggestion-Generation': 'other' } : headers;
+                return new Response(startup.subarray(segment.offset, end), { headers: partHeaders });
+            },
+            postMessage({ type, suggestions }) {
+                if (type === 'ready') ready.resolve();
+                if (type === 'result') result.resolve(suggestions);
+            },
+        });
+        receive({ data: { type: 'prefetch' } });
+        receive({ data: { type: 'init', manifest, entries: [], countRevision: 0 } });
+        await ready.promise;
+        receive({ data: { id: 1, input: '블랙 맺', field: 'name', limit: 5 } });
+        assert.equal((await result.promise)?.[0].value, '블랙 매지션');
+        assert.deepEqual(requests, [...segments.map(part => part.file), ...(failure ? ['startup-index'] : [])]);
+        assert.equal(signal.aborted, Boolean(failure));
     }
 });
 

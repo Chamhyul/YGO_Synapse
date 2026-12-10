@@ -10,7 +10,7 @@
 | Tiptap·ProseMirror 공지 편집기 | @tiptap/core·@tiptap/pm·@tiptap/starter-kit 3.31.3, public/vendor/notice-editor.js | MIT. 하위 ProseMirror 패키지별 버전·저작권·[원문 모음](npm-license-texts.txt)은 [npm 목록](npm-inventory.json) 참조. 편집 원본은 scripts/admin_notice_editor.js이며 esbuild로 묶음 |
 | DRAW2 카드 검출 모델 및 참고 코드 | HichTala/draw2, 아래 상세 참조 | AGPL-3.0. [프로젝트](https://github.com/HichTala/draw2), [모델](https://huggingface.co/HichTala/draw2), [전문](AGPL-3.0-only.txt) |
 | OpenCV.js | 4.13.0, public/vendor/opencv.js의 내장 WASM 빌드 정보로 확인 | Apache-2.0, [원문](OpenCV-LICENSE.txt), [소스](https://github.com/opencv/opencv/tree/4.13.0). 포함 라이브러리는 아래 참조 |
-| Pretendard | CDN v1.3.9 | SIL OFL-1.1. Kil Hyung-jin 및 기반 폰트 권리자 고지는 [원문](Pretendard-LICENSE.txt) 참조 |
+| Pretendard, YGO UI Text | Pretendard v1.3.9 원본과 초기 화면용 부분집합 | SIL OFL-1.1. Kil Hyung-jin 및 기반 폰트 권리자 고지는 [원문](Pretendard-LICENSE.txt) 참조 |
 | Materialize | CDN 1.0.0 | MIT, [원문](Materialize-LICENSE.txt) |
 | Material Icons | Google Fonts, 버전 미고정 | Apache-2.0, [원문](Material-Icons-LICENSE.txt) |
 | Material Symbols Outlined | Google Fonts v385, `package_2`(굵기 400)·`123`(굵기 600)의 채움 서브셋 | Apache-2.0, [원문](Material-Icons-LICENSE.txt), [소스](https://github.com/google/material-design-icons) |

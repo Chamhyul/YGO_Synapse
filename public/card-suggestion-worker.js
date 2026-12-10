@@ -1,5 +1,8 @@
 'use strict';
-const directory = '/_local-card-suggestions/';
+const directory = typeof publishedCardSuggestionDirectory === 'string'
+    ? publishedCardSuggestionDirectory : '/_local-card-suggestions/';
+const bundledMatching = typeof loadBundledCardMatching === 'function';
+const startupParts = typeof publishedCardSuggestionParts === 'object' ? publishedCardSuggestionParts : undefined;
 let index;
 let priority;
 let hot;
@@ -14,7 +17,7 @@ function loadMatching() {
     // 우선 후보는 미리 계산되어 있으므로 카드명 비교 라이브러리를 기다리지 않습니다.
     self.window = self;
     try {
-        if (typeof loadBundledCardMatching === 'function') {
+        if (bundledMatching) {
             loadBundledCardMatching();
             return;
         }
@@ -29,11 +32,54 @@ function prepareMatching() {
     return matching ??= Promise.resolve().then(loadMatching);
 }
 
-function prefetchIndex(priority) {
-    nativeIndex ??= fetch(directory + 'startup-index', { priority }).catch(() => undefined);
+async function fetchStartupParts(priority) {
+    const { generation, columns, total, segments } = startupParts;
+    const bytes = new Uint8Array(total);
+    const controller = new AbortController();
+    try {
+        const responses = await Promise.all(segments.map(async ({ file, offset, length }) => {
+            const response = await fetch(directory + file, { priority, signal: controller.signal });
+            if (!response.ok || response.headers.get('x-ygo-suggestion-generation') !== generation
+                || response.headers.get('x-ygo-suggestion-index') !== columns || !response.body) {
+                throw Error('카드 추천 색인 분할 파일 버전이 일치하지 않습니다.');
+            }
+            const reader = response.body.getReader();
+            let written = 0;
+            try {
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    if (value.length > length - written) throw Error('카드 추천 색인 분할 파일이 너무 깁니다.');
+                    bytes.set(value, offset + written);
+                    written += value.length;
+                }
+                if (written !== length) throw Error('카드 추천 색인 분할 파일 길이가 일치하지 않습니다.');
+            } finally {
+                reader.releaseLock();
+            }
+            return response;
+        }));
+        return { response: responses[0], bytes: bytes.buffer };
+    } catch {
+        controller.abort();
+    }
 }
 
-if (typeof loadBundledCardMatching === 'function') prefetchIndex('high');
+function fetchNativeStartupIndex(priority) {
+    return fetch(directory + 'startup-index', { priority }).then(async response => {
+        if (!bundledMatching || !response.ok) return { response };
+        // 불변 운영 파일은 메인 스레드의 초기화 메시지를 기다리는 동안 본문을 읽을 수 있습니다.
+        return { response, bytes: await response.arrayBuffer() };
+    }).catch(() => undefined);
+}
+
+function prefetchIndex(priority) {
+    nativeIndex ??= startupParts
+        ? fetchStartupParts(priority).then(result => result ?? fetchNativeStartupIndex(priority))
+        : fetchNativeStartupIndex(priority);
+}
+
+if (bundledMatching) prefetchIndex('high');
 
 function publishBoosts(type) {
     const { groupedNames, registeredNames, numbers, boosts } = preferred;
@@ -83,13 +129,13 @@ async function loadIndex(manifest, matchingReady) {
     const prefetched = nativeIndex;
     nativeIndex = undefined;
     if (prefetched) {
-        const response = await prefetched;
+        const { response, bytes } = (await prefetched) ?? {};
         const name = response?.headers.get('x-ygo-suggestion-index');
         if (response?.ok && name === manifest.indexColumns && /^index-columns-(?:v2-)?[0-9a-f]{20}\.txt$/.test(name)) {
             try {
-                const bytes = await response.arrayBuffer();
+                const buffer = bytes ?? await response.arrayBuffer();
                 await matchingReady;
-                return YgoCardSuggestionIndexData.unpackBinaryIndex(bytes, manifest.counts, true);
+                return YgoCardSuggestionIndexData.unpackBinaryIndex(buffer, manifest.counts, true);
             } catch {
                 // 빠른 경로가 실패하면 매니페스트의 파일을 다시 확인합니다.
             }

@@ -2937,7 +2937,9 @@ function toggleSearchWrapper(isOpen, { immediate = false, measureOnOpen = false 
                 wrapper.style.setProperty('--dropdown-height', height);
             }
         };
-        if (openingCandidates) updateHeight();
+        // 최근 검색이 높이를 정하기 전에 첫 후보가 오면 다음 프레임을 기다리지 않는다.
+        const hasTargetHeight = Number.parseFloat(wrapper.style.getPropertyValue('--dropdown-height')) > 0;
+        if (openingCandidates || (measureOnOpen && !hasTargetHeight)) updateHeight();
         else wrapper._dropdownHeightFrame = requestAnimationFrame(updateHeight);
         return;
     }
