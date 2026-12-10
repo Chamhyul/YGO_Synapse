@@ -6,7 +6,7 @@
  */
 
 const { onRequest } = require("firebase-functions/v2/https");
-const { db, admin } = require("../../config/firebase");
+const { admin } = require("../../config/firebase");
 const { setCors, verifyAdmin } = require("../../utils/auth");
 const { createNoticeService, createStorageNoticeStore } = require('../../services/noticeService');
 const { forwardAdminRequest } = require('../../services/adminActionTransport');

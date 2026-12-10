@@ -463,7 +463,6 @@ async function _crawlDetail(detailLink, foundLocale, validLocales, type, origina
 
   // [메모리 최적화] 카드 메타 데이터 추출이 완료되었으므로 거대한 원본 HTML 텍스트 배열 참조를 즉시 해제
   // 인덱스 갱신 시점 전에 가비지 컬렉션이 거대한 HTML 문자열을 비울 수 있도록 명시적 null 처리
-  let detailHtmlsCount = detailHtmls.length;
   detailHtmls.length = 0;
 
   const cidMatch = detailLink ? String(detailLink).match(/cid=(\d+)/) : null;

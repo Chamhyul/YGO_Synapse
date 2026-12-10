@@ -126,11 +126,10 @@
             : `${result.failCount}건을 처리하지 못했습니다.`;
         const notice = query('[data-result-notice]');
         const serverFailure = items.some(item => item.failReason === 'server_error');
-        notice.hidden = !(unconfirmed || serverFailure || options.errorMessage || options.fullSynced);
+        notice.hidden = !(unconfirmed || serverFailure || options.errorMessage);
         notice.className = serverFailure && !unconfirmed ? 'color-text-red' : 'color-text-001';
         notice.textContent = unconfirmed ? '처리 결과를 확인할 수 없습니다. 보유 현황을 확인한 뒤 다시 시도해주세요.'
             : serverFailure ? '서버 처리에 실패했습니다. 입력한 카드는 재시도할 수 있도록 유지합니다.' : options.errorMessage || '';
-        if (options.fullSynced) notice.textContent += `${notice.textContent ? ' ' : ''}외부 수정이 감지되어 전체 동기화가 진행되었습니다.`;
         query('.ui-result-list').innerHTML = result.summaryHTML;
         const rest = query('[data-result-rest]');
         rest.hidden = !result.restQty;

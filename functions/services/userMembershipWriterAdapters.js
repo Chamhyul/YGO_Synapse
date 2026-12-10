@@ -11,7 +11,6 @@ const { checkProfileKey } = require('./userProfileWriterAdapters');
 const { content, fingerprint } = require('./userMigrationRehearsal');
 const clone = value => decodeValue(encodeValue(value));
 const fail = code => Object.assign(new Error('멤버십 인증의 저장 영수증과 전환 상태를 확인해 주세요.'), { code });
-const absent = key => ({ key, exists: false, token: '0' });
 function checkVerificationKey(key) {
   const match = typeof key === 'string' && /^verification\/(discord|youtube)\/(.+)$/.exec(key);
   if (!match) throw fail('MEMBERSHIP_WRITER_INVALID_KEY');

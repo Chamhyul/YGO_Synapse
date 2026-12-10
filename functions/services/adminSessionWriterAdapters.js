@@ -1,5 +1,5 @@
 'use strict';
-const { encodeKey, decodeKey, encodeValue, decodeValue } = require('./user-storage/codec');
+const { decodeKey, encodeValue, decodeValue } = require('./user-storage/codec');
 const { createRecordStore, checkCommitReceipt } = require('./user-storage/recordStore');
 const { createStorageAccess } = require('./user-storage/storageAccess');
 const { sessionValue, checkHash, IDLE_MS } = require('./user-storage/adminSessionStore');

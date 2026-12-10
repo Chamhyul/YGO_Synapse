@@ -11,7 +11,7 @@
   "routes/illustrationDelivery.js": "20db04cd2151c842fb031310f63f175f1c58379b306c357a7964215f34a90a66",
   "routes/pack.js": "0d230318b809372116a25bb9e29d8fcb3549fd1cc3bbe9b33d1a12aa290b6a54",
   "schedules/autoCrawler.js": "4ed365010d3410c85204cde6bfaa805d85f4f0a057a2021cedd43bd381a49b83",
-  "scrapers/cardScraper.js": "99625c5c3aef7bb0bb02207f72c9438080cc18986958fe428d5361a3400cadaf",
+  "scrapers/cardScraper.js": "474835dfe9dd0454e15fe361beb935c7a04896711bfb39efcedd64b832a48f49",
   "services/autoCrawlerService.js": "59e96374685f05a2cdc48dd3b0012750595d63a7847be333279b09c892cbee90",
   "services/cardApiAccess.js": "b43195ebeb401e6fd79472553992cf539de840c7dce11a939af6e4b349b718bd",
   "services/cardIllustrationsMigrationService.js": "d61c9d469ca5c8c73eb5eb2394d0b5f8ae55575e4f71a96901c70b1f7995f90f",
@@ -55,5 +55,5 @@
   "services/publicReadTransport.js": "e0fdb07528b4b162ba50cfe167dd2b4a175b36de3e934384f71589357fdb974f",
   "utils/auth.js": "23244133800df5b159db936a5d44af8c547a1785d549dbd32140454368f5232c",
   "manifest.json": "294863335ca1b27ea7b22679c0043c7a435af477a9df4d506b125dec94097b6d",
-  "release.json": "143e5c999d29002842de0305a72427921e86cb6d332db628661e632ad177a882"
+  "release.json": "1f56664f02e18805a3a8cc68fa2ea05bc6d71c8c5698ea822e21af9dd21a31e3"
 }

@@ -2967,11 +2967,8 @@ function initPageAdd() {
 
 function adjustAddCount(delta) {
     FormRowStore.addCount = Math.max(1, FormRowStore.addCount + delta);
-    const label = `${FormRowStore.addCount}장`;
-    const mobile = document.getElementById('add-count');
-    const desktop = document.getElementById('add-count-desktop');
-    if (mobile) mobile.innerText = label;
-    if (desktop) desktop.innerText = label;
+    const count = document.getElementById('add-count-desktop');
+    if (count) count.innerText = FormRowStore.addCount + '장';
 }
 
 function addMultipleRows(e) {
@@ -3021,14 +3018,9 @@ function initPageDiscard() {
 }
 
 function adjustDiscardCount(delta) {
-    FormRowStore.discardCount += delta;
-    if (FormRowStore.discardCount < 1) FormRowStore.discardCount = 1;
-    
-    const el = document.getElementById('add-discard-count');
-    if (el) el.innerText = FormRowStore.discardCount + "장";
-    
-    const elDesktop = document.getElementById('add-discard-count-desktop');
-    if (elDesktop) elDesktop.innerText = FormRowStore.discardCount + "장";
+    FormRowStore.discardCount = Math.max(1, FormRowStore.discardCount + delta);
+    const count = document.getElementById('add-discard-count-desktop');
+    if (count) count.innerText = FormRowStore.discardCount + '장';
 }
 
 function addMultipleDiscardRows(e) {
@@ -4817,19 +4809,11 @@ function settleManagementRows(rows, response, errorMessage = '') {
     return results;
 }
 
-function showResultModal(successCount, successQty, detailLog, errorMsg, isFullSynced) {
-    showManagementResult('add', detailLog, errorMsg, isFullSynced);
-}
-
-function showDiscardResultModal(successCount, successQty, detailLog, errorMsg, isFullSynced) {
-    showManagementResult('discard', detailLog, errorMsg, isFullSynced);
-}
-
-function showManagementResult(operation, items, errorMessage, fullSynced) {
+function showManagementResult(operation, items, errorMessage) {
     const modal = document.getElementById(`${operation}-result-modal`);
     AppManagementResults.render(modal, items, {
         formatIllustration: IllustrationImages.label,
-        formatRarity: getLocalizedRarity, errorMessage, fullSynced
+        formatRarity: getLocalizedRarity, errorMessage
     });
     AppManagementResults.setView(modal, UserStore.settings.isDetailMode ? 'detail' : 'summary');
     getAppModal(modal).open();
@@ -4882,8 +4866,6 @@ async function handleContinueDiscard() {
 async function submitPageEntries() {
     if (!requireInventoryReady()) return;
     if (managementRequestPending) return;
-    const submitBtn = document.getElementById('add-submit-main-btn');
-    if (submitBtn && submitBtn.classList.contains('disabled')) return;
 
     const entries = [];
     const isMobile = document.documentElement.classList.contains('is-mobile-device');
@@ -4951,7 +4933,6 @@ async function submitPageEntries() {
     const validRows = [];
     const detailLog = [];
     const submittedRows = [];
-    let successCount = 0; let successQty = 0;
 
     entries.forEach(item => {
         const no = item.no;
@@ -5021,20 +5002,15 @@ async function submitPageEntries() {
     if (validRows.length > 0) {
         const response = await requestManagementOperation('addCards', { rows: validRows }, submittedRows, '등록 중...');
         if (!response) return;
-        const totals = AppManagementResults.summarize(detailLog);
-        showResultModal(totals.successCount, totals.totalQty, detailLog, (response.resultUnconfirmed || !response.success) ? response.message : null);
+        showManagementResult('add', detailLog, (response.resultUnconfirmed || !response.success) ? response.message : null);
     } else if (detailLog.length > 0) {
-        showResultModal(0, 0, detailLog);
-    } else {
-        // [토스트 삭제] UI 모달에서 안내되므로 제거
+        showManagementResult('add', detailLog);
     }
 }
 
 async function submitDiscardEntries() {
     if (!requireInventoryReady()) return;
     if (managementRequestPending) return;
-    const submitBtn = document.getElementById('discard-submit-main-btn');
-    if (submitBtn && submitBtn.classList.contains('disabled')) return;
 
     const entries = [];
     const isMobile = document.documentElement.classList.contains('is-mobile-device');
@@ -5082,7 +5058,6 @@ async function submitDiscardEntries() {
     const validRows = [];
     const detailLog = [];
     const submittedRows = [];
-    let successCount = 0; let successQty = 0;
     let hasFail = false;
 
     entries.forEach(item => {
@@ -5138,14 +5113,13 @@ async function submitDiscardEntries() {
     }
 
     if (validRows.length === 0 && hasFail) {
-        showDiscardResultModal(0, 0, detailLog);
+        showManagementResult('discard', detailLog);
         return;
     }
 
     const response = await requestManagementOperation('discardCards', { discards: validRows }, submittedRows, '카드 제거 중...');
     if (!response) return;
-    const totals = AppManagementResults.summarize(detailLog);
-    showDiscardResultModal(totals.successCount, totals.totalQty, detailLog, (response.resultUnconfirmed || !response.success) ? response.message : null);
+    showManagementResult('discard', detailLog, (response.resultUnconfirmed || !response.success) ? response.message : null);
 
 }
 
@@ -6986,7 +6960,6 @@ function applyAccountData(res) {
     }
 
     applyMembershipStatus(membership);
-    if (typeof updateAuthUI === 'function') updateAuthUI(UserStore.user);
 
     // Firestore 직접 조회를 제거하고 서버 API 응답(res)의 데이터로 UI 업데이트 진행
     const userData = {
@@ -7507,15 +7480,10 @@ function initPageMove() {
         }
     }
 }
-function adjustMoveCount(delta) { 
-    FormRowStore.moveCount += delta; 
-    if (FormRowStore.moveCount < 1) FormRowStore.moveCount = 1; 
-    
-    const el = document.getElementById('add-move-count');
-    if (el) el.innerText = FormRowStore.moveCount + "장";
-    
-    const elDesktop = document.getElementById('add-move-count-desktop');
-    if (elDesktop) elDesktop.innerText = FormRowStore.moveCount + "장";
+function adjustMoveCount(delta) {
+    FormRowStore.moveCount = Math.max(1, FormRowStore.moveCount + delta);
+    const count = document.getElementById('add-move-count-desktop');
+    if (count) count.innerText = FormRowStore.moveCount + '장';
 }
 
 
@@ -8605,7 +8573,7 @@ function setupCustomDropdown(wrapper, changeCallback) {
     const isAutoLocation = wrapper.id === 'wrap-auto-loc';
     const input = isAutoLocation
         ? wrapper.querySelector('.auto-location__input')
-        : wrapper.querySelector('.custom-input') ?? wrapper.querySelector('.manage-footer__location-input');
+        : wrapper.querySelector('.custom-input');
     const optionClass = isAutoLocation ? 'auto-location__option color-type000' : 'custom-option';
     const isFreeType = wrapper.dataset.type === 'free';
     const isRarity = input.dataset.field === 'rare';
@@ -8745,15 +8713,9 @@ function setupCustomDropdown(wrapper, changeCallback) {
         const normalizedQuery = query.replace(/\s+/g, '').toLowerCase();
         let filtered = rawData;
 
-        if (input.classList.contains('move-card-to') || input.classList.contains('desktop-card-to') || input.id === 'rename-to-input') {
-            let fromVal = "";
-            if (input.classList.contains('move-card-to') || input.classList.contains('desktop-card-to')) {
-                const row = getRowFromInput(input);
-                const fromInput = row ? row.querySelector('.move-card-from, .desktop-card-loc, [data-field="loc"]') : null;
-                fromVal = fromInput ? fromInput.value : "";
-            } else {
-                const fromInput = document.getElementById('rename-from-input'); fromVal = fromInput ? fromInput.value : "";
-            }
+        if (input.classList.contains('move-card-to') || input.classList.contains('desktop-card-to')) {
+            const row = getRowFromInput(input);
+            const fromVal = row?.querySelector('.move-card-from, .desktop-card-loc, [data-field="loc"]')?.value;
             if (fromVal) { filtered = filtered.filter(opt => opt.val !== fromVal); }
         }
 
@@ -8776,8 +8738,6 @@ function setupCustomDropdown(wrapper, changeCallback) {
                 input.classList.contains('move-card-to') ||
                 input.classList.contains('desktop-card-to')) {
                 noResultText = '새로운 보관 위치 추가';
-            } else if (input.id === 'rename-to-input') {
-                noResultText = '새로운 위치';
             }
             li.innerText = noResultText;
             localDropdown.appendChild(li);
@@ -9264,9 +9224,6 @@ function handleMoveLocChange(input) {
         renderMobileCards();
     }
 }
-function showMoveResultModal(moves, isFullSynced) {
-    showManagementResult('move', moves, null, isFullSynced);
-}
 
 async function finishMoveProcess() {
     const modal = document.getElementById('move-result-modal');
@@ -9313,8 +9270,6 @@ async function finishMoveProcess() {
 async function submitMoveEntries() {
     if (!requireInventoryReady()) return;
     if (managementRequestPending) return;
-    const submitBtn = document.getElementById('move-submit-main-btn');
-    if (submitBtn && submitBtn.classList.contains('disabled')) return;
 
     const entries = [];
     const isMobile = document.documentElement.classList.contains('is-mobile-device');
@@ -9405,11 +9360,11 @@ async function submitMoveEntries() {
         toggleAuthModal(true);
         return;
     }
-    if (failCount === moves.length) { showMoveResultModal(moves); return; }
+    if (failCount === moves.length) { showManagementResult('move', moves); return; }
 
     const pendingMoves = moves.filter(move => move.status === 'pending');
     const response = await requestManagementOperation('moveCards', { moves: pendingMoves }, submittedRows, '카드 이동 중...');
-    if (response) showMoveResultModal(moves);
+    if (response) showManagementResult('move', moves);
 
 }
 
@@ -9451,7 +9406,7 @@ async function submitBulkMoveEntries() {
     const response = await requestManagementOperation('moveCards', { moves }, moves.map(log => ({ log })), '카드 일괄 이동 중...');
     if (!response) return;
     if (moves.every(move => move.status === 'success')) toggleRenameMode();
-    showMoveResultModal(moves);
+    showManagementResult('move', moves);
 
 }
 
@@ -12292,8 +12247,6 @@ function handleManageUI(mode, preserveInputNodes = false) {
     // [통합] 공통 하단 푸터 업데이트
     updateManageFooter(mode);
 
-    if (typeof resizeGrid === 'function') resizeGrid();
-
     // 검색에서 돌아올 때는 공백·원시 값·선택 상태까지 작성 중인 노드를 유지한다.
     if (preserveInputNodes) {
         measureDeferredCardWidths(document.getElementById(targetId));
@@ -15126,16 +15079,6 @@ function savePendingFormData() {
         payload.data.rows = rows;
     }
 
-    if (UIStore.mode === 'move') {
-        if (typeof isRenameMode !== 'undefined' && isRenameMode) {
-            payload.data.isRenameMode = true;
-            const renameFrom = document.getElementById('rename-from-input');
-            const renameTo = document.getElementById('rename-to-input');
-            payload.data.renameFromVal = renameFrom ? renameFrom.value.trim() : '';
-            payload.data.renameToVal = renameTo ? renameTo.value.trim() : '';
-        }
-    }
-
     try {
         sessionStorage.setItem('pending_action_data', JSON.stringify(payload));
     } catch (e) {
@@ -15169,7 +15112,7 @@ function restorePendingFormData() {
 
     switchToMode(payload.mode, true);
     const rows = payload.data?.rows;
-    if (!Array.isArray(rows) || (!rows.length && !payload.data.isRenameMode)) {
+    if (!Array.isArray(rows) || !rows.length) {
         sessionStorage.removeItem('pending_action_data');
         return;
     }
@@ -15186,18 +15129,8 @@ function restorePendingFormData() {
             cardData: null
         }));
 
-        if (payload.mode === 'move' && payload.data.isRenameMode) {
-            isRenameMode = true;
-            const renameFrom = document.getElementById('rename-from-input');
-            const renameTo = document.getElementById('rename-to-input');
-            if (renameFrom && payload.data.renameFromVal) renameFrom.value = payload.data.renameFromVal;
-            if (renameTo && payload.data.renameToVal) renameTo.value = payload.data.renameToVal;
-        }
-
-        if (dataArray.length) {
-            if (document.documentElement.classList.contains('is-mobile-device')) renderMobileCardsFromData(dataArray);
-            else renderDesktopCardsFromData(dataArray);
-        }
+        if (document.documentElement.classList.contains('is-mobile-device')) renderMobileCardsFromData(dataArray);
+        else renderDesktopCardsFromData(dataArray);
         updateManageFooter(payload.mode);
         sessionStorage.removeItem('pending_action_data');
         showToast('이전 입력 데이터가 복원되었습니다.', 'toast-info');

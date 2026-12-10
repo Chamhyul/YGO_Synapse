@@ -14,11 +14,10 @@ const client=(()=>{
  for(const key of ['items','locations','profile','generation','preferences','account','inventoryState','hasProfile'])Object.defineProperty(state,key,{get:()=>store.aliases[key],set:value=>{store.aliases[key]=value;}});
  Object.defineProperty(state,'cards',{get:()=>[...store.root.catalog.cards.values()],set:cards=>{store.root.catalog.cards=new Map(cards.map(card=>[String(card.cid),card]));store.changed();}});
  const putCard=card=>{store.root.catalog.cards.set(String(card.cid),card);store.changed();};
- let inventoryRefresh = 0, refreshedInventory = 0, snapshotRevision = '0', resetEpoch = 0;
+ let inventoryRefresh = 0, refreshedInventory = 0, resetEpoch = 0;
  let membershipRequest;
  const older = (a,b) => BigInt(a) < BigInt(b);
  const locales=['ko','ja','ae','cn','en','de','fr','it','es','pt'];
- const regionNames=['한국','일본','아시아','중국','영어권','독일','프랑스','이탈리아','스페인','포르투갈'];
  const numberCounts = new Map();
  const numberKey = p => p.number && numberCounts.get(p.number) === 1
   ? p.number
@@ -229,7 +228,6 @@ const client=(()=>{
  }
  function receive(value){
   store.commit({...value,account:value.membership?{accountRole:value.accountRole,membership:value.membership,sourceMembership:value.sourceMembership,membershipClaims:value.membershipClaims,claimsPending:value.claimsPending}:state.account});
-  snapshotRevision=value.profile.revision;
  }
 
  function delta(value){
@@ -237,7 +235,7 @@ const client=(()=>{
   if(BigInt(value.revision)>BigInt(state.profile.revision)+1n)inventoryRefresh++;
   for(const id of value.deleted||[])state.items.delete(id);
   for(const item of value.changed||[])state.items.set(item.id,item);
-  state.profile.revision=value.revision;snapshotRevision=value.revision;
+  state.profile.revision=value.revision;
  }
  function applyImportDelta({ inventoryDelta:change, importedItems }){
   if(!change || (change.version!==undefined && change.version!==2) || !state.profile || state.pending.size || refreshedInventory!==inventoryRefresh
@@ -277,7 +275,6 @@ const client=(()=>{
   for(const item of imported)state.items.set(item.id,item);
   state.locations=[...locations.values()].sort((a,b)=>a.position-b.position);
   state.profile.revision=change.revision;
-  snapshotRevision=change.revision;
   return true;
  }
  async function inventorySnapshot(){
@@ -787,7 +784,6 @@ const client=(()=>{
      state.locations=state.locations.filter(entry=>entry.id!==target.id);
      for(const item of state.items.values())if(item.locationId===target.id)state.items.delete(item.id);
      state.profile.revision=value.revision;
-     snapshotRevision=value.revision;
     }else{
      inventoryRefresh++;
      await inventorySnapshot();
@@ -979,7 +975,7 @@ const client=(()=>{
     if(older(state.profile.revision,value.revision)){
      resetEpoch++;
      state.pending.clear();
-     state.items.clear();state.locations=[];state.profile.revision=value.revision;snapshotRevision=value.revision;
+     state.items.clear();state.locations=[];state.profile.revision=value.revision;
     }
     inventoryRefresh++;
    }
