@@ -163,9 +163,41 @@
         return searchPools(query, field, limit, index, names, numbers);
     }
 
+    function postingRow(table, key) {
+        if (key.length > table.keyWidth) return -1;
+        const first = ((key.charCodeAt(0) << 16) | key.charCodeAt(1)) >>> 0;
+        const last = ((key.charCodeAt(2) << 16) | key.charCodeAt(3)) >>> 0;
+        let low = 0;
+        let high = table.keyCount - 1;
+        while (low <= high) {
+            const row = (low + high) >>> 1;
+            const offset = row * table.keyWidth * 2;
+            const difference = first - table.dictionary.getUint32(offset)
+                || (table.keyWidth === 4 ? last - table.dictionary.getUint32(offset + 4) : 0);
+            if (difference === 0) return row;
+            if (difference < 0) high = row - 1;
+            else low = row + 1;
+        }
+        return -1;
+    }
+
+    function postingSize(table, key) {
+        if (table.keys) return table.keys[key]?.[2];
+        const row = postingRow(table, key);
+        if (row >= 0) return table.ranges.getUint32((table.keyCount + row) * 4, true);
+    }
+
     function* decodePostings(index, key) {
         if (!key) return;
-        const [start, end] = index.keys[key];
+        let start, end;
+        if (index.keys) {
+            [start, end] = index.keys[key];
+        } else {
+            const row = postingRow(index, key);
+            if (row < 0) return;
+            start = index.ranges.getUint32(row * 4, true);
+            end = row + 1 < index.keyCount ? index.ranges.getUint32((row + 1) * 4, true) : index.bytes.length;
+        }
         let id = 0;
         let delta = 0, shift = 0;
         for (let i = start; i < end; i++) {
@@ -185,9 +217,9 @@
     function searchPackedIndex(input, field, limit, index) {
         const query = normalize(input);
         if (!query) return [];
-        const read = (postings, keys) => decodePostings(postings, selectKey(keys, key => postings.keys[key]?.[2]));
+        const read = (postings, keys) => decodePostings(postings, selectKey(keys, key => postingSize(postings, key)));
         const names = field === 'no' ? [] : withJamoPostings(read(index.namePostings, pairs(query, 'name')), query,
-            key => index.nameJamoPostings.keys[key]?.[2], key => decodePostings(index.nameJamoPostings, key));
+            key => postingSize(index.nameJamoPostings, key), key => decodePostings(index.nameJamoPostings, key));
         const numbers = field === 'name' ? [] : read(index.numberPostings, pairs(query, 'number'));
         return searchPools(query, field, limit, index, names, numbers);
     }
@@ -242,32 +274,58 @@
         }
     }
 
-    function readRows(table, expectedCount, take, deriveKey) {
+    function readRows(table, expectedCount, take, layout) {
         if (table?.count !== expectedCount) throw Error('카드 추천 색인 후보 수가 일치하지 않습니다.');
         const length = table.count;
         const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        const columns = view(take(length * (deriveKey ? 12 : 16)));
+        const compact = layout === 3;
+        const prefixStride = compact ? (table.prefixStride ?? 0) : 0;
+        if (prefixStride !== 0 && (!Number.isSafeInteger(prefixStride) || prefixStride < 2)) {
+            throw Error('카드 추천 색인 문자열 묶음을 확인할 수 없습니다.');
+        }
+        const deriveKey = compact || layout === 2;
+        const lengths = compact ? view(take(length * 2)) : null;
+        const columns = view(take(length * (compact ? 8 : deriveKey ? 12 : 16)));
         const strings = take(table.stringLength);
-        const stringView = view(strings);
+        const stringView = compact ? null : view(strings);
         const variants = view(take(table.variantLength));
         const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
         const values = [], keys = [];
+        let offsets;
+        if (lengths) {
+            offsets = new Uint32Array(length + 1);
+            let offset = 0;
+            for (let row = 0; row < length; row++) {
+                offset += prefixStride ? lengths.getUint8(row * 2) : lengths.getUint16(row * 2, true);
+                offsets[row + 1] = offset;
+            }
+            if (offset !== strings.length) throw Error('카드 추천 색인 문자열 길이가 일치하지 않습니다.');
+        }
         function textAt(offset) {
             const end = offset + 4 + stringView.getUint32(offset, true);
             if (end > strings.length) throw Error('카드 추천 색인 문자열 길이가 일치하지 않습니다.');
             return decoder.decode(strings.subarray(offset + 4, end));
         }
         const numberAt = (row, column) => columns.getInt32((length * column + row) * 4, true);
-        const valueAt = row => values[row] ??= textAt(numberAt(row, 0));
+        function compactValueAt(row) {
+            const suffix = decoder.decode(strings.subarray(offsets[row], offsets[row + 1]));
+            const prefix = prefixStride ? lengths.getUint8(row * 2 + 1) : 0;
+            if (!prefix) return suffix;
+            const distance = row % prefixStride;
+            if (!distance) throw Error('카드 추천 색인 공통 앞부분을 확인할 수 없습니다.');
+            return valueAt(row - distance).slice(0, prefix) + suffix;
+        }
+        const valueAt = compact ? row => values[row] ??= compactValueAt(row)
+            : row => values[row] ??= textAt(numberAt(row, 0));
         function keyAt(row) {
             if (keys[row] !== undefined) return keys[row];
             if (deriveKey) return keys[row] = normalize(valueAt(row));
             const offset = numberAt(row, 1);
             return keys[row] = offset < 0 ? valueAt(row).toLowerCase() : textAt(offset);
         }
-        const dateAt = row => numberAt(row, deriveKey ? 2 : 3);
+        const dateAt = row => numberAt(row, compact ? 1 : deriveKey ? 2 : 3);
         function at(row) {
-            const cid = numberAt(row, deriveKey ? 1 : 2);
+            const cid = numberAt(row, compact ? 0 : deriveKey ? 1 : 2);
             const date = dateAt(row);
             const result = [valueAt(row), keyAt(row), cid || null];
             if (date) result.push(date);
@@ -303,14 +361,20 @@
             return segment;
         }
         if (columnIndex) {
-            const deriveKey = packed.rowLayout === 2;
-            packed.names = readRows(packed.names, counts.names, take, deriveKey);
-            packed.numbers = readRows(packed.numbers, counts.numbers, take, deriveKey);
+            packed.names = readRows(packed.names, counts.names, take, packed.rowLayout);
+            packed.numbers = readRows(packed.numbers, counts.numbers, take, packed.rowLayout);
         } else {
             checkCounts(packed, counts);
         }
         for (const table of [packed.namePostings, packed.nameJamoPostings, packed.numberPostings]) {
-            if (!table?.keys) throw Error('카드 추천 색인 행 목록을 확인할 수 없습니다.');
+            if (!table?.keys) {
+                if (!Number.isInteger(table?.keyCount) || table.keyCount < 0 || ![2, 4].includes(table.keyWidth)) {
+                    throw Error('카드 추천 색인 행 목록을 확인할 수 없습니다.');
+                }
+                const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+                table.dictionary = view(take(table.keyCount * table.keyWidth * 2));
+                table.ranges = view(take(table.keyCount * 8));
+            }
             const segment = take(table.length);
             table.bytes = columnIndex ? segment : segment.slice();
         }

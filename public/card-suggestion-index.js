@@ -1,4 +1,4 @@
-// 로컬 5005에서만 공개 카드 추천 스냅샷을 준비합니다.
+// 브라우저에서 공개 카드 추천 스냅샷을 준비합니다.
 (function (root) {
     const startup = root.YgoCardSuggestionStartup;
     if (!startup) return;

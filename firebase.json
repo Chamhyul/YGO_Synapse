@@ -55,7 +55,7 @@
         "headers": [
           {
             "key": "Cache-Control",
-            "value": "no-cache, max-age=0, must-revalidate"
+            "value": "public, max-age=0, s-maxage=120, must-revalidate"
           }
         ]
       },
@@ -64,7 +64,7 @@
         "headers": [
           {
             "key": "Cache-Control",
-            "value": "no-cache, max-age=0, must-revalidate"
+            "value": "public, max-age=0, s-maxage=120, must-revalidate"
           }
         ]
       },
