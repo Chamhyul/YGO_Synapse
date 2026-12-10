@@ -1,6 +1,27 @@
 'use strict';
 const cheerio=require('cheerio'),{clean,locales}=require('./parser.cjs');
 const {officialDate}=require('./release.cjs');
+const officialOrigin='https://www.db.yugioh-card.com';
+const unknownPackReleaseDate='1990-01-01';
+
+function catalogReleaseDates($,locale){
+ const dates=new Map();
+ $('#update_list .t_row').each((_,element)=>{
+  const row=$(element),pids=new Set();
+  row.find('input.link_value').each((_,input)=>{
+   const value=$(input).val();
+   if(!value)return;
+   const url=new URL(value,officialOrigin),params=url.searchParams;
+   const pid=params.get('pid'),linkLocale=params.get('request_locale');
+   if(url.origin===officialOrigin&&url.pathname==='/yugiohdb/card_search.action'&&params.get('ope')==='1'
+    &&/^\d{1,20}$/.test(pid||'')&&(!linkLocale||linkLocale===locale))pids.add(pid);
+  });
+  const date=officialDate(clean(row.find('.time').text()).replaceAll('/','-'));
+  const releaseDate=pids.size===1&&date!==unknownPackReleaseDate?date:null;
+  for(const pid of pids)dates.set(pid,!dates.has(pid)||dates.get(pid)===releaseDate?releaseDate:null);
+ });
+ return dates;
+}
 function publicationStatus(title,locale){
  const preview=/preview|vista previa|amostra|prévia|anteprima|vorschau|aperçu|apercu|先行|一部.*公開|일부.*공개|미리보기|预览|預覽|抢先|搶先/i.test(title);
  let date=null,m=title.match(/(\d{4})[-/.年]\s*(\d{1,2})[-/.月]\s*(\d{1,2})/);
@@ -12,11 +33,12 @@ function parseCatalog(html,locale){
  if(!locales.includes(locale))throw Error('INVALID_CRAWL_TARGET');
  const $=cheerio.load(html),packs=new Map();
  if(!$('#card_list_1,#card_list_3,#update_list').length)throw Error('OFFICIAL_PACK_CATALOG_INCOMPLETE');
+ const dates=catalogReleaseDates($,locale);
  $('.main').each((_,element)=>{const el=$(element),link=el.find('input.link_value').val();if(!link)return;
-  const url=new URL(link,'https://www.db.yugioh-card.com'),pid=url.searchParams.get('pid'),name=clean(el.find('p').text());
+  const url=new URL(link,officialOrigin),pid=url.searchParams.get('pid'),name=clean(el.find('p').text());
   if(!pid||!/^\d{1,20}$/.test(pid)||!name)throw Error('OFFICIAL_PACK_ENTRY_INVALID');
   const previous=packs.get(pid);if(previous&&previous.name!==name)throw Error('OFFICIAL_PACK_NAME_CONFLICT');
-  packs.set(pid,{pid,locale,name});
+  packs.set(pid,{pid,locale,name,releaseDate:dates.get(pid)??null});
  });
  if(!packs.size)throw Error('OFFICIAL_PACK_CATALOG_EMPTY');return [...packs.values()];
 }

@@ -51,6 +51,15 @@ async function runPacks({id,targets,journal,collectCard=collect,store,finish,fet
  }catch(e){state.status=['OFFICIAL_RATE_OR_ACCESS_DENIED','CRAWL_REQUEST_LIMIT'].includes(safe(e))?'paused':'incomplete';state.error=safe(e);log(JSON.stringify({stage:'pack-batch-failed',code:state.error}));}
  await save();return state;
 }
+async function recordPackReleaseDates(pool,packs){
+ const dated=packs.filter(pack=>pack.releaseDate);
+ if(!dated.length)return;
+ await pool.query(`insert into catalog.packs as p(pid,locale,name,release_date)
+  select pid,locale,name,"releaseDate" from jsonb_to_recordset($1::jsonb)
+   as entries(pid text,locale text,name text,"releaseDate" date)
+  on conflict(pid,locale) do update set release_date=excluded.release_date,updated_at=now()
+  where p.release_date is distinct from excluded.release_date`,[JSON.stringify(dated)]);
+}
 async function finishPack(pool,pack){const c=await pool.connect();try{
  await c.query('begin');
  const found=(await c.query(`select c.cid from catalog.cards c join catalog.card_localizations l on l.cid=c.cid and l.locale=$2 where c.cid=any($1::integer[]) and exists(select from catalog.card_printings p where p.cid=c.cid and p.pid=$3 and p.locale=$2 and (c.cid=any($4::integer[]) or exists(select from catalog.printing_variants v where v.printing_id=p.id and v.is_active)))`,[pack.cids,pack.locale,pack.pid,pack.pendingCids||[]])).rows.map(r=>r.cid);
@@ -77,4 +86,4 @@ async function main(){
  }finally{if(locked)await lock.query('select pg_advisory_unlock(941052,1)');lock.release();await pool.end();}
 }
 if(require.main===module)main().catch(e=>{console.error(JSON.stringify({stage:'pack-batch-failed',code:safe(e)}));process.exitCode=1;});
-module.exports={packTargets,runPacks,finishPack};
+module.exports={packTargets,runPacks,finishPack,recordPackReleaseDates};

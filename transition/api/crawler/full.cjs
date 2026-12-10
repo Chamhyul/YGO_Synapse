@@ -1,6 +1,6 @@
 'use strict';
-const {collect,createLimiter,requestHtml}=require('./fetch.cjs'),{parseCatalog,parsePackPage}=require('./pack-parser.cjs');
-const {locales}=require('./parser.cjs'),{writeSnapshot}=require('./writer.cjs'),{finishPack}=require('./packs.cjs');
+const {createLimiter,requestHtml}=require('./fetch.cjs'),{parseCatalog,parsePackPage}=require('./pack-parser.cjs');
+const {locales}=require('./parser.cjs'),{writeSnapshot}=require('./writer.cjs'),{finishPack,recordPackReleaseDates}=require('./packs.cjs');
 const TERMINAL=['paused','complete','complete_with_issues','complete_with_pending'];
 const BLOCKED=new Set(['OFFICIAL_RATE_OR_ACCESS_DENIED']);
 const TRANSIENT=new Set(['OFFICIAL_HTTP_500','OFFICIAL_HTTP_502','OFFICIAL_HTTP_503','OFFICIAL_HTTP_504','OFFICIAL_NETWORK_ERROR','OFFICIAL_REQUEST_TIMEOUT']);
@@ -10,7 +10,7 @@ function initialState(id){return {version:1,id,status:'running',phase:'catalogs'
 function receiptCounts(files){const ok=new Map(),failed=new Set();for(const f of files){const m=/\/(\d+)\.(ok|error)\.json$/.exec(f.name);if(!m)continue;if(m[2]==='ok')ok.set(Number(m[1]),f.metadata?.metadata||{});else failed.add(Number(m[1]));}for(const cid of ok.keys())failed.delete(cid);
  return {ok,failed,summary:{cards:ok.size,cardErrors:failed.size,missingImages:[...ok.values()].reduce((n,m)=>n+Number(m.missing||0),0),variants:[...ok.values()].reduce((n,m)=>n+Number(m.rows||0),0),pendingCards:[...ok.values()].filter(m=>Number(m.pendingRows)>0).length,pendingRows:[...ok.values()].reduce((n,m)=>n+Number(m.pendingRows||0),0)}};}
 function errorDetails(e){return {code:code(e),name:e.name||'Error',...(e.code?{sourceCode:String(e.code)}:{}),...(e.details||{})};}
-async function runFull({id,journal,fetchHtml,collectCard,store,link,finish,loadReceipts,now=Date.now,workMs=13500000,discoveryOnly=false,log=console.log}){
+async function runFull({id,journal,fetchHtml,collectCard,store,link,finish,loadReceipts,recordReleaseDates=async()=>{},now=Date.now,workMs=13500000,discoveryOnly=false,log=console.log}){
  let state=await journal.read('state');state ||=initialState(id);
  if(state.id!==id||state.version!==1)throw Error('FULL_RUN_MISMATCH');
  if(TERMINAL.includes(state.status))return state;
@@ -73,6 +73,16 @@ async function runFull({id,journal,fetchHtml,collectCard,store,link,finish,loadR
    await journal.write('catalogs/'+locale,packs,{once:true});state.catalogCounts[locale]=packs.length;await save();
    log(JSON.stringify({stage:'full-catalog',locale,packs:packs.length}));}
   if(discoveryOnly){state.phase='packs';await save(true);return state;}
+  state.releaseDateCounts??={};
+  for(const locale of locales){
+   if(state.releaseDateCounts[locale]!=null)continue;
+   if(!room()){await save(true);return state;}
+   if((await journal.read('control'))?.stop)throw Error('USER_STOP_REQUESTED');
+   const packs=await journal.read('catalogs/'+locale);
+   await recordReleaseDates(packs);
+   state.releaseDateCounts[locale]=packs.filter(pack=>pack.releaseDate).length;
+  }
+  await save(true);
   if(state.recovery&&state.recovery.index<state.recovery.total){
    state.phase='recheck';const recovery=state.recovery,locale=recovery.locale,catalog=await journal.read('catalogs/'+locale),receipts=await receiptsFor(locale);
    while(recovery.index<recovery.total&&room()){
@@ -128,6 +138,7 @@ async function main(){
   // 요청 수 제한에 도달하면 같은 작업을 다음 순차 태스크가 이어받는다.
   const html=async url=>{if(lockLost)throw Error('CRAWLER_LOCK_LOST');try{return await requestHtml(url,{limiter});}catch(e){const c=code(e);if(c==='CRAWL_REQUEST_LIMIT')throw e;if(TRANSIENT.has(c)){await new Promise(r=>setTimeout(r,30000));if(lockLost)throw Error('CRAWLER_LOCK_LOST');return requestHtml(url,{limiter});}throw e;}};
   const state=await runFull({id,journal,discoveryOnly:process.env.FULL_DISCOVERY_ONLY==='true',workMs:Number(process.env.FULL_WORK_MS||13500000),fetchHtml:html,
+   async recordReleaseDates(packs){if(lockLost)throw Error('CRAWLER_LOCK_LOST');await recordPackReleaseDates(lock,packs);},
    collectCard:async(cid,locale)=>{const body=await html('https://www.db.yugioh-card.com/yugiohdb/card_search.action?ope=2&cid='+cid+'&request_locale='+locale);return {cid,pages:[require('./parser.cjs').parseCard(body,cid,locale)]};},
    store:s=>writeSnapshot(pool,s,{verify:true}),
    async link(cid,locale){const allowed=available.get(cid)||[];const r=await pool.query('select * from catalog.link_existing_images($1,$2::integer[])',[cid,allowed]);
@@ -135,7 +146,7 @@ async function main(){
     const missing=sources.filter(s=>!s.image_ciid||!imageNames.has('private/illustrations/'+cid+'_'+s.image_ciid+(s.image_variant==='jp'?'_jp':'')+'.webp')).map(s=>s.official_ciid);return {linked:r.rowCount,missing};},
    finish:p=>finishPack(pool,p),async loadReceipts(locale){const [files]=await bucket.getFiles({prefix:prefix+'cards/'+locale+'/'});return receiptCounts(files);}});
   const size=(await lock.query('select pg_database_size(current_database())::text bytes')).rows[0].bytes;
-  console.log(JSON.stringify({stage:'full-task',id,status:state.status,phase:state.phase,catalogCounts:state.catalogCounts,counts:state.counts,dbBytes:size}));
+  console.log(JSON.stringify({stage:'full-task',id,status:state.status,phase:state.phase,catalogCounts:state.catalogCounts,releaseDateCounts:state.releaseDateCounts,counts:state.counts,dbBytes:size}));
  }finally{if(locked&&!lockLost)await lock.query('select pg_advisory_unlock(941052,1)').catch(()=>{});lock.release();await pool.end();}
 }
 if(require.main===module)main().catch(e=>{console.error(JSON.stringify({stage:'full-fatal',code:code(e),error:errorDetails(e)}));process.exitCode=1;});

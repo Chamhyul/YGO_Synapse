@@ -15,7 +15,7 @@ function planTargets(catalogs,known,managed,locales){
  for(const p of Object.values(managed))if(locales.includes(p.locale)&&p.status!=='complete'&&!targets.has(key(p)))targets.set(key(p),{pid:p.pid,locale:p.locale,name:p.name});
  return [...targets.values()].sort((a,b)=>(managed[key(a)]?.status==='collecting'?-1:0)-(managed[key(b)]?.status==='collecting'?-1:0)||locales.indexOf(a.locale)-locales.indexOf(b.locale)||a.pid.localeCompare(b.pid));
 }
-async function runAutomatic({mode,id,journal,loadKnown,fetchHtml,collectCard,store,finish,partial,guard=async()=>{},now=Date.now,workMs=3000000,planOnly=false,log=console.log,languages}){
+async function runAutomatic({mode,id,journal,loadKnown,fetchHtml,collectCard,store,finish,partial,recordReleaseDates=async()=>{},guard=async()=>{},now=Date.now,workMs=3000000,planOnly=false,log=console.log,languages}){
  const defaults=selectedLocales(mode),locales=languages===undefined?defaults:languages;
  if(!Array.isArray(locales)||!locales.length||new Set(locales).size!==locales.length||locales.some(locale=>!ALL.includes(locale)))throw Error('INVALID_AUTOMATIC_LOCALES');
  if(!/^[a-z0-9-]{1,100}$/.test(id||''))throw Error('INVALID_AUTOMATIC_ID');
@@ -37,6 +37,9 @@ async function runAutomatic({mode,id,journal,loadKnown,fetchHtml,collectCard,sto
   const rotated=cursor<0?planned:[...planned.slice(cursor),...planned.slice(0,cursor)];
   const targets=[...rotated.filter(p=>state.packs[key(p)]?.status==='collecting'),...rotated.filter(p=>state.packs[key(p)]?.status!=='collecting')];summary.targets=targets.length;
   if(planOnly)return {...summary,status:'planned',targets:targets.map(p=>({...p,reason:known.some(k=>key(k)===key(p))?'incomplete_or_recheck':'new_pack'}))};
+  await guard();
+  if((await journal.read('control'))?.stop)throw Error('USER_STOP_REQUESTED');
+  await recordReleaseDates(Object.values(catalogs).flat());
   const cached=new Map();let failures=0,packFailures=0;
   state.nextTargets||={};
   for(const [index,pack]of targets.entries()){
