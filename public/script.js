@@ -10550,7 +10550,13 @@ function navigateNotice(direction) {
     if (!mobile) renderDocumentNoticeList(document.getElementById('notice-date-list'));
 }
 
-function renderAccountActionAvailability() {
+function renderAccountActionAvailability(user) {
+    const dataControls = document.getElementById('settings-data-controls');
+    if (dataControls) dataControls.disabled = !user;
+    for (const section of [document.getElementById('settings-provider-links'), dataControls]) {
+        if (section) section.hidden = !user;
+    }
+
     const backend = globalThis.AppBackend;
     const discord = backend?.membershipEnabled?.('discord') ?? true;
     const youtube = backend?.membershipEnabled?.('youtube') ?? true;
@@ -10558,7 +10564,7 @@ function renderAccountActionAvailability() {
         [getAccountCardElement('membership-check'), !discord && !youtube],
         [document.getElementById('btn-verify-discord'), !discord],
         [document.getElementById('btn-verify-youtube'), !youtube],
-        [document.getElementById('settings-delete-account'), backend?.capabilities?.accountDeletion === false],
+        [document.getElementById('settings-delete-account'), !user || backend?.capabilities?.accountDeletion === false],
     ];
     for (const [button, disabled] of actions) {
         if (!button) continue;
@@ -10569,7 +10575,7 @@ function renderAccountActionAvailability() {
 }
 
 function renderLinkedAccounts(user) {
-    renderAccountActionAvailability();
+    renderAccountActionAvailability(user);
     // 상단 헤더 캡슐 버튼 업데이트
     const authTextElem = document.getElementById('auth-btn-text');
     const authCapsuleElem = document.getElementById('auth-capsule-btn');
@@ -10806,18 +10812,26 @@ function toggleAuthModal(showGuide = false) {
 
 function toggleLoginBtn() {
     const retryAvailable = !!pendingServiceAuthUser && pendingServiceAuthUser.uid === firebase.auth().currentUser?.uid;
+    const disabled = loginInProgress || registrationCheckPending;
     for (const id of ['google-login-btn', 'twitter-login-btn']) {
         const button = document.getElementById(id);
         if (button) {
-            button.disabled = loginInProgress || registrationCheckPending;
+            button.disabled = disabled;
             button.hidden = retryAvailable;
         }
+        const settingsButton = document.getElementById(`settings-${id}`);
+        if (settingsButton) settingsButton.disabled = disabled;
     }
     const retry = document.getElementById('service-login-retry-btn');
     if (retry) {
         retry.hidden = !retryAvailable;
-        retry.disabled = loginInProgress || registrationCheckPending || !retryAvailable;
+        retry.disabled = disabled || !retryAvailable;
     }
+}
+
+function signInFromAccountCard(providerName) {
+    if (pendingRegistrationUser || pendingServiceAuthUser) return toggleAuthModal();
+    return signInWithProvider(providerName);
 }
 
 async function retryServiceLoginConfirmation() {

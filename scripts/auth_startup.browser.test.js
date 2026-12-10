@@ -56,7 +56,9 @@ test('설정 계정 카드는 로그인 상태에 따라 안내와 연결 버튼
     try {
         for (const [name, options, theme] of [
             ['데스크톱 라이트', { viewport: { width: 1280, height: 800 } }, 'light'],
+            ['560px 데스크톱 다크', { viewport: { width: 560, height: 800 } }, 'dark'],
             ['모바일 다크', devices['iPhone 13'], 'dark'],
+            ['320px 모바일 라이트', { ...devices['iPhone 13'], viewport: { width: 320, height: 680 } }, 'light'],
         ]) {
             await t.test(name, async () => {
                 const page = await browser.newPage({ ...options, serviceWorkers: 'block' });
@@ -65,48 +67,172 @@ test('설정 계정 카드는 로그인 상태에 따라 안내와 연결 버튼
                     await page.evaluate(theme => applyTheme(theme), theme);
                     const navigation = options.isMobile ? 'mobile' : 'sidebar';
                     await page.locator(`.app-navi-item--${navigation}[data-mode="settings"]`).click();
+                    const settingsPage = page.locator('#app-page-settings');
+                    const settingsIntro = settingsPage.getByText('계정 연결 및 데이터를 관리합니다.', { exact: true });
                     const card = page.getByRole('region', { name: '계정 정보' });
-                    const guide = card.getByRole('heading', { name: '로그인이 필요합니다' });
-                    const signIn = card.getByRole('button', { name: '로그인하기' });
+                    const title = card.getByRole('heading', { name: '로그인이 필요합니다' });
+                    const notice = card.getByText('계정 연결 및 데이터 관리는 로그인 후 이용할 수 있습니다.');
+                    const googleSignIn = card.getByRole('button', { name: 'Google 로그인' });
+                    const xSignIn = card.getByRole('button', { name: 'X 로그인' });
                     const google = page.locator('#google-link-btn');
                     const twitter = page.locator('#twitter-link-btn');
-                    await guide.waitFor({ state: 'visible' });
-                    assert.equal(await card.getByRole('button', { name: '로그아웃' }).count(), 0);
-                    const avatar = card.locator('.user-avatar-area');
-                    const guestAvatar = await avatar.boundingBox();
-                    const disabledBackground = await avatar.evaluate(node => getComputedStyle(node).backgroundColor);
-                    for (const button of [google, twitter]) {
-                        assert.equal(await button.isVisible(), true);
-                        assert.equal(await button.isDisabled(), true);
-                        assert.equal(await button.evaluate(node => getComputedStyle(node).backgroundColor), disabledBackground);
+                    const dataControls = page.locator('#settings-data-controls');
+                    const signedInSections = [page.locator('#settings-provider-links'), dataControls];
+                    const importData = dataControls.getByRole('button', { name: '가져오기' });
+                    const exportData = dataControls.getByRole('button', { name: '내보내기' });
+                    const clearData = dataControls.getByRole('button', { name: '데이터 삭제' });
+                    const deleteAccount = dataControls.getByRole('button', { name: '계정 삭제' });
+                    await title.waitFor({ state: 'visible' });
+                    assert.equal(await settingsIntro.isVisible(), true);
+                    assert.equal(await title.evaluate(node => getComputedStyle(node).textAlign), 'left');
+                    assert.equal(await notice.evaluate(node => getComputedStyle(node).textAlign), 'left');
+                    if (options.isMobile && options.viewport.width === 320) {
+                        const lineOffsets = await notice.evaluate(node => {
+                            const range = document.createRange();
+                            range.selectNodeContents(node);
+                            const left = node.getBoundingClientRect().left;
+                            return [...range.getClientRects()].map(line => line.left - left);
+                        });
+                        assert.ok(lineOffsets.length > 1);
+                        assert.ok(lineOffsets.every(offset => Math.abs(offset) < 1));
                     }
+                    for (const [text, ratio] of [[title, 1.25], [notice, 1.5]]) {
+                        const lineHeight = await text.evaluate(node => {
+                            const style = getComputedStyle(node);
+                            return parseFloat(style.lineHeight) / parseFloat(style.fontSize);
+                        });
+                        assert.ok(Math.abs(lineHeight - ratio) < 0.02);
+                    }
+                    const { guestCardBox, paddingRight, boxes } = await card.evaluate(node => ({
+                        guestCardBox: node.getBoundingClientRect().toJSON(),
+                        paddingRight: parseFloat(getComputedStyle(node).paddingRight),
+                        boxes: ['.user-avatar-area', '.account-card__title', '.account-card__guide',
+                            '#settings-google-login-btn', '#settings-twitter-login-btn',
+                        ].map(selector => node.querySelector(selector).getBoundingClientRect().toJSON()),
+                    }));
+                    const [guestAvatar, titleBox, noticeBox, googleBox, xBox] = boxes;
+                    const { height: guestHeight } = guestCardBox;
+                    const contentRight = guestCardBox.right - paddingRight;
+                    const guestButtonBottomInset = guestCardBox.bottom - googleBox.bottom;
+                    assert.ok(Math.abs(noticeBox.right - contentRight) < 1);
+                    assert.ok(Math.abs(titleBox.left - noticeBox.left) < 1);
+                    assert.ok(Math.abs(noticeBox.top - titleBox.bottom - 4) < 1);
+                    assert.ok(Math.abs(googleBox.width - xBox.width) < 1);
+                    assert.equal(googleBox.height, xBox.height);
+                    assert.equal(googleBox.y, xBox.y);
+                    assert.ok(googleBox.x + googleBox.width < xBox.x);
+                    const buttonAnchorLeft = options.isMobile ? guestAvatar.left : noticeBox.left;
+                    const buttonAnchorBottom = options.isMobile ? Math.max(guestAvatar.bottom, noticeBox.bottom) : noticeBox.bottom;
+                    assert.ok(googleBox.top - buttonAnchorBottom >= 15.9);
+                    assert.ok(Math.abs(buttonAnchorLeft - googleBox.left) < 1);
+                    assert.ok(Math.abs(xBox.right - noticeBox.right) < 1);
+                    assert.equal(await card.getByRole('button', { name: '로그아웃' }).count(), 0);
+                    assert.equal(await card.locator('[data-account="signed-in"]').isVisible(), false);
+                    const avatar = card.locator('.user-avatar-area');
+                    const avatarSize = await avatar.evaluate(node => {
+                        const enlarged = node.getBoundingClientRect();
+                        node.style.transform = 'none';
+                        const base = node.getBoundingClientRect();
+                        node.style.removeProperty('transform');
+                        return {
+                            scale: enlarged.width / base.width,
+                            leftDelta: enlarged.left - base.left,
+                            centerDelta: enlarged.top + enlarged.height / 2 - (base.top + base.height / 2),
+                        };
+                    });
+                    assert.ok(Math.abs(avatarSize.scale - (options.isMobile ? 1 : 1.3)) < 0.01);
+                    assert.ok(Math.abs(avatarSize.leftDelta) < 1);
+                    assert.ok(Math.abs(avatarSize.centerDelta) < 1);
+                    assert.ok(noticeBox.left > guestAvatar.right);
+                    if (options.isMobile) assert.ok(noticeBox.left - guestAvatar.right >= 19.9);
+                    const disabledBackground = await avatar.evaluate(node => getComputedStyle(node).backgroundColor);
+                    for (const section of signedInSections) {
+                        assert.equal(await section.isVisible(), false);
+                    }
+                    assert.deepEqual((await settingsPage.locator('button:visible').allTextContents()).map(text => text.trim()),
+                        ['Google 로그인', 'X 로그인']);
 
-                    await signIn.click();
-                    await page.getByRole('dialog', { name: '로그인' }).waitFor({ state: 'visible' });
                     await page.evaluate(() => {
-                        getAppModal(document.getElementById('auth-modal')).close();
+                        window.settingsSignIns = [];
+                        window.AppBackend = {
+                            ...AppBackend,
+                            signIn(provider) {
+                                settingsSignIns.push([provider, navigator.userActivation.isActive]);
+                                loginInProgress = true;
+                                toggleLoginBtn();
+                            },
+                        };
+                    });
+                    for (const button of [googleSignIn, xSignIn]) {
+                        await button.click();
+                        assert.equal(await googleSignIn.isDisabled(), true);
+                        assert.equal(await xSignIn.isDisabled(), true);
+                        await page.evaluate(() => { loginInProgress = false; toggleLoginBtn(); });
+                    }
+                    assert.deepEqual(await page.evaluate(() => settingsSignIns), [['google', true], ['twitter', true]]);
+                    assert.equal(await page.locator('#auth-modal').isVisible(), false);
+
+                    await page.evaluate(() => {
                         UserStore.user = { uid: 'fixture', providerData: [{ providerId: 'google.com' }] };
+                        UserStore.inventorySyncStatus = 'ready';
                         updateUserInfoCard(UserStore.user, { Nickname: '테스트 사용자' });
                         renderLinkedAccounts(UserStore.user);
                     });
                     await card.getByText('테스트 사용자', { exact: true }).waitFor({ state: 'visible' });
-                    const signedInAvatar = await avatar.boundingBox();
-                    assert.equal(signedInAvatar.x, guestAvatar.x);
+                    for (const section of signedInSections) {
+                        assert.equal(await section.isVisible(), true);
+                    }
+                    const signedInAvatar = await card.evaluate(node => {
+                        const image = node.querySelector('.user-avatar-area').getBoundingClientRect();
+                        return { width: image.width, leftInset: image.left - node.getBoundingClientRect().left };
+                    });
+                    assert.equal(await card.evaluate(node => getComputedStyle(node).display), 'flex');
+                    assert.ok(Math.abs((await card.boundingBox()).height - guestHeight) < 1);
+                    const signedInButtonBottomInset = await card.evaluate(node => node.getBoundingClientRect().bottom
+                        - node.querySelector('.account-card__actions').getBoundingClientRect().bottom);
+                    assert.ok(Math.abs(signedInButtonBottomInset - guestButtonBottomInset) < 1);
+                    for (const name of ['멤버십 확인', '로그아웃']) {
+                        const buttonBox = await card.getByRole('button', { name }).boundingBox();
+                        assert.ok(Math.abs(buttonBox.height - googleBox.height) < 1);
+                    }
+                    assert.ok(Math.abs(signedInAvatar.leftInset - (guestAvatar.left - guestCardBox.left)) < 1);
                     assert.equal(signedInAvatar.width, guestAvatar.width);
-                    assert.equal(await signIn.count(), 0);
+                    if (options.isMobile) {
+                        const signedInGap = await card.evaluate(node => {
+                            const image = node.querySelector('.user-avatar-area').getBoundingClientRect();
+                            const details = node.querySelector('[data-account="signed-in"]').getBoundingClientRect();
+                            return details.left - image.right;
+                        });
+                        assert.ok(Math.abs(signedInGap - 20) < 1);
+                    }
+                    assert.equal(await googleSignIn.count(), 0);
+                    assert.equal(await xSignIn.count(), 0);
                     assert.equal(await twitter.isDisabled(), true);
                     assert.equal(await twitter.evaluate(node => getComputedStyle(node).backgroundColor), disabledBackground);
                     await page.locator('#google-link-container').hover();
                     await google.waitFor({ state: 'visible' });
                     assert.equal(await google.isDisabled(), true);
                     assert.equal(await google.evaluate(node => getComputedStyle(node).backgroundColor), disabledBackground);
-                    assert.equal(await page.locator('#settings-delete-account').isDisabled(), true);
+                    for (const button of [importData, exportData, clearData]) {
+                        assert.equal(await button.isEnabled(), true);
+                    }
+                    assert.equal(await deleteAccount.isDisabled(), true);
+                    for (const status of ['loading', 'error']) {
+                        await page.evaluate(status => setInventorySyncStatus(status), status);
+                        assert.equal(await importData.isEnabled(), true);
+                        assert.equal(await exportData.isDisabled(), true);
+                        assert.equal(await clearData.isDisabled(), true);
+                    }
+                    await page.evaluate(() => setInventorySyncStatus('ready'));
+                    assert.equal(await exportData.isEnabled(), true);
+                    assert.equal(await clearData.isEnabled(), true);
 
                     await page.evaluate(() => {
-                        window.AppBackend = { ...AppBackend, capabilities: { ...AppBackend.capabilities, accountLinking: true } };
+                        window.AppBackend = { ...AppBackend, capabilities: { ...AppBackend.capabilities, accountLinking: true, accountDeletion: true } };
                         renderLinkedAccounts(UserStore.user);
                     });
                     assert.equal(await twitter.isEnabled(), true);
+                    assert.equal(await deleteAccount.isEnabled(), true);
                     assert.equal(await google.isDisabled(), true);
                     await page.evaluate(() => {
                         UserStore.user.providerData.push({ providerId: 'twitter.com' });
@@ -116,14 +242,17 @@ test('설정 계정 카드는 로그인 상태에 따라 안내와 연결 버튼
                     assert.equal(await google.textContent(), '연결 끊기');
 
                     await page.evaluate(() => applyServiceAuthState(null));
-                    await guide.waitFor({ state: 'visible' });
+                    await title.waitFor({ state: 'visible' });
+                    assert.equal(await settingsIntro.isVisible(), true);
+                    assert.ok(Math.abs((await card.boundingBox()).height - guestHeight) < 1);
+                    assert.equal(await googleSignIn.isEnabled(), true);
+                    assert.equal(await xSignIn.isEnabled(), true);
                     assert.equal(await card.getByText('테스트 사용자', { exact: true }).count(), 0);
-                    await page.locator('#google-link-container .link-status-label').waitFor({ state: 'hidden' });
-                    for (const button of [google, twitter]) {
-                        assert.equal(await button.isVisible(), true);
-                        assert.equal(await button.isDisabled(), true);
-                        assert.equal(await button.textContent(), '연결');
+                    for (const section of signedInSections) {
+                        assert.equal(await section.isVisible(), false);
                     }
+                    assert.deepEqual((await settingsPage.locator('button:visible').allTextContents()).map(text => text.trim()),
+                        ['Google 로그인', 'X 로그인']);
                 } finally {
                     await page.close();
                 }

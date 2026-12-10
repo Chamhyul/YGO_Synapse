@@ -12,6 +12,10 @@
   box-shadow: none;
 }
 
+.is-mobile-device #app-page-settings .account-card {
+  column-gap: 32px;
+}
+
 .account-card[hidden],
 .account-card [hidden] {
   display: none;
@@ -28,6 +32,12 @@
 
 .user-avatar-area i {
   font-size: 54px;
+}
+
+html:not(.is-mobile-device) #app-page-settings .account-card > .user-avatar-area {
+  margin-inline-end: 6px;
+  transform: scale(1.3);
+  transform-origin: left center;
 }
 
 .account-card__details {
@@ -57,7 +67,8 @@
 
 .account-card__title {
   margin: 0;
-  line-height: inherit;
+  line-height: 1.25;
+  text-align: left;
 }
 
 .account-card__nickname {
@@ -106,8 +117,17 @@ input.account-card__nickname-input.ui-input--filled {
 
 .account-card__joined,
 .account-card__guide {
-  margin: 2px 0 0;
   font-weight: 500;
+}
+
+.account-card__joined {
+  margin: 2px 0 0;
+}
+
+.account-card__guide {
+  margin: 0;
+  line-height: 1.5;
+  text-align: left;
 }
 
 .account-card__membership {
@@ -130,11 +150,99 @@ input.account-card__nickname-input.ui-input--filled {
   white-space: nowrap;
 }
 
+.account-card__login {
+  display: grid;
+  flex: 1;
+  max-width: 100%;
+}
+
+.account-card__login,
+.is-mobile-device .account-card:has(> [data-account="signed-out"]:not([hidden])) {
+  grid-template-rows: 1fr min-content 1fr min-content;
+}
+
+.account-card__login-copy {
+  display: grid;
+  grid-row: 2;
+  gap: 4px;
+}
+
+.account-card__sign-in {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-row: 4;
+  gap: 8px;
+  margin-block-start: 16px;
+}
+
+.account-card__sign-in .account-card__action-button {
+  min-width: 0;
+  gap: 6px;
+  padding-inline: 8px;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.account-card:has(> [data-account="signed-out"]:not([hidden])) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.account-card > .user-avatar-area {
+  grid-area: 1 / 1;
+}
+
+.account-card > :is([data-account="signed-in"], [data-account="signed-out"]) {
+  grid-area: 1 / 2;
+}
+
+.account-card > [data-account="signed-out"] {
+  align-self: stretch;
+}
+
+/* 비로그인 카드의 높이는 같은 폭에서 로그인 정보가 차지하는 크기를 따른다. */
+.account-card:has(> [data-account="signed-out"]:not([hidden])) > [data-account="signed-in"][hidden] {
+  display: flex;
+  visibility: hidden;
+}
+
+.is-mobile-device .account-card:has(> [data-account="signed-out"]:not([hidden])) {
+  row-gap: 0;
+}
+
+.is-mobile-device .account-card > [data-account="signed-in"][hidden] {
+  grid-row: 1 / -1;
+}
+
+.is-mobile-device .account-card > .user-avatar-area {
+  grid-row: 2;
+}
+
+.is-mobile-device .account-card__details[data-account="signed-out"]:not([hidden]),
+.is-mobile-device .account-card__login {
+  display: contents;
+}
+
+.is-mobile-device .account-card__login-copy {
+  grid-column: 2;
+  justify-self: end;
+  max-width: 100%;
+}
+
+.is-mobile-device .account-card__sign-in {
+  grid-column: 1 / -1;
+}
+
 @media only screen and (max-width: 600px) {
   .account-card {
     gap: 12px;
     padding: 20px 15px;
     margin-bottom: 25px;
+  }
+
+  .is-mobile-device #app-page-settings .account-card {
+    column-gap: 20px;
   }
 
   .user-avatar-area {
@@ -144,6 +252,10 @@ input.account-card__nickname-input.ui-input--filled {
 
   .user-avatar-area i {
     font-size: 40px;
+  }
+
+  html:not(.is-mobile-device) #app-page-settings .account-card > .user-avatar-area {
+    margin-inline-end: 12px;
   }
 
   .account-card__nickname,
@@ -168,6 +280,13 @@ input.account-card__nickname-input.ui-input--filled {
 }
 
 /* 데이터 관리 버튼의 기존 배치와 치수 */
+.settings-data-controls {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
 .settings-data-actions {
     margin-bottom: 40px;
     padding-bottom: 30px;

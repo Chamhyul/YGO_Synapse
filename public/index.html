@@ -69,7 +69,7 @@
             document.head.append(usageScript, controllerScript);
         })();
     </script>
-    <link rel="preload" as="script" href="script.js?v=20261209-suggestion-dispatch" fetchpriority="high">
+    <link rel="preload" as="script" href="script.js?v=20261210-settings-keep-intro" fetchpriority="high">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
@@ -179,7 +179,7 @@
     <link rel="stylesheet" href="styles/management-auto-location.css?v=20261114-auto-location">
     <link rel="stylesheet" href="styles/desktop-card-fields.css?v=20261125-form-actions">
     <link rel="stylesheet" href="styles/card-row-actions.css?v=20261125-form-actions">
-    <link rel="stylesheet" href="styles/settings.css?v=20261208-settings-account">
+    <link rel="stylesheet" href="styles/settings.css?v=20261210-settings-mobile-avatar-gap">
     <link rel="stylesheet" href="styles/dashboard.css?v=20261125-shared-css">
     <link rel="stylesheet" href="styles/search.css?v=20261209-candidate-reveal">
     <link rel="stylesheet" href="styles/photo-card-ui.css?v=20261130-candidate-strip">
@@ -1938,11 +1938,23 @@
                                 <i class="material-icons">person</i>
                             </div>
                             <div class="account-card__details" data-account="signed-out">
-                                <h6 class="account-card__title">로그인이 필요합니다</h6>
-                                <p class="account-card__guide color-text-001">계정 연결 및 데이터 관리는 로그인 후 이용할 수 있습니다.</p>
-                                <div class="account-card__actions">
-                                    <button type="button" class="ui-button color-type001 shape-capsule account-card__action-button"
-                                        onclick="toggleAuthModal()">로그인하기</button>
+                                <div class="account-card__login">
+                                    <div class="account-card__login-copy">
+                                        <h6 class="account-card__title">로그인이 필요합니다</h6>
+                                        <p class="account-card__guide color-text-001">계정 연결 및 데이터 관리는 로그인 후 이용할 수 있습니다.</p>
+                                    </div>
+                                    <div class="account-card__sign-in">
+                                        <button type="button" id="settings-google-login-btn"
+                                            class="ui-button color-type001 shape-capsule account-card__action-button ui-control--disabled color-disabled"
+                                            onclick="signInFromAccountCard('google')">
+                                            <i class="fa-brands fa-google" aria-hidden="true"></i><span>Google 로그인</span>
+                                        </button>
+                                        <button type="button" id="settings-twitter-login-btn"
+                                            class="ui-button color-type001 shape-capsule account-card__action-button ui-control--disabled color-disabled"
+                                            onclick="signInFromAccountCard('twitter')">
+                                            <i class="fa-brands fa-x-twitter" aria-hidden="true"></i><span>X 로그인</span>
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                             <div class="account-card__details" data-account="signed-in" hidden>
@@ -1983,7 +1995,7 @@
                         </section>
 
 
-                        <div class="settings-provider-links">
+                        <div id="settings-provider-links" class="settings-provider-links" hidden>
                             <h6 class="settings-provider-links__heading border-section-000">
                                 계정 연결</h6>
 
@@ -2028,38 +2040,42 @@
 
                         </div>
 
-                        <div class="settings-data-actions">
-                            <h6 class="settings-data-actions__heading border-section-000">
-                                데이터 관리</h6>
+                        <fieldset id="settings-data-controls" class="settings-data-controls" aria-label="데이터 관리 및 위험 구역" disabled hidden>
+                            <div class="settings-data-actions">
+                                <h6 class="settings-data-actions__heading border-section-000">
+                                    데이터 관리</h6>
 
-                            <div class="settings-data-actions__row">
-                                <span class="settings-data-actions__description color-text-001">외부 데이터를 가져옵니다.</span>
-                                <button type="button" class="ui-button color-theme settings-data-actions__button"
-                                    onclick="openMigrationModal()">가져오기</button>
+                                <div class="settings-data-actions__row">
+                                    <span class="settings-data-actions__description color-text-001">외부 데이터를 가져옵니다.</span>
+                                    <button type="button" class="ui-button color-theme settings-data-actions__button ui-control--disabled color-disabled"
+                                        onclick="openMigrationModal()">가져오기</button>
+                                </div>
+
+                                <div class="settings-data-actions__row">
+                                    <span class="settings-data-actions__description color-text-001">서버 데이터를 다운로드 합니다.</span>
+                                    <button type="button" class="ui-button color-theme settings-data-actions__button ui-control--disabled color-disabled"
+                                        data-requires-inventory onclick="openExportModal()">내보내기</button>
+                                </div>
                             </div>
 
-                            <div class="settings-data-actions__row">
-                                <span class="settings-data-actions__description color-text-001">서버 데이터를 다운로드 합니다.</span>
-                                <button type="button" class="ui-button color-theme settings-data-actions__button ui-control--disabled color-disabled"
-                                    data-requires-inventory onclick="openExportModal()">내보내기</button>
-                            </div>
-                        </div>
+                            <div>
+                                <h6 class="settings-data-actions__heading border-section-danger color-text-red">
+                                    위험 구역</h6>
 
-                        <div>
-                            <h6 class="settings-data-actions__heading border-section-danger color-text-red">
-                                위험 구역</h6>
+                                <div class="settings-data-actions__row">
+                                    <span class="settings-data-actions__description color-text-001">서버에 등록된 카드 정보를 삭제합니다.</span>
+                                    <button type="button" class="ui-button color-danger settings-data-actions__button settings-data-actions__button--danger ui-control--disabled color-disabled"
+                                        data-requires-inventory onclick="openDataClearModal()">데이터 삭제</button>
+                                </div>
 
-                            <div class="settings-data-actions__row">
-                                <span class="settings-data-actions__description color-text-001">서버에 등록된 카드 정보를 삭제합니다.</span>
-                                <button type="button" class="ui-button color-danger settings-data-actions__button settings-data-actions__button--danger ui-control--disabled color-disabled"
-                                    data-requires-inventory onclick="openDataClearModal()">데이터 삭제</button>
+                                <div class="settings-data-actions__row">
+                                    <span class="settings-data-actions__description color-text-001">사용자 정보를 완전히 삭제하고 탈퇴합니다.</span>
+                                    <button type="button" id="settings-delete-account"
+                                        class="ui-button color-danger settings-data-actions__button settings-data-actions__button--danger ui-control--disabled color-disabled"
+                                        onclick="deleteAccount()">계정 삭제</button>
+                                </div>
                             </div>
-
-                            <div class="settings-data-actions__row">
-                                <span class="settings-data-actions__description color-text-001">사용자 정보를 완전히 삭제하고 탈퇴합니다.</span>
-                                <button type="button" id="settings-delete-account" class="ui-button color-danger settings-data-actions__button settings-data-actions__button--danger" onclick="deleteAccount()">계정 삭제</button>
-                            </div>
-                        </div>
+                        </fieldset>
 
                     </div>
                 </div>
@@ -2543,7 +2559,7 @@
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
     <script src="registration-lookup.js?v=20261205-catalog-identity" defer></script>
-    <script src="script.js?v=20261209-suggestion-dispatch" defer></script>
+    <script src="script.js?v=20261210-settings-keep-intro" defer></script>
     <div id="inventory-illustration-tooltip" class="inventory-illustration-tooltip color-surface-001 color-text-001 shape-rounded002 shadow-medium" role="tooltip" hidden></div>
     <!-- 인벤토리 필터 팝업 -->
     <section id="inventory-filter-popup" data-overlay-size="small" class="catalog-filter-editor ui-overlay ui-overlay__panel ui-overlay--popup color-surface-001 color-text-001 shape-rounded003 shadow-medium" role="dialog" tabindex="-1" hidden>
