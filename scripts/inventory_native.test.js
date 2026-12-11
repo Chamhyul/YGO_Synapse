@@ -134,7 +134,7 @@ test('늦게 도착한 낮은 revision 응답으로 최신 수량을 덮어쓰�
     const start = source.indexOf(' function delta(value){');
     const end = source.indexOf(' function applyImportDelta', start);
     const context = vm.createContext({
-        state: f.state, snapshotRevision: '1', inventoryRefresh: 0, older: (a, b) => BigInt(a) < BigInt(b),
+        state: f.state, inventoryRefresh: 0, older: (a, b) => BigInt(a) < BigInt(b),
     });
     vm.runInContext(source.slice(start, end) + 'this.applyDelta = delta;', context);
     context.applyDelta({ revision: '3', changed: [{ ...f.state.items.get('A'), quantity: '7' }] });

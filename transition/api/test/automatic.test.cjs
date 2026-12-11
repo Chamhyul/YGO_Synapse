@@ -32,6 +32,16 @@ test('new packs, incomplete SQL packs and managed preview packs are selected whi
  assert.equal(planTargets({ko:[{pid:'1',locale:'ko'}]},known,{},['ko']).length,0);
  assert.equal(planTargets({ko:[{pid:'1',locale:'ko'}]},[{...known[0],observed_card_count:3,positioned_count:2}],{},['ko']).length,1);
 });
+test('scheduled catalog dates refresh packs whose cards do not need another crawl',async()=>{
+ const f=fixture({languages:['ko']}),get=f.o.fetchHtml;
+ f.o.fetchHtml=async url=>await get(url)+(url.includes('card_list.action')?
+  '<div id="update_list"><div class="t_row"><div class="time">2026/10/31</div><input class="link_value" value="/yugiohdb/card_search.action?ope=1&amp;pid=2"></div></div>':'');
+ const dateWrites=[];
+ const result=await runAutomatic({...f.o,recordReleaseDates:async packs=>dateWrites.push(...packs.filter(p=>p.releaseDate))});
+ assert.deepEqual(dateWrites,[{pid:'2',locale:'ko',name:'Pack2',releaseDate:'2026-10-31'}]);
+ assert.equal(result.targets,1);
+ assert.ok(f.calls.every(url=>!url.includes('pid=2')));
+});
 test('Spanish and Portuguese selected-card preview dates remain partial even after the announced day',()=>{
  for(const [locale,text]of[['es','Vista previa de las cartas seleccionadas. Fecha de lanzamiento de la Lista de Cartas: 12/11/2026'],['pt','Amostra previa dos cards selecionados. Data de lançamento da Lista de Cards: 12/11/2026']]){
   assert.deepEqual(publicationStatus(text,locale),{preview:true,announcedDate:'2026-11-12'});
@@ -71,7 +81,7 @@ test('403 and 429 persist a pause and scheduled retries stay silent until an exp
  f.data.set('control',{resumeId:'operator-1'});await runAutomatic({...f.o,collectCard:async(cid,locale)=>({cid,pages:[{locale,rows:[{pid:'1'}]}]})});assert.equal(f.data.get('state').status,'idle');
 });
 test('plan-only mode cannot write checkpoints or cards and exposes incomplete targets',async()=>{
- const f=fixture({planOnly:true,store:()=>assert.fail(),finish:()=>assert.fail(),partial:()=>assert.fail()});f.o.journal.write=()=>assert.fail();assert.equal((await runAutomatic(f.o)).status,'planned');assert.equal(f.data.size,0);
+ const f=fixture({planOnly:true,store:()=>assert.fail(),finish:()=>assert.fail(),partial:()=>assert.fail(),recordReleaseDates:()=>assert.fail()});f.o.journal.write=()=>assert.fail();assert.equal((await runAutomatic(f.o)).status,'planned');assert.equal(f.data.size,0);
  const bad=fixture({planOnly:true,fetchHtml:async()=>{throw Error('OFFICIAL_HTTP_503');}});bad.o.journal.write=()=>assert.fail();await assert.rejects(runAutomatic(bad.o),/OFFICIAL_HTTP_503/);
 });
 test('stop control and malformed source pages do not produce false completion',async()=>{

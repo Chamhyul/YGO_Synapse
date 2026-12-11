@@ -150,7 +150,7 @@ async function fixture(options={},sharedBrowser){
       if(control.badView==='count')view.itemCount++;
       if(control.badView==='foreign')view.profile.userId='foreign';
       if(control.badView==='location')view.items[0].locationId='foreign';
-      if(control.badView==='duplicate')view.items.push(view.items[0]);
+      if(control.badView==='duplicate')view.items[1].id=view.items[0].id;
       if(control.badView==='printing')view.catalog.printings=[];
       if(control.badView==='source')view.catalog.sources=[];
       if(control.badView==='shape')view.catalog.cards[0].pop();

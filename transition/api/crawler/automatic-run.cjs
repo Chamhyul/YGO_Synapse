@@ -2,7 +2,7 @@
 const {runAutomatic,recordPartialPack}=require('./automatic.cjs');
 const {collect,createLimiter,requestHtml}=require('./fetch.cjs');
 const {writeSnapshot}=require('./writer.cjs');
-const {finishPack}=require('./packs.cjs');
+const {finishPack,recordPackReleaseDates}=require('./packs.cjs');
 function createAutomaticCollector({limiter,guard=async()=>{},fetchPage=fetch}){
  return async(cid,locale,{partialPack=null}={})=>{
   await guard();
@@ -32,6 +32,7 @@ async function main(){
    fetchHtml:html,loadKnown:async()=>(await lock.query(`select p.pid,p.locale,p.name,p.reported_card_count,count(pc.cid)::integer observed_card_count,count(pc.position)::integer positioned_count
     from catalog.packs p left join catalog.pack_cards pc using(pid,locale) group by p.pid,p.locale,p.name,p.reported_card_count`)).rows,
    collectCard:createAutomaticCollector({limiter,guard}),
+   recordReleaseDates:packs=>recordPackReleaseDates(lock,packs),
    store:s=>writeSnapshot(pool,s,{verify:true}),finish:p=>finishPack(pool,p),partial:p=>recordPartialPack(pool,p)});
   console.log(JSON.stringify({stage:'automatic-result',...result,requests:limiter.requests,imageRequests:0}));
   if(['paused','deferred'].includes(result.status))process.exitCode=1;

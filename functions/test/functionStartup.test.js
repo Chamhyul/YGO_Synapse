@@ -23,6 +23,9 @@ const retiredStartupFiles = [
 const readDeploymentMetadata = `
     const names = Object.keys(functions).sort();
     const accounts = Object.fromEntries(names.map(name => [name, functions[name].__endpoint?.serviceAccountEmail ?? null]));
+    const loaded = Object.keys(require.cache);
+    const retiredFiles = ${JSON.stringify(retiredStartupFiles)};
+    const retiredLoads = loaded.filter(file => retiredFiles.some(retired => file.endsWith('/' + retired)));
 `;
 
 function runStartupProbe(script, extraEnv = {}, args = []) {
@@ -37,9 +40,6 @@ function runStartupProbe(script, extraEnv = {}, args = []) {
 function authenticationProbes(targets, extraEnv = {}) {
   const script = `
     const functions = require('./index');
-    const loaded = Object.keys(require.cache);
-    const retiredFiles = ${JSON.stringify(retiredStartupFiles)};
-    const retiredLoads = loaded.filter(file => retiredFiles.some(retired => file.endsWith('/' + retired)));
     ${readDeploymentMetadata}
     const express = require('express');
     const authenticationRoutes = ${JSON.stringify(authenticationTargets)};
@@ -85,7 +85,7 @@ function startupMetadata(extraEnv) {
   return runStartupProbe(`
     const functions = require('./index');
     ${readDeploymentMetadata}
-    console.log(JSON.stringify({ names, accounts }));
+    console.log(JSON.stringify({ names, accounts, retiredLoads }));
   `, extraEnv);
 }
 
@@ -225,8 +225,9 @@ test('인증 함수의 에뮬레이터·불완전 관리형 환경은 전체 exp
 });
 
 test('선택 대상의 프로토타입 속성은 모듈 경로로 사용하지 않는다', () => {
-  const { names } = startupMetadata({ FUNCTION_TARGET: 'constructor', K_SERVICE: 'synthetic', K_REVISION: 'synthetic' });
+  const { names, retiredLoads } = startupMetadata({ FUNCTION_TARGET: 'constructor', K_SERVICE: 'synthetic', K_REVISION: 'synthetic' });
   assert.deepEqual(names, fixture);
+  assert.deepEqual(retiredLoads, []);
 });
 
 test('배포 탐색과 에뮬레이터는 전체 진입점을 유지한다', () => {
@@ -243,7 +244,6 @@ test('배포 탐색과 에뮬레이터는 전체 진입점을 유지한다', () 
 test('폐기한 DB 이벤트·큐·예약 함수는 export와 기동 의존성에서 제외한다', () => {
   const retired = ["syncMembershipClaimsAfterProfile", "refreshInventoryReadSnapshot", "prepareInventoryReadSnapshot", "autoCrawlFull", "autoCrawlQuick", "compactUserWriterHistory", "processCardIndexTask", "autoCrawlTask", "migrateCardNumbersTask", "migrateCardIllustrationsTask"];
   const { names, retiredLoads } = getFullAuthentication();
-  for (const name of retired) assert.ok(!fixture.includes(name));
   for (const name of retired) assert.ok(!names.includes(name));
   assert.deepEqual(retiredLoads, []);
 });

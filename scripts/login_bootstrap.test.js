@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const source=fs.readFileSync(require.resolve('../public/script.js'),'utf8');
 function fixture(){
  const calls=[],c=vm.createContext({UserStore:{user:{uid:'a'},settings:{},accountRevision:0},document:{getElementById:()=>null,querySelectorAll:()=>[]},window:{},UIStore:{},console:{error(){}},
- showLoading(){},followMembershipClaims(){},refreshMembershipClaims:async()=>{calls.push('claims');},applyMembershipStatus(){},updateAuthUI(){},updateUserInfoCard(){},
+ showLoading(){},followMembershipClaims(){},refreshMembershipClaims:async()=>{calls.push('claims');},applyMembershipStatus(){},updateUserInfoCard(){},
  applyUserData:data=>calls.push(['data',data]),loadUserTheme(){},loadUserSettings(){},showToast(){calls.push('error');},checkAndHideInitialLoading(){},
  callApi:async()=>{calls.push('api');return {success:true,settings:{},allCards:[]};}});
  vm.runInContext('let authStateRevision=1;',c);

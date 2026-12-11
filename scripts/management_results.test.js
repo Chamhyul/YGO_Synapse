@@ -10,7 +10,6 @@ function fixture(operation, callApi) {
   const calls = [], cards = [];
   const container = { querySelectorAll: () => cards.filter(card => !card.removed),
     innerHTML: '', querySelector: () => null };
-  const main = { classList: { contains: () => false } };
   function card(no = 'A', qty = 2) {
     const quantity = { max: 5, value: String(qty) };
     const node = { dataset: {}, removed: false, data: { cardNo: no, name: '가상 카드', rarity: 'N', illustration: '1', loc: '서랍', to: '선반', qty },
@@ -24,15 +23,13 @@ function fixture(operation, callApi) {
   }
   const context = vm.createContext({requireInventoryReady:()=>true, AppManagementResults: results,
     document: { documentElement: { classList: { contains: () => false } },
-      getElementById: id => id.includes('cards-list') ? container : id.includes('submit') ? main : { dataset: { hasSuccess: 'true' } } },
+      getElementById: id => id.includes('cards-list') ? container : { dataset: { hasSuccess: 'true' } } },
     UserStore: { user: { uid: 'synthetic-a' } }, UIStore: {}, syncCounter: 0,
     getDesktopCardData: node => node.data, findCidByNameOrNo: () => '42', buildAuthPayload: () => ({}),
     callApi, showLoading() {}, updateLocalInventory() { calls.push('cache'); }, updateTotals() {},
     cardCacheInstance: { setSummary() {} }, showToast: text => calls.push(['toast', text]),
     desktopAddEntry: () => calls.push('new-row'), reindexDesktopCards() {}, refreshInitialData() {},
-    showResultModal: (...args) => calls.push(['add', ...copy(args)]),
-    showDiscardResultModal: (...args) => calls.push(['discard', ...copy(args)]),
-    showMoveResultModal: (...args) => calls.push(['move', ...copy(args)])
+    showManagementResult: (...args) => calls.push(copy(args))
   });
   function section(begin, end) {
     const start = source.indexOf(begin); assert.ok(start >= 0, begin);
@@ -40,7 +37,7 @@ function fixture(operation, callApi) {
     assert.ok(stop > start, begin);
     vm.runInContext(source.slice(start, stop), context);
   }
-  section('let managementRequestPending = false;', 'function showResultModal(');
+  section('let managementRequestPending = false;', 'function showManagementResult(');
   section('async function submitPageEntries()', 'async function submitDiscardEntries()');
   section('async function submitDiscardEntries()', 'function decomposeHangul(');
   section('async function submitMoveEntries()');
@@ -65,7 +62,7 @@ for (const operation of ['add', 'discard', 'move']) {
     const first = f.card(), second = f.card(); await f.run(); await f.close();
     assert.equal(first.removed, true); assert.equal(second.removed, false);
     const rendered = f.calls.find(call => Array.isArray(call) && call[0] === operation);
-    const logs = operation === 'move' ? rendered[1] : rendered[3];
+    const logs = rendered[1];
     assert.equal(results.summarize(logs).totalQty, 2); assert.equal(results.summarize(logs).failCount, 1);
   });
 }
@@ -107,7 +104,7 @@ for (const operation of ['move', 'discard']) {
       assert.equal(rows.length, 1, '위치 ID를 선택한 행만 제출');
       assert.deepEqual(rows[0].selection, selection);
       const rendered = f.calls.find(call => Array.isArray(call) && call[0] === operation);
-      const logs = operation === 'move' ? rendered[1] : rendered[3];
+      const logs = rendered[1];
       assert.deepEqual(logs.map(log => log.status), ['partial', 'fail']);
       assert.equal(results.summarize(logs).totalQty, 2);
       assert.match(results.present(logs, operation).detailHTML, /3장 중 2장 처리/);
@@ -174,18 +171,16 @@ test('현재 결과 렌더러는 새 오류 식별자를 표시하고 입력 로
     M: { Modal: { getInstance: () => ({ open() {} }) } }, setTimeout() {},
     cardCacheInstance: { getOwnedNumbers() { assert.fail('저장 후 변경된 캐시로 성공 여부를 재판정하지 않는다'); } }
   });
-  const begin = source.indexOf('function showResultModal(');
+  const begin = source.indexOf('function showManagementResult(');
   vm.runInContext(source.slice(begin, source.indexOf('async function handleContinueDiscard()', begin)), context);
-  const move = source.indexOf('function showMoveResultModal(');
-  vm.runInContext(source.slice(move, source.indexOf('async function finishMoveProcess()', move)), context);
-  for (const [fn, body] of [['showResultModal', 'result-summary-body'], ['showDiscardResultModal', 'discard-summary-body']]) {
+  for (const [operation, body] of [['add', 'result-summary-body'], ['discard', 'discard-summary-body']]) {
     const logs = [{ no: 4, status: 'fail', failReason: 'no_illustration', cardNo: 'A', name: '가상 카드', qty: 2 }], before = copy(logs);
-    context[fn](0, 0, logs);
+    context.showManagementResult(operation, logs);
     assert.match(element(body).innerHTML, /일러스트 미선택/); assert.doesNotMatch(element(body).innerHTML, /no_illustration/);
     assert.deepEqual(logs, before);
   }
   const logs = [{ status: 'success', cardNo: 'A', cardName: '가상 카드', moveQty: 2, processedQty: 2, illustration: '1', rarity: 'N', currentLoc: '서랍', targetLoc: '선반' }];
-  context.showMoveResultModal(logs); assert.equal(logs[0].cardNo, 'A');
+  context.showManagementResult('move', logs); assert.equal(logs[0].cardNo, 'A');
 });
 test('성공 요약은 최대 5개·나머지 매수, 실패 이유는 모두 집계하고 원본을 변경하지 않는다', () => {
   const items = Array.from({ length: 8 }, (_, index) => ({ status: 'success', name: `가상 ${index}`, processedQty: index + 1 }));

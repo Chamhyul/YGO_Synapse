@@ -3,17 +3,15 @@
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { test } = require('node:test');
-const { setTimeout: delay } = require('node:timers/promises');
 const { fixture, requests, ready, failed } = require('./fixtures/supabase-login.cjs');
 
 const loaderUrl = 'https://apis.google.com/js/api.js';
 const loaderBody = process.env.LOGIN_GAPI_PUBLIC_SCRIPT
  ? readFileSync(process.env.LOGIN_GAPI_PUBLIC_SCRIPT,'utf8')
  : 'window.gapi ||= { load() {} };';
-const popupTimingPrefix = '[YGO popup timing] ';
 
-async function setup({ backendSource, holdLoader, loaderStatus = 200, loaderMs = 0, appError } = {}) {
- const f = await fixture({ backendSource, openModal:false, loginTiming:true, appError });
+async function setup({ holdLoader, loaderStatus = 200, appError } = {}) {
+ const f = await fixture({ openModal:false, loginTiming:true, appError });
  const traffic = { modal:0, firebase:0 };
  let releaseLoader;
  const loaderGate = holdLoader ? new Promise(resolve => { releaseLoader = resolve; }) : null;
@@ -22,7 +20,6 @@ async function setup({ backendSource, holdLoader, loaderStatus = 200, loaderMs =
    const isFirebase = new URL(route.request().url()).searchParams.has('onload');
    traffic[isFirebase ? 'firebase' : 'modal']++;
    if (!isFirebase && loaderGate) await loaderGate;
-   await delay(loaderMs);
    await route.fulfill({
     status:isFirebase ? 200 : loaderStatus,
     contentType:'application/javascript',
@@ -94,6 +91,12 @@ test('모달의 기본 로더는 중복 요청이나 인증을 만들지 않고 
   assert.equal(requests(f,'registration').length,0);
   assert.deepEqual(await f.page.evaluate(() => [fixture.popupCalls,fixture.appCheckForces]),[0,[]]);
   await complete(f);
+  const prefix = '[YGO popup timing] ';
+  const log = f.notices.find(line => line.startsWith(prefix));
+  assert(log, '팝업 계측 누락');
+  const timing = JSON.parse(log.slice(prefix.length));
+  assert.equal(timing.opened, true);
+  assert.equal(timing.openCallsObserved, 1);
   assert.deepEqual(f.traffic,{modal:1,firebase:0});
  } finally { await f.close(); }
 });
@@ -128,35 +131,3 @@ test('기본 로더가 실패하면 Firebase가 자체 로딩하고 App Check �
   } finally { await f.close(); }
  }
 });
-
-if (process.env.LOGIN_GAPI_BASELINE_SOURCE) {
- test('같은 Chromium 조건에서 첫 팝업 시간을 변경 전후로 비교한다',async t => {
-  const baseline = readFileSync(process.env.LOGIN_GAPI_BASELINE_SOURCE,'utf8');
-  const pairs = [];
-  for (let round=0;round<5;round++) {
-   const pair = {};
-   for (const mode of round%2 ? ['after','before'] : ['before','after']) {
-    const f = await setup({backendSource:mode === 'before' ? baseline : undefined,loaderMs:94});
-    try {
-     await f.page.evaluate(() => toggleAuthModal());
-     await delay(160);
-     await complete(f);
-     const log = f.notices.find(line => line.startsWith(popupTimingPrefix));
-     assert(log,'기존 팝업 계측 누락');
-     const popup = JSON.parse(log.slice(popupTimingPrefix.length));
-     assert.equal(popup.opened,true);
-     assert.equal(popup.openCallsObserved,1);
-     const snapshot = await f.page.evaluate(() => fixture.lastSnapshot);
-     pair[mode] = {ms:popup.marks.window_open_return,traffic:f.traffic,snapshot};
-    } finally { await f.close(); }
-   }
-   assert.deepEqual(pair.before.snapshot,pair.after.snapshot);
-   assert.deepEqual(pair.before.traffic,{modal:0,firebase:1});
-   assert.deepEqual(pair.after.traffic,{modal:1,firebase:0});
-   pairs.push([pair.before.ms,pair.after.ms]);
-  }
-  const median = index => pairs.map(pair => pair[index]).sort((a,b) => a-b)[2];
-  t.diagnostic(JSON.stringify({pairs,baselineMedianMs:median(0),candidateMedianMs:median(1)}));
-  assert(median(1)<median(0));
- });
-}

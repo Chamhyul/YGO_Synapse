@@ -1,7 +1,6 @@
 const { readSourceFile } = require('./sourceFile');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const vm = require('node:vm');
 const source = readSourceFile(require('node:path').join(__dirname, '../routes/cardCatalog.js'), 'utf8');
 const handlerSource = source.slice(source.indexOf('exports.resolveCardNames ='), source.indexOf('exports.suggestCardNames'));

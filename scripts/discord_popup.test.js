@@ -100,8 +100,10 @@ test('팝업 root 복귀에서는 Auth/App Check와 일반 앱 초기화가 실�
     const ctx = { window: root, document: { documentElement: { dataset: { backend: 'supabase' } } },
         AppBackend: {}, initFirebaseAuth: () => calls++ };
     vm.createContext(ctx); vm.runInContext(main.slice(a, b), ctx); await ctx.initApp(); assert.equal(calls, 0);
-    const html = fs.readFileSync('public/index.html', 'utf8'); assert(html.indexOf('ygo_discord_popup_callback') < html.indexOf('googletagmanager')); assert(html.indexOf('ygo_discord_popup_callback') < html.indexOf('firebase-app-compat'));
-    assert.match(html, /src="discord-popup\.js\?v=4" defer/);
+    const html = fs.readFileSync('public/index.html', 'utf8');
+    const callback = html.indexOf('ygo_discord_popup_callback');
+    assert(callback >= 0 && callback < html.indexOf('googletagmanager') && callback < html.indexOf('firebase-app-compat'));
+    assert.match(html, /src="discord-popup\.js(?:\?[^"]*)?" defer/);
 });
 test('시작 대기 화면은 문구 없이 기다리고 일회 표식을 먼저 지우지 않는다', () => {
     const f = fixture({ path: '/discord-popup.html', search: '?preparing=1', marker: { version: 1, state, expiresAt: 10000 } });

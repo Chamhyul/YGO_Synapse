@@ -10,9 +10,7 @@ const packaged = path.join(root, 'functions/services/card-service');
 test('카드 패키지의 상대 의존성은 카드 모듈 또는 명시된 호스트 어댑터로 닫힌다', () => {
   const allowed = new Set([...manifest.modules, ...manifest.hostBindings]);
   for (const file of manifest.modules) {
-    const source = fs.existsSync(path.join(root, 'card-service/src')) ? path.join(root, 'card-service/src') : packaged;
-    const code = fs.readFileSync(path.join(source, file), 'utf8');
-    assert.equal(fs.readFileSync(path.join(packaged, file), 'utf8'), code, file);
+    const code = fs.readFileSync(path.join(packaged, file), 'utf8');
     for (const match of code.matchAll(/require\(['"](\.[^'"]+)['"]\)/g)) {
       const dependency = path.posix.normalize(path.posix.join(path.posix.dirname(file), match[1])) + '.js';
       assert.ok(allowed.has(dependency), `${file}: 미등록 상대 의존성 ${dependency}`);

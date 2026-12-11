@@ -2,7 +2,7 @@
 const { measure } = require('./inventoryRequestTiming');
 const { randomBytes } = require('node:crypto');
 const { AsyncLocalStorage } = require('node:async_hooks');
-const { encodeKey, encodeValue, decodeValue } = require('./user-storage/codec');
+const { encodeKey, encodeValue } = require('./user-storage/codec');
 const { fingerprint, content } = require('./userMigrationRehearsal');
 const { validateState, requirements } = require('./user-storage/writerState');
 const { checkProjection } = require('./user-storage/writerJournalStore');

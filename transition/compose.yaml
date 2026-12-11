@@ -1,6 +1,7 @@
 name: ygo-supabase-transition
 services:
   database:
+    profiles: [legacy-preview]
     image: postgres:17-alpine
     environment: { POSTGRES_DB: demo_synapse_transition, POSTGRES_PASSWORD: local_test_only }
     volumes:

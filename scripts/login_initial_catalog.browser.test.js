@@ -1,6 +1,7 @@
 'use strict';
 const{test}=require('node:test'),assert=require('node:assert/strict');
-const{fixture,signIn,ready,failed,requests}=require('./fixtures/supabase-login.cjs');
+const{sharedLoginFixture,signIn,ready,failed,requests}=require('./fixtures/supabase-login.cjs');
+const fixture=sharedLoginFixture();
 const account={inventoryCatalogVersion:1,inventoryCatalogBatchVersion:1,inventoryCatalogWireVersion:1};
 test('구형 compact 초기 응답은 1,000종 전체 결과를 보존하고 첫 100종 추가 요청을 없앤다',async()=>{
  const count=1000;

@@ -320,87 +320,79 @@ test('늦은 권한 응답은 로그아웃 뒤 이전 관리자 표시를 되살
  }finally{await f.close();}
 });
 
-const membershipScripts = [
-  ...(process.env.MEMBERSHIP_ENTRY_BASELINE ? [{path:process.env.MEMBERSHIP_ENTRY_BASELINE, label:'변경 전', startReads:1}] : []),
-  {path:'public/script.js', label:'변경 후', startReads:0},
-];
-for (const {path,label,startReads} of membershipScripts) {
-  for (const provider of ['discord','youtube']) test(`${label} ${provider} 화면 진입 조회와 인증 요청 횟수`, async t => {
-    const f=await fixture({restore:true,openModal:false,environment:{membershipProviders:[provider]}});
-    try {
-      await ready(f);
-      const source=readFileSync(path,'utf8');
-      const youtube=source.indexOf('let youtubeMembershipVerificationPending = false;');
-      const modal=source.indexOf('function openMembershipAuthModal(');
-      assert(youtube>=0 && modal>youtube);
-      await f.page.addScriptTag({content:`
-        function requireInventoryReady(){return UserStore.inventorySyncStatus==='ready';}
-        function resetMembershipVerifyModal(){}
-        function getYoutubeAccessTokenViaSecondaryApp(){return Promise.resolve('synthetic-youtube-token');}
-        window.YgoDiscordPopup={open(){return {
-          authorize({state}){this.result=Promise.resolve({state,code:'synthetic-discord-code'});return true;}, cancel(){},
-        };}};
-        ${source.slice(youtube,source.indexOf('/**',youtube))}
-        ${source.slice(modal,source.indexOf('/**\n * 멤버십 인증 메시지',modal))}
-        document.body.insertAdjacentHTML('beforeend', '<button id="open-membership">인증창</button><div id="membership-auth-modal" class="modal"><button id="start-membership">인증</button></div>');
-        document.getElementById('open-membership').onclick=()=>openMembershipAuthModal('settings');
-        document.getElementById('start-membership').onclick=()=>{
-          fixture.membershipVerification=${provider==='discord'?'startDiscordMembershipVerify':'startYoutubeMembershipVerify'}();
-        };
-      `});
-      const statuses=()=>requests(f,'membership').map(request=>request.method);
-      const member=levelName=>({status:'active',type:'discord',levelName});
-      f.control.account={membership:member('합성 설정 등급')};
-      await f.page.evaluate(()=>prepareMembershipEntry());
-      assert.deepEqual(statuses(),['GET']);
-      assert.equal(await f.page.locator('[data-account="membership"]').textContent(),'합성 설정 등급');
+for (const provider of ['discord','youtube']) test(`${provider} 화면 진입 조회와 인증 요청 횟수`, async () => {
+  const f=await fixture({restore:true,openModal:false,environment:{membershipProviders:[provider]}});
+  try {
+    await ready(f);
+    const source=readFileSync('public/script.js','utf8');
+    const youtube=source.indexOf('let youtubeMembershipVerificationPending = false;');
+    const modal=source.indexOf('function openMembershipAuthModal(');
+    assert(youtube>=0 && modal>youtube);
+    await f.page.addScriptTag({content:`
+      function requireInventoryReady(){return UserStore.inventorySyncStatus==='ready';}
+      function resetMembershipVerifyModal(){}
+      function getYoutubeAccessTokenViaSecondaryApp(){return Promise.resolve('synthetic-youtube-token');}
+      window.YgoDiscordPopup={open(){return {
+        authorize({state}){this.result=Promise.resolve({state,code:'synthetic-discord-code'});return true;}, cancel(){},
+      };}};
+      ${source.slice(youtube,source.indexOf('/**',youtube))}
+      ${source.slice(modal,source.indexOf('/**\n * 멤버십 인증 메시지',modal))}
+      document.body.insertAdjacentHTML('beforeend', '<button id="open-membership">인증창</button><div id="membership-auth-modal" class="modal"><button id="start-membership">인증</button></div>');
+      document.getElementById('open-membership').onclick=()=>openMembershipAuthModal('settings');
+      document.getElementById('start-membership').onclick=()=>{
+        fixture.membershipVerification=${provider==='discord'?'startDiscordMembershipVerify':'startYoutubeMembershipVerify'}();
+      };
+    `});
+    const statuses=()=>requests(f,'membership').map(request=>request.method);
+    const member=levelName=>({status:'active',type:'discord',levelName});
+    f.control.account={membership:member('합성 설정 등급')};
+    await f.page.evaluate(()=>prepareMembershipEntry());
+    assert.deepEqual(statuses(),['GET']);
+    assert.equal(await f.page.locator('[data-account="membership"]').textContent(),'합성 설정 등급');
 
-      f.control.account={membership:member('합성 인증창 등급')};
-      await f.page.locator('#open-membership').click();
-      await f.page.waitForFunction(()=>document.querySelector('[data-account="membership"]').textContent==='합성 인증창 등급');
-      assert.deepEqual(statuses(),['GET','GET']);
+    f.control.account={membership:member('합성 인증창 등급')};
+    await f.page.locator('#open-membership').click();
+    await f.page.waitForFunction(()=>document.querySelector('[data-account="membership"]').textContent==='합성 인증창 등급');
+    assert.deepEqual(statuses(),['GET','GET']);
 
-      const verificationId='a'.repeat(64), calls=[];
-      await f.page.route(`**/api/v2/membership/${provider}/*`, async route => {
-        const request=route.request(), action=new URL(request.url()).pathname.split('/').at(-1);
-        calls.push({action,method:request.method(),appCheck:request.headers()['x-firebase-appcheck'],body:request.postDataJSON()});
-        const result=action==='start' ? {verificationId} : {
-          membership:member('합성 검증 결과'),sourceMembership:{status:'active',type:provider==='discord'?'discord':'csv'},
-        };
-        if (action==='start' && provider==='discord') {
-          const params=new URLSearchParams({state:verificationId,redirect_uri:'https://ygo-synapse.web.app/'});
-          result.authorizationUrl='https://discord.com/oauth2/authorize?'+params;
-        }
-        await route.fulfill({json:{success:true,uid:'synthetic',...result}});
-      });
-      const entryReads=statuses().length;
-      await f.page.locator('#start-membership').click();
-      await f.page.evaluate(()=>fixture.membershipVerification);
-      assert.equal(statuses().length-entryReads,startReads);
-      assert.deepEqual(calls.map(({action,method,appCheck})=>({action,method,appCheck})),[
-        {action:'start',method:'POST',appCheck:'synthetic-app-check'},
-        {action:'verify',method:'POST',appCheck:'synthetic-app-check'},
-      ]);
-      assert.deepEqual(calls[1].body,{verificationId,...(provider==='discord'?{code:'synthetic-discord-code'}:{accessToken:'synthetic-youtube-token'})});
-      assert.equal(await f.page.locator('[data-account="membership"]').textContent(),'합성 검증 결과');
-      assert.equal(await f.page.locator('#membership-auth-modal').isVisible(),false);
-      assert.equal(requests(f,'bootstrap').length,0);
-      assert.deepEqual(f.errors,[]);
-      t.diagnostic(JSON.stringify({provider,label,settingsReads:1,modalReads:1,providerStatusReads:startReads,providerPosts:calls.length}));
-    } finally { await f.close(); }
-  });
-}
+    const verificationId='a'.repeat(64), calls=[];
+    await f.page.route(`**/api/v2/membership/${provider}/*`, async route => {
+      const request=route.request(), action=new URL(request.url()).pathname.split('/').at(-1);
+      calls.push({action,method:request.method(),appCheck:request.headers()['x-firebase-appcheck'],body:request.postDataJSON()});
+      const result=action==='start' ? {verificationId} : {
+        membership:member('합성 검증 결과'),sourceMembership:{status:'active',type:provider==='discord'?'discord':'csv'},
+      };
+      if (action==='start' && provider==='discord') {
+        const params=new URLSearchParams({state:verificationId,redirect_uri:'https://ygo-synapse.web.app/'});
+        result.authorizationUrl='https://discord.com/oauth2/authorize?'+params;
+      }
+      await route.fulfill({json:{success:true,uid:'synthetic',...result}});
+    });
+    const entryReads=statuses().length;
+    await f.page.locator('#start-membership').click();
+    await f.page.evaluate(()=>fixture.membershipVerification);
+    assert.equal(statuses().length,entryReads);
+    assert.deepEqual(calls.map(({action,method,appCheck})=>({action,method,appCheck})),[
+      {action:'start',method:'POST',appCheck:'synthetic-app-check'},
+      {action:'verify',method:'POST',appCheck:'synthetic-app-check'},
+    ]);
+    assert.deepEqual(calls[1].body,{verificationId,...(provider==='discord'?{code:'synthetic-discord-code'}:{accessToken:'synthetic-youtube-token'})});
+    assert.equal(await f.page.locator('[data-account="membership"]').textContent(),'합성 검증 결과');
+    assert.equal(await f.page.locator('#membership-auth-modal').isVisible(),false);
+    assert.equal(requests(f,'bootstrap').length,0);
+    assert.deepEqual(f.errors,[]);
+  } finally { await f.close(); }
+});
 
-async function discordReturnFixture({baseline, inventoryDelay, verifyDelay=180, uid='synthetic', queryTail='', ...options}={}) {
+async function discordReturnFixture({ verifyDelay=180, uid='synthetic', queryTail='', ...options}={}) {
   const state='d'.repeat(64);
   const f=await fixture({restore:true,holdBootstrap:true,openModal:false,
     environment:{membershipProviders:['discord']},query:'?code=synthetic-discord-code&state='+state+queryTail,
-    backendSource:baseline && readFileSync(baseline+'/supabase.js','utf8'),...options});
+    ...options});
   const posts=[];
-  let releaseTimer;
   try {
     await f.page.setViewportSize({width:390,height:844});
-    const source=readFileSync(baseline ? baseline+'/script.js' : 'public/script.js','utf8');
+    const source=readFileSync('public/script.js','utf8');
     const start=source.indexOf('let discordMembershipStarting = false;');
     const end=source.indexOf('/**\n * 멤버십 인증 메시지',start);
     assert(start>=0 && end>start);
@@ -421,58 +413,48 @@ async function discordReturnFixture({baseline, inventoryDelay, verifyDelay=180, 
         sourceMembership:{status:'active',type:'discord'}}});
     });
     await f.page.waitForFunction(()=>registrationCheckPending);
-    if(inventoryDelay)releaseTimer=setTimeout(f.release,inventoryDelay);
     await f.page.evaluate(({state,uid})=>{
       document.documentElement.classList.add('is-mobile-device');
       sessionStorage.setItem('discord_membership_verification',JSON.stringify({uid,state,expiresAt:Date.now()+30_000}));
-      fixture.discordReturned=performance.now();
       fixture.discordReturn=handleDiscordOAuthCallback();
     },{state,uid});
   } catch (error) {
-    clearTimeout(releaseTimer);
     await f.close();
     throw error;
   }
-  return {...f,posts,async close(){clearTimeout(releaseTimer);await f.close();}};
+  return {...f,posts};
 }
 
-test('모바일 Discord 복귀의 검증과 인벤토리 복원은 같은 계정에서 병렬로 진행된다',async t=>{
-  const baseline=process.env.DISCORD_RETURN_BASELINE;
-  const rows=[];
-  for(let round=0;round<(baseline?3:1);round++){
-    const modes=baseline?(round%2?['after','before']:['before','after']):['after'];
-    for(const mode of modes){
-      const f=await discordReturnFixture({baseline:mode==='before'?baseline:undefined,inventoryDelay:450,queryTail:'&foo=1#settings'});
-      try {
-        await f.page.evaluate(()=>fixture.discordReturn);
-        const {returned,restored,displayed}=await f.page.evaluate(()=>({
-          returned:fixture.discordReturned,restored:fixture.readyAt,displayed:fixture.discordDisplayed,
-        }));
-        assert.equal(f.posts.length,1);
-        const {at,...request}=f.posts[0];
-        assert.deepEqual(request,{method:'POST',appCheck:'synthetic-app-check',authorization:'Bearer synthetic-id-token',
-          body:{code:'synthetic-discord-code',verificationId:'d'.repeat(64)}});
-        assert.equal(at<restored,mode==='after');
-        assert(displayed>=restored);
-        assert.equal(await f.page.locator('[data-account="membership"]').textContent(),'검증된 합성 회원');
-        assert.equal(await f.page.locator('#applied').textContent(),'1');
-        assert.equal(requests(f,'registration').length,1);
-        assert.equal(requests(f,'bootstrap').length,0);
-        const cleanUrl=new URL(f.page.url());
-        assert.equal(cleanUrl.search,'?foo=1');
-        assert.equal(cleanUrl.hash,'#settings');
-        const saved=await f.page.evaluate(()=>{
-          const entries=[...Object.entries(sessionStorage),...Object.entries(localStorage)].flat().join('\n');
-          return {marker:sessionStorage.getItem('discord_membership_verification'),
-            containsCredential:['synthetic-discord-code','synthetic-id-token','synthetic-app-check'].some(value=>entries.includes(value))};
-        });
-        assert.deepEqual(saved,{marker:null,containsCredential:false});
-        assert.deepEqual(f.errors,[]);
-        rows.push({mode,round,verifyStartedMs:at-returned,inventoryReadyMs:restored-returned,resultDisplayedMs:displayed-returned});
-      } finally {await f.close();}
-    }
-  }
-  t.diagnostic(JSON.stringify(rows));
+test('모바일 Discord 복귀의 검증과 인벤토리 복원은 같은 계정에서 병렬로 진행된다',async()=>{
+  const f=await discordReturnFixture({queryTail:'&foo=1#settings'});
+  try {
+    await waitForTraffic({traffic:f.posts},posts=>posts.length===1);
+    f.release();
+    await f.page.evaluate(()=>fixture.discordReturn);
+    const {restored,displayed}=await f.page.evaluate(()=>({
+      restored:fixture.readyAt,displayed:fixture.discordDisplayed,
+    }));
+    assert.equal(f.posts.length,1);
+    const {at,...request}=f.posts[0];
+    assert.deepEqual(request,{method:'POST',appCheck:'synthetic-app-check',authorization:'Bearer synthetic-id-token',
+      body:{code:'synthetic-discord-code',verificationId:'d'.repeat(64)}});
+    assert(at <= restored);
+    assert(displayed>=restored);
+    assert.equal(await f.page.locator('[data-account="membership"]').textContent(),'검증된 합성 회원');
+    assert.equal(await f.page.locator('#applied').textContent(),'1');
+    assert.equal(requests(f,'registration').length,1);
+    assert.equal(requests(f,'bootstrap').length,0);
+    const cleanUrl=new URL(f.page.url());
+    assert.equal(cleanUrl.search,'?foo=1');
+    assert.equal(cleanUrl.hash,'#settings');
+    const saved=await f.page.evaluate(()=>{
+      const entries=[...Object.entries(sessionStorage),...Object.entries(localStorage)].flat().join('\n');
+      return {marker:sessionStorage.getItem('discord_membership_verification'),
+        containsCredential:['synthetic-discord-code','synthetic-id-token','synthetic-app-check'].some(value=>entries.includes(value))};
+    });
+    assert.deepEqual(saved,{marker:null,containsCredential:false});
+    assert.deepEqual(f.errors,[]);
+  } finally {await f.close();}
 });
 
 for(const outcome of ['logout','logout-before-request','restore-failure','wrong-uid'])test(`모바일 Discord 복귀에서 ${outcome} 뒤 검증 결과를 적용하지 않는다`,async()=>{

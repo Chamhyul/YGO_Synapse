@@ -84,11 +84,18 @@ test('좁은 공지 목록은 본문 DOM을 유지하며 조작을 차단하고 
     mobile=true;vm.runInContext('syncDocumentListAccess()',context);assert.equal(list.inert,false);
 });
 
-test('미리보기 배치 노드는 단일 class 속성에 공통 본문·문서 배치 클래스를 함께 제공한다', () => {
-    const html = fs.readFileSync('scripts/fixtures/document-specimen.html', 'utf8');
-    const tag = html.match(/<div\b[^>]*data-document-layout[^>]*>/)[0];
-    assert.equal((tag.match(/\bclass=/g) || []).length, 1);
-    assert.match(tag, /class="ui-overlay__body document-view"/);
+test('데스크톱과 모바일 공지 패널은 하나의 class 속성으로 공통 본문과 문서 배치를 적용한다', () => {
+    const html = fs.readFileSync('public/index.html', 'utf8');
+    for (const id of ['notice-modal', 'notice-list-modal', 'notice-detail-modal']) {
+        const panel = html.split(`id="${id}"`)[1]?.split('</section>')[0];
+        assert.ok(panel, id);
+        const tag = panel.match(/<div\b[^>]*\bdocument-view\b[^>]*>/)?.[0];
+        assert.ok(tag, id);
+        const attrs = [...tag.matchAll(/\sclass\s*=\s*["']([^"']*)["']/gi)];
+        assert.equal(attrs.length, 1, id);
+        const classes = attrs[0][1].split(/\s+/);
+        assert.ok(classes.includes('ui-overlay__body') && classes.includes('document-view'), id);
+    }
 });
 
 function readStateFixture(stored = []) {

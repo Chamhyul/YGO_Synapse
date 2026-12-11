@@ -2,7 +2,7 @@
 const { randomBytes, createHash } = require('node:crypto');
 const { createRecordStore, decodeRecord } = require('./recordStore');
 const { createStorageAccess } = require('./storageAccess');
-const { encodeKey, decodeKey, encodeValue, decodeValue } = require('./codec');
+const { encodeKey, encodeValue, decodeValue } = require('./codec');
 const { fingerprint } = require('../userMigrationRehearsal');
 const { sortReferences } = require('./writerReferenceSort');
 const fail = () => Object.assign(new Error('분할 복사 계획의 원문과 진행 상태를 대조해 주세요.'), { code: 'WRITER_PLAN_CONFLICT' });
