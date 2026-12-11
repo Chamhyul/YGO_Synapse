@@ -9,6 +9,7 @@ const { createHash } = require('node:crypto');
 const { brotliCompressSync, brotliDecompressSync, constants, gzipSync, gunzipSync } = require('node:zlib');
 const { build } = require('./build-card-suggestion-index.cjs');
 const { prepare } = require('./prepare-card-suggestion-hosting.cjs');
+const { checkCloudRun, prepareHosting } = require('./prepare-production-hosting.cjs');
 const { createLocalPreview } = require('../transition/api/local-preview.cjs');
 const { normalize, rankSuggestions, applySearchCounts, prioritySuggestions } = require('../public/card-name-autocomplete.js');
 const YgoCardSuggestionIndexData = require('../public/card-suggestion-index-data.js');
@@ -36,7 +37,7 @@ function writeCsv(file, rows) {
     fs.writeFileSync(file, ['value,cid', ...records, ''].join('\r\n'));
 }
 
-test('Hosting은 후보와 정렬 자료를 보존한 작은 전체 열 색인을 제공한다', t => {
+test('Hosting은 후보와 정렬 자료를 보존한 작은 전체 열 색인을 제공한다', async t => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ygo-suggestion-hosting-test-'));
     t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
     const snapshot = path.join(directory, 'snapshot');
@@ -82,6 +83,44 @@ test('Hosting은 후보와 정렬 자료를 보존한 작은 전체 열 색인�
     const savedManifest = JSON.parse(fs.readFileSync(manifestFile));
     fs.writeFileSync(manifestFile, JSON.stringify({ ...savedManifest, generatedAt: '2026-12-10' }));
     assert.equal(prepare(snapshot, web, output).directory, first.directory);
+
+    const root = path.join(directory, 'production');
+    fs.cpSync(web, path.join(root, 'public'), { recursive: true });
+    const oldDirectory = '/_card-suggestions/' + 'a'.repeat(24) + '/';
+    const cache = { 'Cache-Control': 'public, max-age=31536000, immutable' };
+    const live = {
+        config: { headers: [{ glob: oldDirectory + '**', headers: cache }, ...first.headers] },
+        files: [...first.files.filter(name => name.startsWith(first.directory)), oldDirectory + 'worker.js']
+            .map(name => ({ path: name, hash: name })),
+    };
+    const fetchPublic = async url => new Response(url.pathname.startsWith(oldDirectory)
+        ? 'previous worker' : fs.readFileSync(path.join(output, url.pathname.slice(1))));
+    const configuration = { hosting: { public: 'public', headers: [] } };
+    const staged = await prepareHosting({ root, live, configuration, fetchPublic });
+    const config = JSON.parse(fs.readFileSync(path.join(root, 'firebase.production.generated.json')));
+    const published = path.join(root, config.hosting.public);
+    assert.equal(staged.directory, first.directory);
+    assert.equal(fs.readFileSync(path.join(published, oldDirectory.slice(1), 'worker.js'), 'utf8'), 'previous worker');
+    assert.equal(fs.readFileSync(path.join(published, 'index.html'), 'utf8'), html);
+    assert.ok(config.hosting.headers.some(header => header.source === oldDirectory + '**'));
+    assert.ok(config.hosting.headers.some(header => header.source === first.directory + 'startup-index'));
+});
+
+test('운영 Hosting이 0% Cloud Run 후보 리비전으로 바뀌는 배포를 차단한다', async () => {
+    const service = { serviceId: 'ygo-supabase-production', region: 'asia-northeast3' };
+    const configuration = { rewrites: [{ source: '/api/v2/**', run: { ...service, pinTag: true } }] };
+    const live = { rewrites: [{ glob: '/api/v2/**', run: { ...service, tag: 'artwork' } }] };
+    const status = {
+        latestReadyRevisionName: 'artwork-revision',
+        traffic: [
+            { revisionName: 'artwork-revision', tag: 'artwork' },
+            { revisionName: 'artwork-revision', percent: 100 },
+        ],
+    };
+    const client = { request: async () => ({ data: { status } }) };
+    assert.equal(await checkCloudRun(client, configuration, live), 'artwork-revision');
+    status.latestReadyRevisionName = 'new-candidate';
+    await assert.rejects(checkCloudRun(client, configuration, live), /다른 Cloud Run 리비전/);
 });
 
 test('같은 색인을 다시 생성해도 기존 압축 파일과 보고 크기를 보존한다', t => {

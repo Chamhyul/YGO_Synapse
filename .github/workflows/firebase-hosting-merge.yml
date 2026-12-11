@@ -27,6 +27,29 @@ jobs:
           cache: 'npm'
           cache-dependency-path: functions/package-lock.json
 
+      - name: Determine whether Functions or Storage changed
+        id: deploy_targets
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          git cat-file -e "$BEFORE_SHA^{commit}" || git fetch --no-tags --depth=1 origin "$BEFORE_SHA"
+          node <<'JS'
+          const { execFileSync } = require('node:child_process');
+          const { appendFileSync } = require('node:fs');
+          const previous = process.env.BEFORE_SHA;
+          const git = args => execFileSync('git', args, { encoding: 'utf8' });
+          const config = (revision, file) => JSON.parse(git(['show', revision + ':' + file]));
+          const before = config(previous, 'firebase.json');
+          const after = config('HEAD', 'firebase.json');
+          const different = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
+          const paths = git(['diff', '--no-renames', '--name-only', '-z', previous, 'HEAD']).split('\0');
+          const functions = different(before.functions, after.functions)
+            || paths.some(path => path.startsWith('functions/') && !path.startsWith('functions/test/'));
+          const rules = new Set([...before.storage, ...after.storage].map(target => target.rules));
+          const storage = different(before.storage, after.storage) || paths.some(path => rules.has(path) || path === '.firebaserc');
+          appendFileSync(process.env.GITHUB_OUTPUT, 'functions=' + functions + '\n' + 'storage=' + storage + '\n');
+          JS
+
       - name: Check approved production storage target
         run: node scripts/check_user_storage_target_registration.cjs --project ygo-synapse
 
@@ -51,9 +74,14 @@ jobs:
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
 
       - name: Check membership task queue access
+        if: steps.deploy_targets.outputs.functions == 'true'
         run: gcloud tasks queues describe processMembershipClaimsTask --location asia-northeast3 --project ygo-synapse --format='value(state)'
 
-      - name: Deploy to Firebase (Hosting, Functions, Rules)
+      - name: Prepare Hosting with the published card suggestion index
+        run: node scripts/prepare-production-hosting.cjs
+
+      - name: Deploy Firebase Functions
+        if: steps.deploy_targets.outputs.functions == 'true'
         # 폐기한 DB·작업은 재생성하지 않으며 SQL 시크릿을 함수 탐색에도 전달합니다.
         run: |
           mkdir -p functions/config
@@ -61,4 +89,12 @@ jobs:
           gcloud functions describe syncYoutubeMembershipCsvFromDrive --gen2 --region asia-northeast3 --project ygo-synapse --format=json | node scripts/prepare_functions_supabase_environment.cjs functions/.env.ygo-synapse
           npx firebase-tools@15.12.0 deploy --only functions --project ygo-synapse --non-interactive
           node scripts/reconcile_supabase_function_secrets.cjs --apply
-          npx firebase-tools@15.12.0 deploy --only hosting,storage --project ygo-synapse --non-interactive
+
+      - name: Deploy Hosting and any changed Storage rules
+        env:
+          DEPLOY_STORAGE: ${{ steps.deploy_targets.outputs.storage }}
+        run: |
+          node scripts/prepare-production-hosting.cjs --verify-baseline
+          targets=hosting
+          if [ "$DEPLOY_STORAGE" = true ]; then targets=hosting,storage; fi
+          npx firebase-tools@15.12.0 deploy --only "$targets" --config firebase.production.generated.json --project ygo-synapse --non-interactive
