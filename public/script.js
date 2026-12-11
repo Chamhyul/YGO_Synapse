@@ -499,12 +499,6 @@ class ClientCache {
     static _knownNameToCid = Object.create(null);
     static _knownNumberToCid = Object.create(null);
     static _cidToNames = Object.create(null);
-    static _nameToNos = {};
-    static _noToName = {};
-    static _noToPack = {};
-    static _packToNos = {};
-    static _noToRarities = {};
-    static _nameToAnother = {};
 
     static registerCid(cid, names = [], numbers = []) {
         if (!cid || ['LOCAL_CID', 'MISSING_CID', 'null', 'undefined'].includes(String(cid))) return;
@@ -555,51 +549,9 @@ class ClientCache {
         this.rebuildMasterIndexes();
     }
 
-    /**
-     * 백엔드에서 받은 페이로드를 클라이언트 캐시에 통합 후 1회 일괄 저장 (Single Batch Write)
-     */
-    static async setMasterData(inc) {
-        if (!inc) return;
-
-        const updateBatch = {};
-
-        if (inc.pack) {
-            CardDataStore.masterJSON.pack = CardDataStore.masterJSON.pack || {};
-            for (let pid in inc.pack) {
-                CardDataStore.masterJSON.pack[pid] = inc.pack[pid];
-            }
-            updateBatch.packData = CardDataStore.masterJSON.pack;
-            updatePackNamesCache();
-        }
-
-        if (inc.rarity) {
-            CardDataStore.masterJSON.rarity = inc.rarity;
-            updateBatch.rarity = inc.rarity;
-        }
-
-        if (Object.keys(updateBatch).length > 0) {
-            await MasterDB.saveMasterDataBatch(updateBatch);
-            this.rebuildMasterIndexes();
-        }
-    }
-
-    /**
-     * 단 한 번의 순회로 모든 마스터 인덱스를 재생성합니다. (O(1) 검색 지원)
-     */
     static rebuildMasterIndexes() {
-        // [On-Demand 전환] 카드 인덱스 구축 제거
-        // 인덱스 초기화 (세션 캐시용으로만 유지)
         if (!this._knownNameToCid) this._knownNameToCid = {};
         this._cidToNames ||= Object.create(null);
-        this._nameToNos = {};
-        this._noToName = {};
-        this._noToPack = {};
-        this._packToNos = {};
-        this._noToRarities = {};
-        this._nameToAnother = {};
-
-        // [On-Demand 전환] 카드 데이터 순회 및 팩 데이터 보강(card 참조) 로직 제거
-        // 팩 카드 정보는 crawlPackCardsBatch API를 통해 On-Demand 조회
 
         // 레어도 메타데이터 전역 변수 업데이트 (UI 렌더링용) - 유지
         if (CardDataStore.masterJSON.rarity && CardDataStore.masterJSON.rarity.length > 0) {
@@ -619,57 +571,6 @@ class ClientCache {
             });
             CardDataStore.allProcessingTypes = rarityRows.map(r => r[0]).filter(Boolean).filter(r => r !== "레어도" && r !== "Rarity");
         }
-    }
-
-    /**
-     * [개편] 카드 번호로 데이터를 조회합니다. (Master JSON 기반)
-     */
-    static getCardByCode(cardNo) {
-        if (!cardNo) return null;
-        const upperNo = cardNo.toUpperCase();
-
-        const name = this._noToName[upperNo];
-        if (!name) return null;
-
-        const cid = this._knownNameToCid[name];
-        const raritiesSet = this._noToRarities[upperNo];
-
-        return {
-            name: name,
-            illustrationCount: this._nameToAnother[name] || 0,
-            rarities: raritiesSet ? Array.from(raritiesSet) : [],
-            linkData: { id: cid, locale: UIStore.currentRegion }
-        };
-    }
-
-    getCardByCode(cardNo) {
-        return ClientCache.getCardByCode(cardNo);
-    }
-
-    /**
-     * [복구] 호환성 메서드: 카드 번호로 데이터를 조회합니다.
-     */
-    getDetailByNo(cardNo) {
-        return ClientCache.getCardByCode(cardNo);
-    }
-
-    getDetailByName(name) {
-        if (!name) return null;
-
-        const nosSet = ClientCache._nameToNos[name];
-        if (!nosSet) return null;
-
-        const raritiesByNo = {};
-        nosSet.forEach(no => {
-            const rares = ClientCache._noToRarities[no];
-            raritiesByNo[no] = rares ? Array.from(rares) : [];
-        });
-
-        return {
-            name,
-            raritiesByNo,
-            illustrationCount: ClientCache._nameToAnother[name] || 0
-        };
     }
 
     /**
@@ -4213,20 +4114,12 @@ async function fetchCardByNumber(input, force = false, printingSelection) {
             const name = matches[0][0];
             lockNameInputAndSetLink(nameInput, name, container);
 
-            // [보완] 백그라운드 비동기 조회를 통해 카드 상세 정보(CID 등)를 가져와 하이퍼링크 입혀주기
-            const detail = cardCacheInstance.getDetailByName(name);
-            if (detail && detail.linkData) {
-                lockNameInputAndSetLink(nameInput, name, container, detail.linkData);
-            } else {
-                callApi('searchCardByName', { name }).then(res => {
-                    if (res && res.success && res.linkData) {
-                        if (nameInput.value === name) {
-                            lockNameInputAndSetLink(nameInput, name, container, res.linkData);
-                        }
-                    }
-                }).catch(err => console.error("Failed to fetch linkData in background:", err));
-            }
-            
+            callApi('searchCardByName', { name }).then(res => {
+                if (res?.success && res.linkData && nameInput.value === name) {
+                    lockNameInputAndSetLink(nameInput, name, container, res.linkData);
+                }
+            }).catch(err => console.error("Failed to fetch linkData in background:", err));
+
             const nosByName = cardCacheInstance.getManagementNosByName(name);
             const validNos = nosByName.filter(no => isMove ? !isMoveCardDepleted(no, row || container) : !isCardDepleted(no, row || container));
 
@@ -4244,74 +4137,6 @@ async function fetchCardByNumber(input, force = false, printingSelection) {
                 updateDiscardIllusts(row || container, matches);
             }
         }
-        return;
-    }
-
-    const cached = mode !== 'add' ? cardCacheInstance.getDetailByNo(cardNo) : null;
-    if (cached) {
-        const name = cached.name;
-        lockNameInputAndSetLink(nameInput, name, container, cached.linkData);
-
-        const numbersSet = ClientCache._nameToNos[name];
-        let numbers = numbersSet ? Array.from(numbersSet) : [];
-        const detail = cardCacheInstance.getDetailByName(name) || {};
-        if (detail.raritiesByNo) {
-            Object.keys(detail.raritiesByNo).forEach(no => {
-                if (!numbers.includes(no)) numbers.push(no);
-            });
-        }
-        if (cardNo && !numbers.includes(cardNo)) {
-            numbers.push(cardNo);
-        }
-
-        if (row) {
-            const raritiesForCard = (cached.rarities && cached.rarities.length > 0)
-                ? cached.rarities
-                : (detail.raritiesByNo && detail.raritiesByNo[cardNo] ? detail.raritiesByNo[cardNo] : []);
-            row.dataset.cardData = JSON.stringify({
-                name: name,
-                numbers: numbers,
-                illustrationCount: cached.illustrationCount || detail.illustrationCount || 0,
-                rarities: raritiesForCard,
-                raritiesByNo: detail.raritiesByNo || {},
-                linkData: cached.linkData
-            });
-        }
-
-        setupNumberDropdownAndUnlock(input, numbers, container, (selectedInput) => {
-            handleCardNoInput(selectedInput);
-            const selNo = selectedInput.value;
-            const selRarities = (detail.raritiesByNo && detail.raritiesByNo[selNo])
-                ? detail.raritiesByNo[selNo]
-                : (cached.rarities || []);
-            applyPageCardDataToRows({
-                name: name,
-                numbers: numbers,
-                illustrationCount: cached.illustrationCount || detail.illustrationCount || 0,
-                rarities: selRarities,
-                raritiesByNo: detail.raritiesByNo || {},
-                cardNo: selNo,
-                isFallback: false,
-                linkData: cached.linkData
-            }, container);
-        });
-
-        if (numbers.length === 1) {
-            input.setAttribute('readonly', true);
-        }
-
-        applyPageCardDataToRows({
-            name: name,
-            numbers: numbers,
-            illustrationCount: cached.illustrationCount || detail.illustrationCount || 0,
-            rarities: raritiesForCard,
-            raritiesByNo: detail.raritiesByNo || {},
-            cardNo: cardNo,
-            isFallback: false,
-            linkData: cached.linkData
-        }, container);
-        const clearBtn = container.querySelector('.clear-name-btn');
-        if (clearBtn && nameInput && nameInput.value && !clearBtn.closest('.desktop-info-card--editable')) clearBtn.hidden = false;
         return;
     }
 
