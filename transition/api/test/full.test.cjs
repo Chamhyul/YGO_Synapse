@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {runFull,receiptCounts}=require('../crawler/full.cjs'),{locales}=require('../crawler/parser.cjs');
 function fixture(){const data=new Map(),bodies=new Map(),calls=[],writes=[],finished=[],linked=[];
  for(const locale of locales){const packs=locale==='ko'?[{pid:'1',locale,name:'팩1'},{pid:'2',locale,name:'팩2'}]:[];data.set('catalogs/'+locale,packs);}
- const state={version:1,id:'full-test',phase:'packs',status:'running',localeIndex:0,packIndex:0,catalogCounts:Object.fromEntries(locales.map(l=>[l,l==='ko'?2:0])),counts:{}};data.set('state',state);
+ const state={version:1,id:'full-test',phase:'packs',status:'running',localeIndex:0,packIndex:0,catalogCounts:Object.fromEntries(locales.map(l=>[l,l==='ko'?2:0])),releaseDateCounts:Object.fromEntries(locales.map(l=>[l,0])),counts:{}};data.set('state',state);
  for(const [pid,cids]of [['1',[11,12]],['2',[12,13]]])data.set('packs/ko/'+pid,{pid,locale:'ko',name:'팩'+pid,cids});
  return {data,calls,writes,finished,linked,id:'full-test',log:()=>{},journal:{read:async k=>structuredClone(data.get(k)||null),write:async(k,v)=>{data.set(k,structuredClone(v));if(k.includes('.ok')||k.includes('.error'))writes.push(k);}},
   fetchHtml:()=>assert.fail('must use immutable discovered pack snapshots'),collectCard:async(cid,locale)=>{calls.push(cid);return {cid,pages:[{locale,localized:{name:'카드'+cid}}]};},store:async s=>({sourceRows:2,officialSources:1,verified:true}),link:async cid=>{linked.push(cid);return {missing:[],linked:1};},finish:async p=>{finished.push(p.pid);return {missing:[],extra:[],expected:p.cids.length,stored:p.cids.length};},
@@ -12,6 +12,35 @@ function fixture(){const data=new Map(),bodies=new Map(),calls=[],writes=[],fini
 test('full run reuses cid-locale receipts across packs and includes all locales without the pilot caps',async()=>{
  const f=fixture(),result=await runFull(f);assert.equal(result.status,'complete');assert.deepEqual(f.calls,[11,12,13]);assert.deepEqual(f.finished,['1','2']);assert.equal(result.counts.ko.cards,3);assert.equal(result.counts.ko.packs,2);
  await runFull(f);assert.equal(f.calls.length,3);
+});
+function datedCatalog(date,pids=['1','2']){
+ const input=pid=>'<input class="link_value" value="/yugiohdb/card_search.action?ope=1&amp;pid='+pid+'">';
+ return '<div id="card_list_1">'+pids.map(pid=>'<div class="main"><p>팩'+pid+'</p>'+input(pid)+'</div>').join('')+'</div>'
+  +'<div id="update_list"><div class="t_row"><div class="time">'+date+'</div>'+input('1')+'</div></div>';
+}
+test('full run reuses the official catalog it fetched in the same execution for release dates',async()=>{
+ const f=fixture(),state=f.data.get('state'),requests=[],dated=[];
+ delete state.catalogCounts.ko;delete state.releaseDateCounts.ko;f.data.delete('catalogs/ko');
+ const done=await runFull({...f,fetchHtml:async url=>{requests.push(url);return datedCatalog('2026/12/11');},
+  recordReleaseDates:async packs=>dated.push(...packs.filter(pack=>pack.releaseDate))});
+ assert.equal(done.status,'complete');
+ assert.deepEqual(requests,['https://www.db.yugioh-card.com/yugiohdb/card_list.action?request_locale=ko']);
+ assert.deepEqual(dated,[{pid:'1',locale:'ko',name:'팩1',releaseDate:'2026-12-11'}]);
+ assert.equal(done.releaseDateCounts.ko,1);
+ assert.deepEqual(f.finished,['1','2']);
+});
+test('resuming fetches current dates for unfinished locales without replacing the pack checkpoint',async()=>{
+ const f=fixture(),state=f.data.get('state'),requests=[],dated=[];
+ delete state.releaseDateCounts.ko;
+ const original=f.data.get('catalogs/ko');original[0].releaseDate='2026-12-01';
+ const done=await runFull({...f,fetchHtml:async url=>{requests.push(url);return datedCatalog('2026/12/11',['1','3']);},
+  recordReleaseDates:async packs=>dated.push(...packs.filter(pack=>pack.releaseDate))});
+ assert.equal(done.status,'complete');
+ assert.deepEqual(requests,['https://www.db.yugioh-card.com/yugiohdb/card_list.action?request_locale=ko']);
+ assert.deepEqual(dated,[{pid:'1',locale:'ko',name:'팩1',releaseDate:'2026-12-11'}]);
+ assert.deepEqual(f.data.get('catalogs/ko'),original);
+ assert.deepEqual(f.finished,['1','2']);
+ assert.equal(done.releaseDateCounts.ko,1);
 });
 test('time-bounded handoff resumes a partial large pack without dropping cards or refetching completed work',async()=>{
  const f=fixture();let tick=0;const result=await runFull({...f,now:()=>tick,workMs:50,collectCard:async(cid,locale)=>{f.calls.push(cid);tick+=60;return {cid,pages:[{locale,localized:{name:'카드'}}]};}});

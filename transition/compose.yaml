@@ -54,6 +54,7 @@ services:
       - ./supabase/migrations/20261118113524_catalog_printings_digit_prefix.sql:/docker-entrypoint-initdb.d/99zzzzzz-catalog-printings-digit-prefix.sql:ro
       - ./supabase/migrations/20261118114332_catalog_card_name_initial_prefix.sql:/docker-entrypoint-initdb.d/99zzzzzzz-catalog-card-name-initial-prefix.sql:ro
       - ./supabase/migrations/20261119022651_catalog_pack_name_search.sql:/docker-entrypoint-initdb.d/99zzzzzzzz-catalog-pack-name-search.sql:ro
+      - ./supabase/migrations/20261209074203_catalog_pack_release_date.sql:/docker-entrypoint-initdb.d/99zzzzzzzzz-catalog-pack-release-date.sql:ro
     tmpfs: [/var/lib/postgresql/data]
     networks: [isolated]
     healthcheck:
@@ -64,7 +65,7 @@ services:
   tests:
     image: ${TRANSITION_TEST_IMAGE:-ygo-synapse:sql-transition}
     profiles: [test]
-    command: [node, --test, --test-concurrency=1, test/integration.test.cjs, test/login-bootstrap.test.cjs, test/login-view.integration.cjs, test/login-read-batch.integration.cjs, test/membership-verification.test.cjs, test/inventory-native.test.cjs, test/inventory-batches.test.cjs, test/inventory-batches.integration.cjs, test/local-preview.test.cjs, test/pack-gzip.test.cjs, test/pack-suggestions.test.cjs, test/preview-inventory-db.test.cjs, test/catalog-responses.test.cjs, test/search-index.test.cjs, test/card-details.test.cjs, test/consent-versions.test.cjs, test/preview-origins.test.cjs]
+    command: [node, --test, --test-concurrency=1, test/integration.test.cjs, test/login-bootstrap.test.cjs, test/login-view.integration.cjs, test/login-read-batch.integration.cjs, test/membership-verification.test.cjs, test/inventory-native.test.cjs, test/inventory-batches.test.cjs, test/inventory-batches.integration.cjs, test/local-preview.test.cjs, test/pack-gzip.test.cjs, test/pack-suggestions.test.cjs, test/packs.test.cjs, test/automatic.test.cjs, test/full.test.cjs, test/pack-release-dates.integration.cjs, test/preview-inventory-db.test.cjs, test/catalog-responses.test.cjs, test/search-index.test.cjs, test/card-details.test.cjs, test/consent-versions.test.cjs, test/preview-origins.test.cjs]
     environment:
       TRANSITION_ENV: test
       TRANSITION_AUTH_MODE: demo

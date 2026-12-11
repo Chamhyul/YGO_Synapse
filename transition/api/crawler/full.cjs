@@ -18,6 +18,8 @@ async function runFull({id,journal,fetchHtml,collectCard,store,link,finish,loadR
  const save=async(force=false)=>{if(!force&&now()-lastSave<5000)return;state.updatedAt=new Date().toISOString();await journal.write('state',state);lastSave=now();};
  const room=()=>now()-began<workMs;
  const pause=async e=>{state.status='paused';state.reason=code(e);state.error=errorDetails(e);await save(true);log(JSON.stringify({stage:'full-paused',reason:state.reason,error:state.error}));return state;};
+ const catalogsFetchedThisRun=new Map();
+ const fetchCatalog=async locale=>parseCatalog(await fetchHtml('https://www.db.yugioh-card.com/yugiohdb/card_list.action?request_locale='+locale),locale);
  const receiptsByLocale=new Map();
  const receiptsFor=async locale=>{if(!receiptsByLocale.has(locale)){
   const receipts=await loadReceipts(locale);receiptsByLocale.set(locale,receipts);
@@ -69,7 +71,8 @@ async function runFull({id,journal,fetchHtml,collectCard,store,link,finish,loadR
  state.status='running';await save(true);
  try{
   for(const locale of locales){if(state.catalogCounts[locale]!=null)continue;if(!room())return state;
-   const packs=parseCatalog(await fetchHtml('https://www.db.yugioh-card.com/yugiohdb/card_list.action?request_locale='+locale),locale);
+   const packs=await fetchCatalog(locale);
+   catalogsFetchedThisRun.set(locale,packs);
    await journal.write('catalogs/'+locale,packs,{once:true});state.catalogCounts[locale]=packs.length;await save();
    log(JSON.stringify({stage:'full-catalog',locale,packs:packs.length}));}
   if(discoveryOnly){state.phase='packs';await save(true);return state;}
@@ -78,7 +81,8 @@ async function runFull({id,journal,fetchHtml,collectCard,store,link,finish,loadR
    if(state.releaseDateCounts[locale]!=null)continue;
    if(!room()){await save(true);return state;}
    if((await journal.read('control'))?.stop)throw Error('USER_STOP_REQUESTED');
-   const packs=await journal.read('catalogs/'+locale);
+   // Pack checkpoints keep their original order; release dates need a current official observation.
+   const packs=catalogsFetchedThisRun.get(locale)??await fetchCatalog(locale);
    await recordReleaseDates(packs);
    state.releaseDateCounts[locale]=packs.filter(pack=>pack.releaseDate).length;
   }

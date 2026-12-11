@@ -24,6 +24,14 @@ test('pack dates come from unambiguous entries in the official release-date list
  const conflict='<div id="update_list">'+row('2025/03/01',1)+row('2025/03/02',1)+'</div>';
  assert.equal(parseCatalog(catalog+conflict,'ko')[0].releaseDate,null);
 });
+test('malformed auxiliary release links do not abort the catalog or hide valid dates',()=>{
+ const valid='<input class="link_value" value="/yugiohdb/card_search.action?ope=1&amp;pid=1">';
+ const malformed='<input class="link_value" value="https://[broken">';
+ const releases='<div id="update_list"><div class="t_row"><div class="time">2024/02/29</div>'+malformed+valid+'</div>'
+  +'<div class="t_row"><div class="time">2024/03/01</div>'+malformed+'</div></div>';
+ assert.deepEqual(parseCatalog(catalog+releases,'ko').map(({pid,releaseDate})=>[pid,releaseDate]),
+  [['1','2024-02-29'],['2',null],['3',null]]);
+});
 test('PID and locale identify the pack; inconsistent visible title is only a warning and never replaces catalog name',()=>{
  const pack={pid:'1',locale:'ko',name:'어드밴스드 이벤트 팩2022 Vol.1 Ver.2'};
  const html=page(1,[11,12]).replace('팩1','어드밴스드 이벤트 팩2022 Vol.2 Ver.1');

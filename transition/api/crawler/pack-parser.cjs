@@ -11,7 +11,9 @@ function catalogReleaseDates($,locale){
   row.find('input.link_value').each((_,input)=>{
    const value=$(input).val();
    if(!value)return;
-   const url=new URL(value,officialOrigin),params=url.searchParams;
+   let url;
+   try{url=new URL(value,officialOrigin);}catch{return;}
+   const params=url.searchParams;
    const pid=params.get('pid'),linkLocale=params.get('request_locale');
    if(url.origin===officialOrigin&&url.pathname==='/yugiohdb/card_search.action'&&params.get('ope')==='1'
     &&/^\d{1,20}$/.test(pid||'')&&(!linkLocale||linkLocale===locale))pids.add(pid);
