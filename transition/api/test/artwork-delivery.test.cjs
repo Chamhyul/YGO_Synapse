@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createServer } = require('../server.cjs');
-const { artworkObjectPath, createArtworkDelivery, parseArtworkRequest, sha256 } = require('../artwork-delivery.cjs');
+const { artworkObjectPath, createArtworkDelivery, loadArtworkAssets, parseArtworkRequest, sha256 } = require('../artwork-delivery.cjs');
 const inventory = require('../../../public/backend/inventory-state.js');
 
 const current = { cid:'4842', id:'15834', locale:'ja', ciid:1, image_ciid:1, image_variant:'jp' };
@@ -11,6 +11,22 @@ const otherRegion = { ...current, id:'45412', locale:'en', image_variant:'base' 
 const webp = Buffer.from('example asset');
 const hash = sha256(webp);
 const endpoint = source => `/api/v2/artwork-sources/${source}`;
+
+test('운영 매니페스트의 해시와 이미지 경로를 확인하고 지정한 판본만 읽는다', async () => {
+  const index = { '4842:ja:1': { sha256:hash, object:artworkObjectPath('4842',hash), overframe:true, sourceId:current.id } };
+  const bytes = Buffer.from(JSON.stringify({ schemaVersion:1, imageSpec:{ mimeType:'image/webp', longestSide:512 }, index }));
+  const object = `system/illustrations/v2/${sha256(bytes)}.json`;
+  const assets = await loadArtworkAssets({ artworkManifestObject:object }, async key => {
+    assert.equal(key, object);
+    return bytes;
+  });
+  assert.deepEqual(assets['4842:ja:1'], { sha256:hash, sourceId:current.id, overframe:true });
+  await assert.rejects(loadArtworkAssets({ artworkManifestObject:object }, async () => Buffer.concat([bytes, Buffer.from(' ')])),
+    /INVALID_ARTWORK_MANIFEST_HASH/);
+  const invalid = Buffer.from(bytes.toString().replace('private/illustrations/v2/4842', 'private/illustrations/v2/1234'));
+  await assert.rejects(loadArtworkAssets({ artworkManifestObject:`system/illustrations/v2/${sha256(invalid)}.json` }, async () => invalid),
+    /INVALID_ARTWORK_MANIFEST_ENTRY/);
+});
 
 test('정확히 연결된 지역판만 해시 경로로 제공하고 기존 지역판은 파일명을 유지한다', async () => {
   const objects = [];
@@ -65,7 +81,7 @@ test('카드 상세·보유 카드 일괄 조회·보유 초기 화면에 동일
       loginView:async()=>loginView,
       membershipStatus:async()=>({ status:'unknown' }),
     },
-    artworkAssets:{ '4842:ja:1':{ sha256:hash } },
+    artworkAssets:{ '4842:ja:1':{ sha256:hash, sourceId:source.id, overframe:true } },
   });
   await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
   t.after(() => app.close());
@@ -81,9 +97,11 @@ test('카드 상세·보유 카드 일괄 조회·보유 초기 화면에 동일
   const projection = inventory.projectedCards(inventory.validate(initialView, 'test-user'))[0];
   for (const result of [detail.card, batch.groups[0].cards[0], projection]) {
     assert.equal(result.artworks[0].sources[0].imageAssetHash, hash);
+    assert.equal(result.artworks[0].sources[0].overframe, true);
     assert.equal(result.variants[0].id, '40633');
   }
   assert.equal(source.imageAssetHash, undefined);
   assert.equal(inventory.validate(loginView, 'test-user').decoded.sources[0].imageAssetHash, undefined);
   assert.throws(() => inventory.validate({ ...loginView, imageAssetHashes:{ '1':hash } }, 'test-user'));
+  assert.throws(() => inventory.validate({ ...loginView, overframeSourceIds:[source.id] }, 'test-user'));
 });

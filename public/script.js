@@ -6801,6 +6801,8 @@ function renderOwnedCardsToContainer(rows, container) {
         },
         async loadIllustration(card, illustration, itemId) {
             if (globalThis.AppBackend?.id === 'supabase') {
+                const preview = globalThis.AppBackend.inventoryArtworkPreview?.(card.cid, itemId);
+                if (preview) return preview;
                 const url = globalThis.AppBackend.inventoryArtworkUrl?.(card.cid, itemId);
                 return url ? { status: 'loaded', url } : { status: 'error', url: null };
             }
@@ -8482,6 +8484,8 @@ function openIllustrationPicker(input, wrapper) {
             const number = getQueryTarget(row)?.querySelector('[data-field="no"]')?.value.trim().toUpperCase();
             const owned = cardCacheInstance.getManagementInventory().find(item => item[9]
                 && String(item[1]).trim().toUpperCase() === number && String(item[5]) === String(option.val));
+            const preview = owned && globalThis.AppBackend.inventoryArtworkPreview?.(owned[6], owned[7]);
+            if (preview) return preview;
             const url = owned && globalThis.AppBackend.inventoryArtworkUrl(owned[6], owned[7]);
             return url ? { status: 'loaded', url } : { status: 'error' };
         }

@@ -546,6 +546,23 @@ test('Supabase 일러스트 갤러리는 같은 이미지의 발매 지역을 �
         [['image:1:base', ['한국', '아시아']], ['image:7:base', ['일본']]]);
 });
 
+test('같은 파일을 쓰는 일반판과 오버프레임은 다른 갤러리 항목으로 유지한다', async () => {
+    const hash = '4'.repeat(64);
+    const f = fixture({ artworks: [{ id:'38', locales:['ko'], sources:[
+        { id:'2', locale:'ko', ciid:1, released:true, imageAssetHash:hash },
+        { id:'3', locale:'ko', ciid:2, released:true, imageAssetHash:hash, overframe:true },
+    ] }] });
+    f.context.Image = class { set src(_url) { queueMicrotask(() => this.onload()); } };
+    await f.backend.request('getCardMetadata', { cid:'4007' });
+    const entries = await f.backend.galleryEntries('4007');
+    assert.equal(entries.length, 2);
+    const [ordinary, overframe] = await Promise.all(entries.map(([id]) => f.backend.preloadArtwork('4007', id, { gallery:true })));
+    assert.equal(ordinary.url, `/api/v2/artwork-sources/2/${hash}.webp`);
+    assert.equal(ordinary.overframe, undefined);
+    assert.equal(overframe.url, `/api/v2/artwork-sources/3/${hash}.webp`);
+    assert.equal(overframe.overframe, true);
+});
+
 test('이름·번호 조회와 상세 캐시는 공식 카드 페이지의 지역 목록을 같은 계약으로 전달한다', async () => {
     const f = fixture({ localizations: [
         { locale: 'en', name: 'Synthetic card' }, { locale: 'ko', name: '합성 카드' },

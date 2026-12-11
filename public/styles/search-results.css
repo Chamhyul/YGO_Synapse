@@ -177,6 +177,7 @@
 }
 
 .owned-card__artwork {
+  position: relative;
   display: grid;
   place-items: center;
   width: 72px;
@@ -656,6 +657,7 @@ html.is-mobile-device .owned-card__illustration-group {
 }
 
 .search-art-picture {
+  position: relative;
   display: grid;
   place-items: center;
   width: min(100%, 360px);
@@ -789,9 +791,18 @@ html.is-mobile-device .owned-card__illustration-group {
 .search-art-thumbs[data-dragging="true"] { cursor: grabbing; }
 .search-art-thumbs .search-art-thumb { cursor: inherit; }
 
+.artwork-overframe-chip {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+  pointer-events: none;
+}
+
 
 .search-art-thumb,
 .search-art-thumb:focus {
+  position: relative;
   flex: 0 0 64px;
   width: 64px;
   height: 64px;

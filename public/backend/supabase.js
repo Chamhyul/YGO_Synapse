@@ -1311,7 +1311,8 @@ function artworkImage(source, sameLocale = true) {
  if(!source)return null;
  const hash=source.imageAssetHash;
  if(typeof hash==='string' && /^[a-f0-9]{64}$/.test(hash) && /^[1-9]\d{0,17}$/.test(source.id)) {
-  return {id:`stored:${hash}`,url:`/api/v2/artwork-sources/${source.id}/${hash}.webp`,ciid:source.ciid,variant:'stored'};
+  const overframe=source.overframe===true;
+  return {id:`stored:${hash}${overframe?':overframe':''}`,url:`/api/v2/artwork-sources/${source.id}/${hash}.webp`,ciid:source.ciid,variant:'stored',overframe};
  }
  const hd=sameLocale?root.IllustrationImages?.resolveHdArts(source):null;
  if(hd?.kind==='art')return {id:`hd-arts:${hd.id}`,url:hd.url,ciid:source.ciid,variant:'hd-arts'};
@@ -1332,7 +1333,7 @@ function sqlGalleryImages(card){
 }
 const sqlArtworkPreloads=new Map();
 
-function inventoryArtworkUrl(cid, itemId) {
+function inventoryArtworkPreview(cid, itemId) {
  const item = client.state.items.get(itemId);
  if (!item?.artworkSourceId || String(item.cid) !== String(cid)) return null;
  const card = client.store.root.catalog.cards.get(String(cid));
@@ -1341,8 +1342,11 @@ function inventoryArtworkUrl(cid, itemId) {
   id:item.artworkSourceId,cid:item.cid,locale:item.sourceLocale,ciid:item.sourceCiid,
   imageCiid:item.sourceImageCiid,imageVariant:item.sourceImageVariant,
  };
- return artworkImage(source)?.url ?? null;
+ const image=artworkImage(source);
+ return image ? {status:'loaded',url:image.url,overframe:image.overframe} : null;
 }
+
+function inventoryArtworkUrl(cid, itemId) { return inventoryArtworkPreview(cid,itemId)?.url ?? null; }
 
 function identifyOwnedRow(row) {
  const item=client.state.items.get(row[7]);
@@ -1367,7 +1371,7 @@ function preloadArtwork(cid,id,options={}){
  const cacheKey=url;
  if(!sqlArtworkPreloads.has(cacheKey))sqlArtworkPreloads.set(cacheKey,new Promise(resolve=>{
   const img=options.createImage?options.createImage():new Image();
-  const finish=loaded=>{clearTimeout(timer);img.onload=img.onerror=null;if(!loaded)sqlArtworkPreloads.delete(cacheKey);resolve({status:loaded?'loaded':'error',url:loaded?url:null});};
+  const finish=loaded=>{clearTimeout(timer);img.onload=img.onerror=null;if(!loaded)sqlArtworkPreloads.delete(cacheKey);resolve({status:loaded?'loaded':'error',url:loaded?url:null,...(loaded&&image.overframe?{overframe:true}:{})});};
   const timer=setTimeout(()=>finish(false),options.timeoutMs??10000);
   img.onload=()=>finish(true);img.onerror=()=>finish(false);img.src=url;
  }));
@@ -1732,7 +1736,7 @@ root.AppBackend = Object.freeze({
  identifyOwnedRow,
  buildAuthPayload: () => ({}), refreshInventory: () => applyUserData(client.snapshot()),
  loadCatalog, prepareSuggestions, rememberSuggestionCids, getCachedCardSuggestions:client.getCachedCardSuggestions,
- getCachedLocalCardSuggestions:client.getCachedLocalCardSuggestions, preloadArtwork, preloadCard, inventoryArtworkUrl, getCardLinkData, galleryEntries, galleryLabel, onSelectionChange,applyPhotoIllustration,
+ getCachedLocalCardSuggestions:client.getCachedLocalCardSuggestions, preloadArtwork, preloadCard, inventoryArtworkUrl, inventoryArtworkPreview, getCardLinkData, galleryEntries, galleryLabel, onSelectionChange,applyPhotoIllustration,
  getRegistrationOptions:client.registrationOptions, registrationSuggestions:client.registrationSuggestions, registrationNumberCards:client.registrationNumberCards, registrationNumber:client.registrationNumber,
  resolveDeckCardIds:client.resolveDeckCardIds, lookupPhotoCardNames:client.lookupPhotoCardNames, prepareMembershipEntry:client.prepareMembershipEntry, discordReturnSession,
  isQualifiedNumber:client.isQualifiedNumber, packSuggestions:client.packSuggestions, fetchPackPage:client.fetchPackPage,

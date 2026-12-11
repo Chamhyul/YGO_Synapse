@@ -1,13 +1,48 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
+const { readFile } = require('node:fs/promises');
+const path = require('node:path');
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const validHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const artworkManifestHash = object => /^system\/illustrations\/v2\/([a-f0-9]{64})\.json$/.exec(object)?.[1];
 
 function artworkObjectPath(cid, hash) {
   if (!/^[1-9]\d{0,9}$/.test(String(cid)) || !validHash(hash)) throw Error('INVALID_ARTWORK_OBJECT');
   return `private/illustrations/v2/${cid}/${hash}.webp`;
+}
+
+function createArtworkObjectReader({ artworkBucket, artworkLocalDirectory }) {
+  if (artworkLocalDirectory) return object => readFile(path.join(artworkLocalDirectory, object));
+  if (!artworkBucket) return undefined;
+  let bucket;
+  return async object => {
+    bucket ||= new (require('@google-cloud/storage').Storage)().bucket(artworkBucket);
+    const [bytes] = await bucket.file(object).download();
+    return bytes;
+  };
+}
+
+async function loadArtworkAssets({ artworkManifestObject, artworkLocalDirectory }, readObject) {
+  const object = artworkManifestObject || (artworkLocalDirectory ? 'manifest.json' : null);
+  if (!object) return undefined;
+  const bytes = await readObject(object);
+  if (artworkManifestObject && sha256(bytes) !== artworkManifestHash(object)) throw Error('INVALID_ARTWORK_MANIFEST_HASH');
+  const { schemaVersion, imageSpec, index } = JSON.parse(bytes);
+  if (schemaVersion !== 1 || imageSpec?.mimeType !== 'image/webp' || imageSpec?.longestSide !== 512 ||
+      !index || Array.isArray(index) || typeof index !== 'object' || !Object.keys(index).length) throw Error('INVALID_ARTWORK_MANIFEST');
+  const assets = Object.create(null);
+  for (const [key, entry] of Object.entries(index)) {
+    const match = /^([1-9]\d{0,9}):(?:ko|ja|ae|cn|en|de|fr|it|es|pt):[1-9]\d*$/.exec(key);
+    if (!match || !entry || !validHash(entry.sha256) ||
+        (entry.object !== undefined && entry.object !== artworkObjectPath(match[1], entry.sha256)) ||
+        typeof entry.overframe !== 'boolean' || (entry.sourceId != null && !/^[1-9]\d{0,17}$/.test(entry.sourceId))) {
+      throw Error('INVALID_ARTWORK_MANIFEST_ENTRY');
+    }
+    assets[key] = { sha256: entry.sha256, overframe: entry.overframe, sourceId: entry.sourceId };
+  }
+  return assets;
 }
 
 function parseArtworkRequest(path) {
@@ -53,4 +88,4 @@ function createArtworkDelivery({ findSource, lookupAsset, readObject }) {
   };
 }
 
-module.exports = { artworkObjectPath, createArtworkDelivery, parseArtworkRequest, sha256 };
+module.exports = { artworkManifestHash, artworkObjectPath, createArtworkDelivery, createArtworkObjectReader, loadArtworkAssets, parseArtworkRequest, sha256 };

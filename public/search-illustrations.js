@@ -182,7 +182,13 @@
                 thumb.onclick = () => select(i);
                 strip.append(thumb);
                 preloadArtwork(id).then(result => {
-                    if (result.url) { const img = document.createElement('img'); img.src = result.url; img.alt = labelArtwork(id); img.draggable = false; thumb.replaceChildren(img); }
+                    if (!result.url) return;
+                    const img = document.createElement('img'); img.src = result.url; img.alt = labelArtwork(id); img.draggable = false;
+                    thumb.replaceChildren(img);
+                    if (result.overframe) {
+                        thumb.append(root.IllustrationImages.createOverframeChip(document));
+                        thumb.setAttribute('aria-label', `${labelArtwork(id)} 오버프레임`);
+                    }
                 });
                 return thumb;
             });
@@ -214,6 +220,7 @@
                 const img = document.createElement('img'); img.src = result.url; img.alt = `${labelArtwork(id)} 일러스트`;
                 img.className = 'shape-rounded002';
                 picture.replaceChildren(img);
+                if (result.overframe) picture.append(root.IllustrationImages.createOverframeChip(document));
             }
             gallery.querySelector('.search-art-prev').onclick = () => select(selected - 1);
             gallery.querySelector('.search-art-next').onclick = () => select(selected + 1);

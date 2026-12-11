@@ -47,11 +47,12 @@ function galleryFixture() {
     }
     const document = { createElement: tag => new Element(tag) };
     const firstArt = 'image:1:base', secondArt = 'image:3:base';
-    let regions = [];
+    let regions = [], overframe = false;
     const window = { matchMedia: () => ({ matches: true }), IllustrationImages: {
         galleryEntries: async () => [[firstArt, new Set(['한국'])], [secondArt, new Set(regions)]],
         galleryLabel: (_cid, id) => id === firstArt ? '기본' : '3rd',
-        preload: async (_cid, id) => ({ url: `/api/v2/artwork-sources/${id === firstArt ? '1' : '3'}.webp` }),
+        preload: async (_cid, id) => ({ url: `/api/v2/artwork-sources/${id === firstArt ? '1' : '3'}.webp`, overframe:overframe && id === secondArt }),
+        createOverframeChip: require('../public/illustration-images.js').createOverframeChip,
     } };
     const context = vm.createContext({ document, window, fetch: () => {}, console });
     vm.runInContext(fs.readFileSync(require.resolve('../public/search-illustrations'), 'utf8'), context);
@@ -62,11 +63,26 @@ function galleryFixture() {
         box.replaceChildren(name, info);
     };
     fillDetails();
-    return { box, fillDetails, firstArt, secondArt, mount(releasedRegions = []) {
+    return { box, fillDetails, firstArt, secondArt, mount(releasedRegions = [], markOverframe = false) {
         regions = releasedRegions;
+        overframe = markOverframe;
         return window.SearchIllustrations.mount(box, '100');
     } };
 }
+
+test('OF 칩은 선택한 오버프레임 일러스트와 그 썸네일에만 표시한다', async () => {
+    const f = galleryFixture();
+    await f.mount(['일본'], true);
+    const picture = f.box.querySelector('.search-art-picture');
+    assert.equal(picture.querySelector('.artwork-overframe-chip'), null);
+    await f.box.querySelector('.search-art-next').onclick();
+    assert.equal(picture.querySelector('.artwork-overframe-chip').textContent, 'OF');
+    const [ordinary, overframe] = f.box.querySelectorAll('.search-art-thumb');
+    assert.equal(ordinary.querySelector('.artwork-overframe-chip'), null);
+    assert.equal(overframe.getAttribute('aria-label'), '3rd 오버프레임');
+    await f.box.querySelector('.search-art-prev').onclick();
+    assert.equal(picture.querySelector('.artwork-overframe-chip'), null);
+});
 
 test('늦은 카드 정보로 다시 마운트해도 열린 일러스트 모드와 선택 이미지를 유지한다', async () => {
     const f = galleryFixture();
