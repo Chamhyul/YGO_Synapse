@@ -18,9 +18,18 @@ test('일러스트 샘플링 결과 크기와 픽셀을 보존한다',()=>{
  const c=cropPixels({data,width:8,height:12},[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}],{x:.1,y:.2,width:.8,height:.5},16,16);
  assert.equal(c.data.length,1024);assert.equal(c.data[0],123);assert.equal(c.data[3],255);
 });
-test('WASM 모듈 경로는 워커 기준 절대 URL이어야 한다',()=>{
- const source=fs.readFileSync(require.resolve('../public/photo-card-model-worker.js'),'utf8');
- assert.match(source,/wasmPaths = new URL\('vendor\/', self.location.href\).href/);
+test('워커 초기화 시 WASM과 모델을 워커 위치 기준 절대 URL로 요청한다',async()=>{
+ const self={location:{href:'https://app.test/sub/worker.js?v=1'},postMessage(){}};
+ const wasm={};
+ let requested;
+ const ort={env:{wasm},InferenceSession:{create(url){
+  requested={model:url,wasm:wasm.wasmPaths};
+  throw new Error('합성 검사에서는 모델을 실행하지 않음');
+ }}};
+ require('node:vm').runInNewContext(fs.readFileSync(require.resolve('../public/photo-card-model-worker.js'),'utf8'),
+  {self,ort,URL,importScripts(){}});
+ await self.onmessage({data:{type:'init'}});
+ assert.deepEqual(requested,{model:'https://app.test/sub/vendor/ygo-card-detector.onnx',wasm:'https://app.test/sub/vendor/'});
 });
 test('휴대폰 EXIF 회전 후 치수로 모델 입력 비율을 계산한다',async()=>{
  const sharp=require('sharp');

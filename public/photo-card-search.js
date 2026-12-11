@@ -20,7 +20,6 @@
     const states = { search: createState('search'), register: createState('register') };
     let state = states.search;
     let registrationInlineClose = null;
-    let cvRuntime = null;
     let detectorRequestId = 0;
     let detectorWorker = null;
     let detectorReadyPromise = null;
@@ -95,33 +94,6 @@
         const topRight = points.reduce((best, p) => p.x - p.y > best.x - best.y ? p : best);
         const bottomLeft = points.reduce((best, p) => p.x - p.y < best.x - best.y ? p : best);
         return [topLeft, topRight, bottomRight, bottomLeft];
-    }
-
-    function distance(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
-
-    function regionFromQuad(points, width, height, areaRatio) {
-        const ordered = orderQuad(points);
-        if (!ordered || new Set(ordered).size !== 4) return null;
-        const horizontal = (distance(ordered[0], ordered[1]) + distance(ordered[3], ordered[2])) / 2;
-        const vertical = (distance(ordered[0], ordered[3]) + distance(ordered[1], ordered[2])) / 2;
-        const ratio = Math.min(horizontal, vertical) / Math.max(horizontal, vertical);
-        if (ratio < 0.52 || ratio > 0.80) return null;
-        const xs = ordered.map(p => p.x), ys = ordered.map(p => p.y);
-        const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-        return {
-            x: minX / width, y: minY / height, width: (maxX - minX) / width, height: (maxY - minY) / height,
-            polygon: ordered.map(p => ({ x: p.x / width, y: p.y / height })),
-            score: areaRatio + (1 - Math.abs(ratio - 59 / 86)),
-        };
-    }
-
-    async function getOpenCv() {
-        const started = Date.now();
-        while (!root.cv && Date.now() - started < 12000) await new Promise(resolve => setTimeout(resolve, 50));
-        if (!root.cv) throw new Error('카드 영역 분석기를 불러오지 못했습니다.');
-        cvRuntime = typeof root.cv.then === 'function' ? await root.cv : root.cv;
-        if (!cvRuntime?.Mat) throw new Error('카드 영역 분석기를 초기화하지 못했습니다.');
-        return cvRuntime;
     }
 
     // Lightweight edge-component detector. Identity matching never uses the frame;
@@ -517,26 +489,6 @@
             context.restore();
         }
         return canvas.toDataURL('image/jpeg', 0.86);
-    }
-
-    function cropPerspectiveArtwork(image, region, pattern) {
-        const cv = cvRuntime;
-        const sourceCanvas = document.createElement('canvas');
-        sourceCanvas.width = image.naturalWidth; sourceCanvas.height = image.naturalHeight;
-        sourceCanvas.getContext('2d').drawImage(image, 0, 0);
-        const source = cv.imread(sourceCanvas), warped = new cv.Mat();
-        const points = orderQuad(region.polygon).map(point => ({ x: point.x * image.naturalWidth, y: point.y * image.naturalHeight }));
-        const srcPoints = cv.matFromArray(4, 1, cv.CV_32FC2, points.flatMap(point => [point.x, point.y]));
-        const dstPoints = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, 590, 0, 590, 860, 0, 860]);
-        const transform = cv.getPerspectiveTransform(srcPoints, dstPoints);
-        cv.warpPerspective(source, warped, transform, new cv.Size(590, 860), cv.INTER_LINEAR, cv.BORDER_REPLICATE);
-        const rect = new cv.Rect(Math.round(pattern.x * 590), Math.round(pattern.y * 860), Math.round(pattern.width * 590), Math.round(pattern.height * 860));
-        const artwork = warped.roi(rect), output = document.createElement('canvas');
-        cv.imshow(output, artwork);
-        const resized = document.createElement('canvas'); resized.width = 224; resized.height = 224;
-        resized.getContext('2d').drawImage(output, 0, 0, 224, 224);
-        artwork.delete(); transform.delete(); srcPoints.delete(); dstPoints.delete(); warped.delete(); source.delete();
-        return resized.toDataURL('image/jpeg', 0.9);
     }
 
     async function readFile(file) {
@@ -1318,7 +1270,7 @@
         syncCamera();
     }
 
-    root.PhotoCardSearch = { init, refreshSearchControls: syncSearchControls, openPicker, openRegistrationSheet, openInlineRegistration, closeInlineRegistration, detectRegionsFromImageData, normalizeRegions, sortRegionsReadingOrder, orderQuad, regionFromQuad, getDetectorStatus: () => detectorStatus, isDesktopBusy: () => (states.search.phase === 'detecting' || states.search.busy) && states.search.root?.id === 'desktop-photo-search-panel', hasDesktopPhoto: () => hasSearchPhoto() && states.search.root?.id === 'desktop-photo-search-panel', CARD_ART_CROPS, MAX_REGIONS, ANALYSIS_BATCH_SIZE };
-    if (typeof module === 'object' && module.exports) module.exports = { detectRegionsFromImageData, normalizeRegions, sortRegionsReadingOrder, orderQuad, regionFromQuad, iou, CARD_ART_CROPS, MAX_REGIONS, ANALYSIS_BATCH_SIZE };
+    root.PhotoCardSearch = { init, refreshSearchControls: syncSearchControls, openPicker, openRegistrationSheet, openInlineRegistration, closeInlineRegistration, detectRegionsFromImageData, normalizeRegions, sortRegionsReadingOrder, orderQuad, getDetectorStatus: () => detectorStatus, isDesktopBusy: () => (states.search.phase === 'detecting' || states.search.busy) && states.search.root?.id === 'desktop-photo-search-panel', hasDesktopPhoto: () => hasSearchPhoto() && states.search.root?.id === 'desktop-photo-search-panel', CARD_ART_CROPS, MAX_REGIONS, ANALYSIS_BATCH_SIZE };
+    if (typeof module === 'object' && module.exports) module.exports = { detectRegionsFromImageData, normalizeRegions, sortRegionsReadingOrder, orderQuad, iou, CARD_ART_CROPS, MAX_REGIONS, ANALYSIS_BATCH_SIZE };
     else document.addEventListener('DOMContentLoaded', init);
 })(typeof window !== 'undefined' ? window : globalThis);

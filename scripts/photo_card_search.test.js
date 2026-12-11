@@ -107,12 +107,15 @@ test('회전된 네 꼭짓점을 좌상단부터 시계 방향으로 정렬한�
 });
 
 test('카드 비율의 사각형만 정규화 영역으로 변환한다', () => {
-  const card = photo.regionFromQuad([
+  const worker = { self: {} };
+  const source = require('node:fs').readFileSync(require.resolve('../public/photo-card-worker.js'), 'utf8');
+  require('node:vm').runInNewContext(source, worker);
+  const card = worker.regionFromQuad([
     { x: 10, y: 10 }, { x: 69, y: 10 }, { x: 69, y: 96 }, { x: 10, y: 96 },
   ], 100, 120, .4);
   assert.ok(card);
   assert.equal(card.polygon.length, 4);
-  assert.equal(photo.regionFromQuad([
+  assert.equal(worker.regionFromQuad([
     { x: 0, y: 0 }, { x: 90, y: 0 }, { x: 90, y: 20 }, { x: 0, y: 20 },
   ], 100, 100, .2), null);
 });
