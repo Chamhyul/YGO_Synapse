@@ -33,6 +33,14 @@
     sources.get(id).imageAssetHash=hash;
    }
   }
+  if(view.overframeSourceIds!==undefined){
+   if(!Array.isArray(view.overframeSourceIds))fail();
+   for(const id of view.overframeSourceIds){
+    const source=sources.get(id);
+    if(!source?.imageAssetHash)fail();
+    source.overframe=true;
+   }
+  }
   for(const r of decoded.rarities){if(!identifier(r.id)||rarities.has(r.id)||!object(r.labels)||!object(r.displayCodes)||Object.values(r.labels).some(v=>typeof v!=='string')||Object.values(r.displayCodes).some(v=>typeof v!=='string'))fail();rarities.set(r.id,r);}
   const numbers=new Set(),localized=new Set();
   for(const n of decoded.numbers){const key=JSON.stringify([n.cid,n.number]);if(!cards.has(n.cid)||typeof n.number!=='string'||!decimal(n.count)||BigInt(n.count)<1n||numbers.has(key))fail();numbers.add(key);}

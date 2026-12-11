@@ -181,10 +181,18 @@
         preloads.clear();
     }
 
+    function createOverframeChip(document) {
+        const chip = document.createElement('span');
+        chip.className = 'artwork-overframe-chip ui-chip ui-chip--compact color-type003 shape-capsule';
+        chip.textContent = 'OF';
+        chip.setAttribute('aria-label', '오버프레임');
+        return chip;
+    }
+
     return {
         get galleryEntries() { return globalThis.AppBackend ? cid => globalThis.AppBackend.galleryEntries(cid) : undefined; },
         get galleryLabel() { return globalThis.AppBackend ? (cid, id) => globalThis.AppBackend.galleryLabel(cid, id) : undefined; },
         INDEX_URL, normalizeKey, officialArtworkKey, resolveHdArts, storageUrl, momobakoUrl, loadIndex, resolveFromIndex, resolve,
-        displayResolvedImage, display, resetIndexCache, ciidValue, label, preload, preloadCard,
+        displayResolvedImage, display, resetIndexCache, ciidValue, label, preload, preloadCard, createOverframeChip,
     };
 });

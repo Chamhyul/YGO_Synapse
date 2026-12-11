@@ -108,6 +108,10 @@
                 image.src = result.url;
                 image.onerror = () => { preview.textContent = '이미지 없음'; };
                 preview.replaceChildren(image);
+                if (result.overframe) {
+                    preview.append(IllustrationImages.createOverframeChip(document));
+                    button.setAttribute('aria-label', `${label} 오버프레임`);
+                }
             });
             return button;
         });

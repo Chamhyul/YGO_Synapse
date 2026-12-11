@@ -1,0 +1,30 @@
+'use strict';
+
+const { link, mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
+const path = require('node:path');
+const { createArtworkObjectReader, loadArtworkAssets, sha256 } = require('./api/artwork-delivery.cjs');
+
+async function main() {
+  const [release] = process.argv.slice(2);
+  if (!release || process.argv.length !== 3) throw Error('사용법: node transition/prepare-artwork-manifest.cjs <배포 묶음 경로>');
+  const config = { artworkLocalDirectory:release };
+  const index = await loadArtworkAssets(config, createArtworkObjectReader(config));
+  const manifest = Buffer.from(JSON.stringify({ schemaVersion:1, imageSpec:{ mimeType:'image/webp', longestSide:512 }, index }) + '\n');
+  const hash = sha256(manifest);
+  const object = `system/illustrations/v2/${hash}.json`;
+  const file = path.join(release, object);
+  await mkdir(path.dirname(file), { recursive:true });
+  const temporary = await mkdtemp(path.join(path.dirname(file), '.manifest-'));
+  try {
+    const prepared = path.join(temporary, 'manifest.json');
+    await writeFile(prepared, manifest);
+    await link(prepared, file);
+  } catch (error) {
+    if (error.code !== 'EEXIST' || sha256(await readFile(file)) !== hash) throw error;
+  } finally {
+    await rm(temporary, { recursive:true, force:true });
+  }
+  console.log(JSON.stringify({ object, bytes:manifest.length, entries:Object.keys(index).length }));
+}
+
+main().catch(error => { console.error(error.message); process.exitCode = 1; });

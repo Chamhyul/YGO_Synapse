@@ -1,9 +1,18 @@
 'use strict';
+const { artworkManifestHash } = require('./artwork-delivery.cjs');
 function configuration(env = process.env) {
   const mode = env.TRANSITION_AUTH_MODE || 'firebase';
   const environment = env.TRANSITION_ENV || 'production';
   if (!['local', 'test', 'preview', 'production'].includes(environment)) throw Error('전환 API 환경을 확인해 주세요.');
   const production = environment === 'production';
+  const artworkManifestObject = env.TRANSITION_ARTWORK_MANIFEST_OBJECT;
+  const artworkLocalDirectory = env.TRANSITION_ARTWORK_LOCAL_DIR;
+  if (artworkManifestObject && (!env.TRANSITION_ARTWORK_BUCKET || !artworkManifestHash(artworkManifestObject))) {
+    throw Error('일러스트 매니페스트의 버킷과 해시 경로를 확인해 주세요.');
+  }
+  if (artworkLocalDirectory && (!['local', 'test'].includes(environment) || env.TRANSITION_ARTWORK_BUCKET)) {
+    throw Error('로컬 일러스트 묶음은 격리된 시험 환경에서만 사용할 수 있습니다.');
+  }
   const databaseRole = production ? 'synapse_transition_prod' : 'synapse_transition_api';
   if (!['demo', 'firebase'].includes(mode) || !env.DATABASE_URL) throw Error('전환 API 설정이 필요합니다.');
   if (mode === 'demo' && !['local', 'test', 'preview'].includes(env.TRANSITION_ENV)) throw Error('샘플 인증은 시험 환경에서만 허용합니다.');
@@ -41,6 +50,7 @@ function configuration(env = process.env) {
   return { mode, environment, databaseRole, databaseUrl: env.DATABASE_URL, membershipDatabaseUrl,discord,
     allowPrPreviewOrigins: env.TRANSITION_ALLOW_PR_PREVIEW_ORIGINS === '1',
     projectId: env.FIREBASE_PROJECT_ID, port: Number(env.PORT || 8080),
-    sessionSecret:env.TRANSITION_SESSION_SECRET,artworkBucket:env.TRANSITION_ARTWORK_BUCKET,webRoot: env.TRANSITION_WEB_ROOT || '/app/web', poolMax: 4 };
+    sessionSecret:env.TRANSITION_SESSION_SECRET,artworkBucket:env.TRANSITION_ARTWORK_BUCKET,artworkManifestObject,artworkLocalDirectory,
+    webRoot: env.TRANSITION_WEB_ROOT || '/app/web', poolMax: 4 };
 }
 module.exports = { configuration };

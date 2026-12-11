@@ -78,7 +78,7 @@ const { contentSecurityPolicy } = require('./public-assets.cjs');
 const { createDeckSource,validatePhoto,analyzePhoto,photoBodyLimit } = require('./registration-sources.cjs');
 const { createMembershipVerification } = require('./membership-verification.cjs');
 const { createMembershipProviders } = require('./membership-providers.cjs');
-const { createArtworkDelivery, parseArtworkRequest } = require('./artwork-delivery.cjs');
+const { createArtworkDelivery, createArtworkObjectReader, loadArtworkAssets, parseArtworkRequest } = require('./artwork-delivery.cjs');
 const { createPreviewInventoryDatabase } = require('./preview-inventory-db.cjs');
 const { readProductionRegistration } = require('./preview-registration.cjs');
 const inventorySourceColumns = require('../../public/backend/inventory-state.js').columns.sources;
@@ -123,7 +123,7 @@ async function readBody(req, maxBytes = 16384) {
 }
 function createServer({ config, database, authentication, repository, loadNotices = readPublicNotices, readSheet = readPublicSheet,
   deckSource=createDeckSource(), classifyPhoto=analyzePhoto, membershipWriter, cardDetailNow=()=>performance.now(),
-  packPreviewDatabase, previewInventoryDatabase, artworkAssets,
+  packPreviewDatabase, previewInventoryDatabase, artworkAssets, readArtworkObject,
   readPreviewRegistration = readProductionRegistration,
   logAutocompleteTiming=entry=>process.stdout.write(JSON.stringify(entry)+'\n') } = {}) {
   config ||= configuration();
@@ -136,12 +136,15 @@ function createServer({ config, database, authentication, repository, loadNotice
   database ||= createDatabase(config.databaseUrl, config.poolMax, config.databaseRole, {prepareCatalog:true});
   authentication ||= createAuthentication(config);
   repository ||= createRepository(previewInventoryDatabase ? previewInventoryDatabase.bind(database) : database);
-  const assetFor = ({ cid, locale, ciid }) => artworkAssets?.[`${cid}:${locale}:${ciid}`];
+  const assetFor = ({ cid, id, locale, ciid }) => {
+    const asset = artworkAssets?.[`${cid}:${locale}:${ciid}`];
+    return asset && (asset.sourceId == null || String(asset.sourceId) === String(id)) ? asset : undefined;
+  };
   function withArtworkAssets(card) {
     if (!artworkAssets || !card.artworks) return card;
     return { ...card, artworks: card.artworks.map(art => ({ ...art, sources: art.sources.map(source => {
       const asset = assetFor(source);
-      return asset ? { ...source, imageAssetHash: asset.sha256 } : source;
+      return asset ? { ...source, imageAssetHash: asset.sha256, ...(asset.overframe ? { overframe:true } : {}) } : source;
     }) })) };
   }
   const artworkCards = cards => artworkAssets ? cards.map(withArtworkAssets) : cards;
@@ -150,12 +153,16 @@ function createServer({ config, database, authentication, repository, loadNotice
   function projectedArtworkAssets(catalog) {
     if (!artworkAssets) return {};
     const hashes = Object.create(null);
+    const overframeSourceIds = [];
     for (const row of catalog.sources) {
       const [cid, id, locale, ciid] = inventoryArtworkFields.map(index => row[index]);
-      const asset = assetFor({ cid, locale, ciid });
-      if (asset) hashes[id] = asset.sha256;
+      const asset = assetFor({ cid, id, locale, ciid });
+      if (asset) {
+        hashes[id] = asset.sha256;
+        if (asset.overframe) overframeSourceIds.push(id);
+      }
     }
-    return { imageAssetHashes:hashes };
+    return { imageAssetHashes:hashes, ...(overframeSourceIds.length ? { overframeSourceIds } : {}) };
   }
   const readCardDetail = createCardDetailCache(async (cid, locale) =>
     withArtworkAssets(await repository.card(cid, locale)), cardDetailNow);
@@ -185,14 +192,10 @@ function createServer({ config, database, authentication, repository, loadNotice
   const deliverArtwork = createArtworkDelivery({
     async findSource(sourceId) {
       const { rows } = await database.pool.query('select cid,locale,official_ciid as ciid,image_ciid,image_variant from catalog.artwork_sources where id=$1', [sourceId]);
-      return rows[0];
+      return rows[0] && { ...rows[0], id:sourceId };
     },
     lookupAsset: assetFor,
-    readObject: config.artworkBucket ? async object => {
-      artworkStorage ||= new(require('@google-cloud/storage').Storage)();
-      const [bytes] = await artworkStorage.bucket(config.artworkBucket).file(object).download();
-      return bytes;
-    } : undefined,
+    readObject: readArtworkObject ?? createArtworkObjectReader(config),
   });
   const demoRequests = [];
   const server = http.createServer(async (req, res) => {
@@ -560,13 +563,15 @@ function createServer({ config, database, authentication, repository, loadNotice
   server.headersTimeout=15000; server.requestTimeout=20000;
   return { server, database, close: async()=>{ await new Promise(resolve=>server.close(resolve)); await database.close(); } };
 }
-if (require.main === module) {
+async function start() {
   const config=configuration();
+  const readArtworkObject=createArtworkObjectReader(config);
+  const artworkAssets=await loadArtworkAssets(config,readArtworkObject);
   const writer=config.membershipDatabaseUrl ? createDatabase(config.membershipDatabaseUrl,2,undefined,{prepareMembership:true}) : null;
   const membershipWriter=writer ? {database:writer,providers:createMembershipProviders({database:writer,discord:config.discord})} : undefined;
   const packPreviewDatabase=createPackPreviewDatabase(config.environment,process.env.TRANSITION_PACK_PREVIEW_DB);
   const previewInventoryDatabase=createPreviewInventoryDatabase(config,process.env.TRANSITION_PREVIEW_INVENTORY_DB);
-  const app=createServer({config,membershipWriter,packPreviewDatabase,previewInventoryDatabase});
+  const app=createServer({config,membershipWriter,packPreviewDatabase,previewInventoryDatabase,artworkAssets,readArtworkObject});
   async function ready(){
     await packPreviewDatabase?.ready();
     await previewInventoryDatabase?.ready();
@@ -584,4 +589,8 @@ if (require.main === module) {
     .catch(async()=>{process.stderr.write('전환 DB 연결 또는 스키마를 확인해 주세요.\n');process.exitCode=1;await close();});
   for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>close().then(()=>process.exit(0)));
 }
+if (require.main === module) start().catch(()=>{
+  process.stderr.write('전환 API 설정 또는 일러스트 매니페스트를 확인해 주세요.\n');
+  process.exitCode=1;
+});
 module.exports={createServer};

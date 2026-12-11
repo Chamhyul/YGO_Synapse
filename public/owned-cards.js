@@ -105,11 +105,13 @@
         const load = view.options.loadIllustration;
         const card = entry.card;
         for (const slot of entry.images) {
+            let chip;
             const current = () => !view.disposed && version === entry.imageVersion
                 && view.entries.get(entry.key) === entry && entry.detail.contains(slot.image);
             const missing = () => {
                 if (!current()) return;
                 slot.image.hidden = true;
+                chip?.remove();
                 slot.status.hidden = false;
                 slot.status.textContent = '이미지 없음';
                 slot.artwork.setAttribute('aria-busy', 'false');
@@ -121,6 +123,10 @@
                 if (result?.status !== 'loaded' || !result.url) { missing(); return; }
                 slot.image.src = result.url;
                 slot.image.hidden = false;
+                if (result.overframe) {
+                    chip = root.IllustrationImages.createOverframeChip(slot.artwork.ownerDocument);
+                    slot.artwork.append(chip);
+                }
                 slot.status.hidden = true;
                 slot.artwork.setAttribute('aria-busy', 'false');
             }).catch(missing);
