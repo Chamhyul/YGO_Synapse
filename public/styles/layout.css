@@ -98,9 +98,10 @@ html.dark-mode .title-beta {
 /* 공통 앱 셸: 내비게이션과 페이지 콘텐츠의 레이아웃 책임을 분리한다. */
 .app-main-shell {
   --app-content-gutter: 16px;
+  box-sizing: border-box;
   padding-top: var(--app-header-growth, 0px);
   width: calc(100% - var(--navi-sidebar-width));
-  min-height: 100dvh;
+  min-height: calc(100dvh - env(safe-area-inset-top) - var(--app-dock-space, 0px));
   margin-left: var(--navi-sidebar-width);
   display: flex;
   flex: 1 0 auto;
@@ -110,10 +111,8 @@ html.dark-mode .title-beta {
 .app-page-content {
   width: auto;
   max-width: 100%;
-  min-height: 60vh;
   margin: 30px var(--app-content-gutter) 0;
   padding: 20px 0 0;
-  /* 글로벌 푸터가 뷰포트 바닥이 아니라 실제 페이지 콘텐츠 직후에 이어지도록 한다. */
   flex: 0 0 auto;
   position: relative;
   transform: translate3d(0, 0, 0);
@@ -514,7 +513,8 @@ html:has(#mobile-search-overlay.active) .mobile-ad-anchor {
 
 /* 실제 모바일 기기 접속 시의 레이아웃 (화면 너비 무관) */
 html.is-mobile-device body {
-  padding-bottom: calc(var(--navi-mobile-height) + env(safe-area-inset-bottom));
+  --app-dock-space: calc(var(--navi-mobile-height) + env(safe-area-inset-bottom));
+  padding-bottom: var(--app-dock-space);
   padding-left: 0;
 }
 
@@ -1157,6 +1157,7 @@ html.is-mobile-device #auth-capsule-btn:not(.is-logged-in) .auth-text {
 }
 
 .app-footer {
+  margin-block-start: auto;
   text-align: center;
   font-size: 0.8rem;
   padding-bottom: 30px;
