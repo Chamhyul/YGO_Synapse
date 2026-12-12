@@ -210,6 +210,20 @@ test('새로고침의 인증 복원을 기다린 뒤에도 제목에 자동 초�
   assert.equal(pages.settings.heading.focusCalls.length, 0);
 });
 
+test('인증 대기 중 공개 검색으로 이동하면 이전 설정 화면 진입을 취소한다', async () => {
+  const { context: c, pages, flushFrames } = fixture();
+  let finishAuth;
+  c.window.isAuthInitialized = false;
+  c.waitForAuthInit = () => new Promise(resolve => { finishAuth = resolve; });
+  c.switchToMode('settings', true);
+  c.switchToMode('search', true);
+  c.window.isAuthInitialized = true;
+  finishAuth();
+  await Promise.resolve();
+  flushFrames();
+  assert.equal(pages.search.classList.contains('active'), true);
+});
+
 test('관리 페이지를 열어도 비활성 페이지와 내부 패널은 조작 불가능한 상태를 유지한다', () => {
   const { context: c, pages, nodes, document, flushFrames } = fixture();
   c.switchToMode('add', true);

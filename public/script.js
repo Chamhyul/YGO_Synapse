@@ -901,6 +901,7 @@ let isAppConfigured = false;
  */
 const UIStore = {
     mode: null,
+    pendingAuthNavigation: null,
     inventoryMode: 'dashboard',
     lastManageMode: 'add',
     pendingBlurFn: null,
@@ -2587,6 +2588,7 @@ document.addEventListener('pointerdown',event=>{
 document.addEventListener('keydown',event=>{if (event.key==='Escape' && inventoryFilterEditor) {event.preventDefault();closeInventoryFilter();}});
 
 function switchToMode(mode, isInstant = false, subMode = null) {
+    UIStore.pendingAuthNavigation = null;
     if (typeof OnboardingManager !== 'undefined' && OnboardingManager.isActive()) OnboardingManager.stop();
     if (mode !== 'search' && UIStore.mode === 'search' && typeof SearchNavigation !== 'undefined') SearchNavigation.leave();
     // 모바일 검색 모드 활성화 시 다른 페이지로 이동하면 검색창 자동 닫기 + 실제 페이지는 전환 애니메이션 스킵
@@ -2613,8 +2615,11 @@ function switchToMode(mode, isInstant = false, subMode = null) {
     if (isManageMode || mode === 'inventory' || mode === 'settings') {
         if (isManageMode) UIStore.lastManageMode = mode;
         if (!window.isAuthInitialized) {
-            waitForAuthInit().then(() => {
-                switchToMode(mode, isInstant, subMode);
+            // 인증 대기 중 공개 화면으로 이동했다면 이전 요청을 다시 실행하지 않는다.
+            const pending = waitForAuthInit();
+            UIStore.pendingAuthNavigation = pending;
+            pending.then(() => {
+                if (UIStore.pendingAuthNavigation === pending) switchToMode(mode, isInstant, subMode);
             });
             return;
         }
@@ -7257,7 +7262,8 @@ function checkAndHideInitialLoading() {
     if (!UserStore.isInitialSyncDone) return;
 
     if (!window.isAuthInitialized) {
-        // 마스터 동기화는 완료되었으나, 아직 Firebase Auth 검증 진행 중인 경우
+        // 복원 예상 세션이 없으면 공개 화면을 먼저 열고 인증 확인은 계속한다.
+        if (globalThis.AppBackend?.showSessionLoading === false) return;
         showLoading(true, "로그인 상태 확인 중...");
     } else {
         // Firebase Auth 검증까지 완전히 종료된 경우
@@ -10598,7 +10604,7 @@ function toggleAuthModal(showGuide = false) {
 
 function toggleLoginBtn() {
     const retryAvailable = !!pendingServiceAuthUser && pendingServiceAuthUser.uid === firebase.auth().currentUser?.uid;
-    const disabled = loginInProgress || registrationCheckPending;
+    const disabled = loginInProgress || registrationCheckPending || Boolean(globalThis.AppBackend?.initialAuthPending);
     for (const id of ['google-login-btn', 'twitter-login-btn']) {
         const button = document.getElementById(id);
         if (button) {

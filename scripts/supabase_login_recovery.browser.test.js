@@ -109,10 +109,31 @@ for(const [problem,initialData] of [
  }finally{await f.close();}
 });
 
-test('인증·가입 확인·보유 반영까지 진행 표시와 버튼 잠금을 유지하며 동시 알림은 공유한다',async()=>{
+test('기존 세션은 새로고침 시 로딩을 표시하고 로그아웃하면 표시값을 지운다', async () => {
+ const f = await fixture({restore:true, realInitialLoading:true, openModal:false});
+ try {
+  await ready(f);
+  f.control.holdEnvironment = true;
+  await f.page.reload();
+  await f.page.evaluate(() => {
+   UserStore.isInitialSyncDone = true;
+   checkAndHideInitialLoading();
+  });
+  assert.equal(await f.page.locator('#loading-overlay').isVisible(), true);
+  assert.equal(await f.page.locator('#loading-text').innerText(), '로그인 상태 확인 중...');
+  f.releaseServerPrepare();
+  await ready(f);
+  await f.page.evaluate(() => fixture.signOut());
+  assert.equal(await f.page.evaluate(() => AppBackend.showSessionLoading), false);
+ } finally { await f.close(); }
+});
+
+test('첫 방문은 공개 화면을 열고 인증·가입 확인·보유 반영까지 로그인 버튼 잠금을 유지한다',async()=>{
  const f=await fixture({holdEnvironment:true,waitForPreparation:false,realInitialLoading:true,holdAppCheck:true,holdBootstrap:true});try{
   await f.page.evaluate(()=>{UserStore.isInitialSyncDone=true;checkAndHideInitialLoading();});
-  assert.equal(await f.page.locator('#loading-text').innerText(),'로그인 상태 확인 중...');
+  assert.equal(await f.page.locator('#loading-overlay').isVisible(),false);
+  assert.equal(await f.page.locator('#google-login-btn').isDisabled(),true);
+  assert.equal(requests(f,'registration').length,0);
   f.releaseServerPrepare();
   await f.page.waitForFunction(()=>document.body.dataset.prepared==='true');
   await f.page.locator('#loading-overlay').waitFor({state:'hidden'});

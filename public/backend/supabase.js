@@ -1407,6 +1407,24 @@ function onSelectionChange(input) {
  setupDropdownForField(rare,wrap);
 }
 let authEnvironment, firebaseLoginTask, preparedFirebaseAuth;
+let initialAuthPending = false;
+// 화면 표시 전용이다. 실제 사용자와 권한은 Firebase와 서비스 API에서 확인한다.
+const sessionHintKey = 'ygo_synapse_session_hint';
+function hasSessionHint() {
+ try {
+  return root.localStorage.getItem(sessionHintKey) === '1';
+ } catch (_) {
+  return false;
+ }
+}
+function rememberSession(user) {
+ try {
+  if (user) root.localStorage.setItem(sessionHintKey, '1');
+  else root.localStorage.removeItem(sessionHintKey);
+ } catch (_) {
+  // 저장소 접근이 제한되어도 인증 복원은 계속한다.
+ }
+}
 function discordReturnSession(user){
  if(!user || user!==client.state.firebaseUser || user!==root.firebase.auth().currentUser ||
     !client.state.membershipProviders?.includes('discord'))return null;
@@ -1533,6 +1551,8 @@ function observeFirebaseAuth(auth, environmentReady){
  return auth.onAuthStateChanged(async user=>{
   if(environmentReady && !await environmentReady)return;
   if(auth.currentUser!==user)return;
+  initialAuthPending=false;
+  rememberSession(user);
   if(!user){clearClientSession({preserveLogin:loginInProgress});return;}
   openFirebaseSession(user).catch(()=>{});
  });
@@ -1559,6 +1579,7 @@ function prepareDiscordRestore(){
 let discordRestore=prepareDiscordRestore();
 function initAuth() {
  if(authEnvironment)return authEnvironment;
+ initialAuthPending=true;
  document.getElementById('home-unauth-content').hidden=false;document.getElementById('home-auth-content').hidden=true;UserStore.isUserDataSyncDone=true;
  const resume=discordRestore;
  discordRestore=null;
@@ -1576,6 +1597,8 @@ function initAuth() {
   client.state.membershipProviders=environment?.membershipProviders || [];
   if(client.state.auth==='demo'){
    resume?.cancel();
+   initialAuthPending=false;
+   toggleLoginBtn();
    window.isAuthInitialized=true;
    if(client.state.token && !loginInProgress)serviceUiReady.then(()=>client.login()).catch(()=>{sessionStorage.removeItem('synapse-sql-ui-session');showLoading(false);});
    else checkAndHideInitialLoading();
@@ -1592,6 +1615,7 @@ function initAuth() {
  }).catch(()=>{
   resume?.cancel();
   if(authEnvironment!==preparation)return;
+  initialAuthPending=false;
   authEnvironment=undefined;
   preparedFirebaseAuth=null;
   clearClientSession();
@@ -1714,6 +1738,8 @@ function unavailable() {return {success:false,isError:true,code:'FEATURE_NOT_CON
 
 root.AppBackend = Object.freeze({
  id: 'supabase', cacheName: 'YgoSynapseSqlTrialDB',
+ get initialAuthPending(){return initialAuthPending;},
+ get showSessionLoading(){return hasSessionHint() || hasDiscordReturn() || Boolean(client.state.token);},
  capabilities: Object.freeze({
   notices: true,
   get advertising(){return productionHost && client.state.auth==='firebase';},
