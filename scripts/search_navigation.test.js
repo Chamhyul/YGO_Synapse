@@ -133,13 +133,48 @@ function fixture({ reduced = false, initialHash = '#home', initialState = {}, an
         navigation.showCatalog(state, mount => env.renderCatalog(state, mount), options);
         return state;
     };
-    const openFirst = state => {
-        const trigger = navigation.currentPane().querySelector('.catalog-search-row');
-        navigation.openCard(state.items[0], state, trigger);
-    };
+    const openFirst = state => navigation.openCard(state.items[0], state);
     const finish = async () => { animations.forEach(animation => animation.complete()); await new Promise(resolve => setImmediate(resolve)); };
     return { navigation, env, calls, document, page, area, window, history, location, stack, animations, observers, catalog, openFirst, finish };
 }
+
+test('한 장 자동 이동은 모바일 오버레이 주소를 상세로 바꾸고 이전 화면을 보존한다', () => {
+    const f = fixture();
+    const previous = f.catalog({ query: '이전 검색' });
+    f.history.pushState({ mobileSearchOpen: true }, '', f.location.hash);
+    f.navigation.openCard(previous.items[0]);
+    assert.equal(f.history.length, 3);
+    assert.equal(f.location.hash, '#search?cid=100&code=ABC-001');
+    assert.deepEqual(f.calls.remember, ['ABC-001', 'number', '100']);
+    assert.equal(f.navigation.currentPane().querySelector('.search-results__back'), null);
+    f.history.back();
+    assert.equal(f.env.state, previous);
+});
+
+test('자동으로 열린 상세는 300ms 모션을 재생하고 뒤로가기로 이전 화면을 복원한다', async () => {
+    const f = fixture();
+    const state = f.catalog();
+    const previousPane = f.navigation.currentPane();
+    const pageDurations = [];
+    f.env.activate = duration => pageDurations.push(duration);
+    f.page.scrollTop = 150;
+
+    f.navigation.openCard(state.items[0]);
+
+    assert.equal(previousPane.classList.contains('search-results__pane--leaving'), true);
+    assert.equal(f.navigation.currentPane().dataset.searchView, 'target');
+    assert.deepEqual(f.animations.map(animation => animation.timing.duration), [300, 300, 300]);
+    assert.deepEqual(pageDurations, [300]);
+    assert.deepEqual(f.animations[0].frames, [{ transform: 'translateY(-32px)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1 }]);
+    await f.finish();
+    assert.equal(previousPane.parentNode, null);
+    assert.equal(f.page.scrollTop, 0);
+    f.history.back();
+    await f.finish();
+    assert.equal(f.env.state, state);
+    assert.deepEqual(pageDurations, [300, undefined]);
+    assert.equal(f.page.scrollTop, 150);
+});
 
 test('목록→단일은 별도 기록을 만들고 뒤로가기로 조건·페이지·스크롤을 복원하되 초점을 강제하지 않는다', async () => {
     const f = fixture();
@@ -150,6 +185,7 @@ test('목록→단일은 별도 기록을 만들고 뒤로가기로 조건·페�
     assert.equal(f.history.length, 3);
     assert.notEqual(f.history.state.searchNavigation.id, listHistory.searchNavigation.id);
     assert.equal(f.area.dataset.transition, 'forward');
+    assert.equal(f.animations.find(animation => animation.node === f.navigation.currentPane()).timing.duration, 300);
     assert.equal(f.animations.find(animation => animation.node === f.navigation.currentPane()).frames[0].transform,
         'translateX(calc(100% + 24px))');
     assert.equal(f.location.hash, '#search?cid=100&code=ABC-001');
@@ -461,13 +497,11 @@ test('로그인 데이터가 먼저 도착해도 일반 링크의 이름/번호 
 });
 
 function mobileSearchFixture() {
-    const events = [], input = { value: '' }, classes = new Set();
-    const icon = { innerText: 'search', classList: { add: value => classes.add(value), remove: value => classes.delete(value) } };
+    const events = [], input = { value: '' };
     let finish, fail;
     const pending = new Promise((resolve, reject) => { finish = resolve; fail = reject; });
     const context = vm.createContext({
-        UIStore: { isMobileSearchInProgress: false },
-        document: { getElementById: id => id === 'card-search' ? input : id === 'mobile-search-btn' ? { querySelector: () => icon } : null },
+        document: { getElementById: id => id === 'card-search' ? input : null },
         startSearch: (instant, type, isTarget, options) => {
             events.push(['start', instant, type, isTarget, options?.countConfirmedTerm]);
             return pending;
@@ -476,7 +510,7 @@ function mobileSearchFixture() {
     });
     const script = fs.readFileSync(require.resolve('../public/script.js'), 'utf8');
     vm.runInContext(script.slice(script.indexOf('async function executeMobileSearch('), script.indexOf('function initMobileSearchListeners(')), context);
-    return { context, events, input, icon, classes, finish, fail };
+    return { context, events, input, finish, fail };
 }
 
 test('모바일 검색은 실행 직후 오버레이를 닫고 네트워크 응답을 기다린다', async () => {
@@ -484,14 +518,8 @@ test('모바일 검색은 실행 직후 오버레이를 닫고 네트워크 응�
     const pending = f.context.executeMobileSearch('ABC-001', 'number', true);
     assert.equal(f.input.value, 'ABC-001');
     assert.deepEqual(f.events, [['start', false, 'number', true, true], ['close', true]]);
-    assert.equal(f.context.UIStore.isMobileSearchInProgress, true);
-    assert.equal(f.icon.innerText, 'autorenew');
-    assert.equal(f.classes.has('loading-spin'), true);
     f.finish();
     await pending;
-    assert.equal(f.context.UIStore.isMobileSearchInProgress, false);
-    assert.equal(f.icon.innerText, 'search');
-    assert.equal(f.classes.has('loading-spin'), false);
     assert.equal(f.events.filter(([action]) => action === 'close').length, 1);
 });
 
@@ -501,8 +529,5 @@ test('모바일 검색 실패 시에도 닫힌 오버레이를 다시 닫거나 
     assert.deepEqual(f.events, [['start', false, 'auto', null, true], ['close', true]]);
     f.fail(new Error('조회 실패'));
     await assert.rejects(pending, /조회 실패/);
-    assert.equal(f.context.UIStore.isMobileSearchInProgress, false);
-    assert.equal(f.icon.innerText, 'search');
-    assert.equal(f.classes.has('loading-spin'), false);
     assert.equal(f.events.filter(([action]) => action === 'close').length, 1);
 });

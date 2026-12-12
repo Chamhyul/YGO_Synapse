@@ -79,6 +79,21 @@ test('기존 전역 함수를 덮어쓰지 않고 미연결 요청을 기존 서
     assert.equal(f.requests.length, 0);
 });
 
+test('검색 번호의 언어는 같은 카드의 실제 수록판에서 한 가지로 확인할 때 반환한다', async () => {
+    const f = fixture({ printings: [
+        { id: '10', pid: '20', locale: 'fr', number: 'TEST-001', packName: '합성 팩' },
+        { id: '11', pid: '21', locale: 'de', number: 'TEST-001', packName: '합성 팩' },
+        { id: '12', pid: '22', locale: 'ja', number: 'TEST-JP002', packName: '합성 팩' },
+    ] });
+    await f.backend.request('getCardMetadata', { cid: '4007' });
+    assert.equal(f.backend.getCardNumberLocale('4007', ' test-jp002 '), 'ja');
+    assert.equal(f.backend.getCardNumberLocale('4007', 'TEST-001 (합성 팩 · fr · 10)'), 'fr');
+    assert.equal(f.backend.getCardNumberLocale('4007', 'TEST-001'), null);
+    assert.equal(f.backend.getCardNumberLocale('4007', 'TEST-JP999'), null);
+    assert.equal(f.backend.getCardNumberLocale('9999', 'TEST-JP002'), null);
+    assert.equal(f.requests.length, 1);
+});
+
 test('멤버십 준비 요청을 계정별로 공유하고 이전 화면의 늦은 응답을 버린다', async () => {
     const f = fixture({}, 'test-only-session');
     const pending = [];
@@ -647,12 +662,13 @@ test('후보 API는 필드별 상한을 사용하고 공유 번호는 정확 조
         const result = params.view === 'number-cards' ? {
             cards: [{ cid: params.after === '0' ? '4007' : '4011', name: params.after === '0' ? '합성 카드 A' : '합성 카드 B' }],
             next: params.after === '0' ? '4007' : null,
-        } : { suggestions: [{ type: 'number', value: 'TEST-KR001' }] };
+        } : { suggestions: params.field ? [{ type: 'number', value: 'TEST-KR001' }]
+            : [{ type: 'name', value: '합성 카드 A', cid: '4007', cardType: 'Monster' }] };
         return { ok: true, json: async () => result };
     };
 
     await f.backend.initAuth();
-    assert.deepEqual(Array.from(await f.backend.prepareSuggestions('0', false), item => item.value), ['TEST-KR001']);
+    assert.deepEqual(Array.from(await f.backend.prepareSuggestions('0', false), item => item.value), ['합성 카드 A']);
     assert.deepEqual(Array.from(await f.backend.registrationSuggestions('0', 'no', undefined, 8), item => item.value), ['TEST-KR001']);
     const cards = await f.backend.registrationNumberCards('TEST-KR001', () => true);
     assert.deepEqual(Array.from(cards, item => [item.cid, item.value]), [['4007', '합성 카드 A'], ['4011', '합성 카드 B']]);
@@ -678,6 +694,77 @@ test('구형 API에서도 자모를 이어 쓸 수 있는 카드 이름을 조�
     assert.deepEqual(Array.from(candidates, ({ value }) => value), ['푸른 눈의 백룡']);
 });
 
+test('메인 번호 추천은 같은 번호의 모든 카드와 수록판 언어를 보여주고 상세 응답을 재사용한다', async () => {
+    const f = fixture();
+    const number = 'TEST-JP001';
+    const input = { value: number };
+    f.context.document = { activeElement: input, getElementById: () => input };
+    const raw = [{ type: 'number', value: number }];
+    f.context.YgoCardSuggestionIndex = { get: () => raw };
+    const { card } = await (await f.context.fetch('/api/v2/cards/4007?locale=ko')).json();
+    const makeCard = (cid, names) => ({
+        ...card, cid,
+        printings: [{ ...card.printings[0], locale: 'ja', number }],
+        localizations: Object.entries(names).map(([locale, name]) => ({ locale, name })),
+    });
+    const cards = {
+        '4007': makeCard('4007', { ja: 'カード A', ko: '카드 A' }),
+        '4011': makeCard('4011', { ja: 'カード B', en: 'Card B' }),
+    };
+    const pages = [];
+    const details = [];
+    f.context.fetch = async url => {
+        const resource = new URL(url, 'http://localhost');
+        const respond = data => ({ ok: true, json: async () => data });
+        if (resource.pathname === '/api/v2/search') {
+            const after = resource.searchParams.get('after');
+            assert.equal(resource.searchParams.get('q'), number);
+            pages.push(after);
+            return respond(after === '0' ? {
+                cards: [{ cid: '4006', matchedNumbers: [number + 'A'] }, { cid: '4007', matchedNumbers: [number] }],
+                next: '4007',
+            } : { cards: [{ cid: '4011', matchedNumbers: [number] }], next: null });
+        }
+        const cid = resource.pathname.split('/').at(-1);
+        details.push(cid);
+        assert.ok(cards[cid]);
+        return respond({ card: cards[cid] });
+    };
+    assert.equal(f.backend.getCachedMainSuggestions(raw), undefined);
+    const row = ({ cid, value, cardType, numberName, koreanName }) => [cid, value, cardType, numberName, koreanName];
+    const expected = [['4007', number, 'Monster', 'カード A', '카드 A'], ['4011', number, 'Monster', 'カード B', undefined]];
+    assert.deepEqual(Array.from(await f.backend.prepareSuggestions(number, false), row), expected);
+    assert.deepEqual(Array.from(f.backend.getCachedMainSuggestions(raw), row), expected);
+    assert.equal(await f.backend.resolveRecentCardPresentation(number, 'number'), null);
+    const recent = await f.backend.resolveRecentCardPresentation(number, 'number', '4011');
+    assert.deepEqual([recent.cid, recent.displayName, recent.cardType], ['4011', 'カード B', 'Monster']);
+    await f.backend.request('getCardMetadata', { cid: '4011' });
+    assert.deepEqual(pages, ['0', '4007']);
+    assert.deepEqual(details, ['4007', '4011']);
+});
+
+test('이름 후보는 종류를 확인한 뒤에만 반환하고 완료된 종류를 재사용한다', async () => {
+    const f = fixture({ type: 'Spell' });
+    const input = { value: '합성 카드' };
+    const raw = [{ type: 'name', value: input.value, cid: '4007' }];
+    f.context.document = { activeElement: input, getElementById: () => input };
+    f.context.YgoCardSuggestionIndex = { get: () => raw };
+    const fetch = f.context.fetch;
+    let release;
+    f.context.fetch = (...args) => new Promise(resolve => { release = () => resolve(fetch(...args)); });
+
+    let settled = false;
+    const pending = f.backend.prepareSuggestions(input.value, false).finally(() => { settled = true; });
+    await Promise.resolve();
+    assert.equal(settled, false);
+    assert.equal(f.backend.getCachedMainSuggestions(raw), undefined);
+    release();
+    assert.equal((await pending)[0].cardType, 'Spell');
+    assert.equal(f.backend.getCachedMainSuggestions(raw)[0].cardType, 'Spell');
+    assert.equal((await f.backend.prepareSuggestions(input.value, false))[0].cardType, 'Spell');
+    assert.equal(f.requests.length, 1);
+});
+
 test('로컬 대체 색인은 메인 검색과 이름 등록에서 자소 후보를 조회하고 재사용한다', async () => {
     const f = fixture({}, 'test-only-session');
     const input = { value: '블랙 맺' };
@@ -696,14 +783,14 @@ test('로컬 대체 색인은 메인 검색과 이름 등록에서 자소 후보
         requests.push(params);
         assert.equal(options.headers.Authorization, undefined);
         return { ok: true, json: async () => params.source === 'local'
-            ? { success: true, suggestions: [{ type: 'name', value: '블랙 매지션', cid: '4007' }] }
+            ? { success: true, suggestions: [{ type: 'name', value: '블랙 매지션', cid: '4007', cardType: 'Monster' }] }
             : { cards: [], next: null } };
     };
 
     assert.deepEqual(Array.from(await f.backend.prepareSuggestions(input.value, false), item => item.value), ['블랙 매지션']);
     assert.deepEqual(Array.from(await f.backend.prepareSuggestions(input.value, false), item => item.value), ['블랙 매지션']);
     assert.equal(workerLookups, 1);
-    indexed = [{ type: 'name', value: '블랙 매지션 걸', cid: '4011' }];
+    indexed = [{ type: 'name', value: '블랙 매지션 걸', cid: '4011', cardType: 'Monster' }];
     assert.deepEqual(Array.from(await f.backend.prepareSuggestions(input.value, false), item => item.value), ['블랙 매지션 걸']);
     assert.equal(workerLookups, 1);
     assert.deepEqual(Array.from(await f.backend.registrationSuggestions('블랙 매짓', 'name', undefined, 8), item => item.value), ['블랙 매지션']);
@@ -838,7 +925,7 @@ test('자동완성 캐시는 동일한 언어·조회 범위의 정규화된 입
     assert.equal(f.backend.getCachedCardSuggestions(input.value, 'no', 10), undefined);
     assert.equal(f.backend.getCachedCardSuggestions(input.value, 'name', 8), undefined);
     await f.backend.registrationSuggestions('test-kr001', 'no', undefined, 8);
-    assert.equal(f.requests.length, 2);
+    assert.equal(f.requests.filter(({ url }) => url.startsWith('/api/v2/search?')).length, 2);
 
     f.context.UIStore.currentRegion = 'en';
     assert.equal(f.backend.getCachedCardSuggestions(input.value), undefined);
@@ -849,7 +936,8 @@ test('자동완성 캐시는 동일한 언어·조회 범위의 정규화된 입
     now++;
     assert.equal(f.backend.getCachedCardSuggestions(input.value), undefined);
     await f.backend.prepareSuggestions(input.value, false);
-    assert.equal(f.requests.length, 3);
+    assert.equal(f.requests.filter(({ url }) => url.startsWith('/api/v2/search?')).length, 3);
+    assert.equal(f.requests.filter(({ url }) => url.startsWith('/api/v2/cards/')).length, 2);
 });
 
 test('자동완성 캐시는 최신 64개 성공 응답을 보관하며 실패·취소 응답은 다시 조회한다', async () => {

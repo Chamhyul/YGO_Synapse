@@ -282,13 +282,6 @@ html.is-mobile-device:root:not([data-pointer-focus]) :is(#manage-move-wrapper, #
   scroll-padding-inline: var(--strip-fade-start) var(--strip-fade-end);
 }
 
-:root #mobile-custom-dropdown .recent-search-button {
-  display: block;
-  max-inline-size: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 @media (max-height: 600px) {
   :root:not(.is-mobile-device) .ui-overlay--modal:has(> .document-view) {
     overflow-y: auto;

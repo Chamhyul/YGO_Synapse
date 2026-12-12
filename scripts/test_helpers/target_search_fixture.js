@@ -62,7 +62,8 @@ function fixture() {
         document,
         searchSequence: 0, lastSearchState: null, region: 'ko',
         getRegionLocIdx: () => context.region === 'ko' ? 0 : 4,
-        getRegionLangKeys: () => [context.region, context.region === 'ko' ? 0 : 4],
+        UIStore: { get currentRegion() { return context.region; } },
+        normalizeStr: value => String(value).replace(/\s+/g, '').toLowerCase(),
         DECODE_ATTR: { 0: { 0: '빛' }, 4: { 0: 'LIGHT' } },
         DECODE_SPECIES: { 0: { 0: '드래곤족' }, 4: { 0: 'Dragon' } },
         DECODE_ETC: { 0: { 0: '일반', 5: '엑시즈', 6: '펜듈럼', 13: '링크', 15: '일반 마법', 21: '일반 함정' },
@@ -74,12 +75,12 @@ function fixture() {
         renderOwnedCardsToContainer() {}, updateSearchHash() {}, console,
     });
     const load = (from, to) => vm.runInContext(source.slice(source.indexOf(from), source.indexOf(to)), context);
-    load('function extractLangData(', 'function findCidByNameOrNo(');
+    load('function getCardLanguageKeys(', 'function findCidByNameOrNo(');
     load('function updateMemoryDecodedElements(', 'function getInventoryRowsByCidOrName(');
     load('async function renderTargetByCid(', 'function renderOwnedCardsToContainer(');
     return {
         area, context, document,
-        render: meta => context.renderTargetSearchResult('기본 이름', [], null, area, '100', Promise.resolve(meta)),
+        render: (meta, number = null) => context.renderTargetSearchResult('기본 이름', [], number, area, '100', Promise.resolve(meta)),
         stats: () => area.querySelector('.search-card__table--monster').querySelectorAll('tr')[1].children.map(cell =>
             cell.querySelector('.search-card__label-desktop')?.textContent ?? cell.textContent),
     };

@@ -84,6 +84,37 @@ test('지역 변경의 속성·종족 갱신과 새 본문 렌더링은 능력�
     assert.deepEqual(f.area.querySelectorAll('.search-card__text-body').map(body => body.textContent), ['Pendulum\nnext', 'Text\nnext']);
 });
 
+test('카드 이름과 효과는 지정 언어, 검색 번호 언어, 영어, 첫 언어 순서로 함께 선택한다', async () => {
+    const f = fixture();
+    const ja = ['일본 이름', [], {}, '일본 효과', '일본 펜듈럼'];
+    const en = ['영어 이름', [], {}, '영어 효과', '영어 펜듈럼'];
+    const de = ['독일 이름', [], {}, '독일 효과', '독일 펜듈럼'];
+    f.context.AppBackend = { getCardNumberLocale: (cid, code) => cid === '100' && code === 'TEST-JP001' ? 'ja' : null };
+
+    for (const [region, number, english, expected] of [
+        ['de', 'TEST-JP001', true, de],
+        ['ko', 'TEST-JP001', true, ja],
+        ['ko', 'TEST-UNKNOWN', true, en],
+        ['ko', null, true, en],
+        ['ko', null, false, ja],
+    ]) {
+        f.context.region = region;
+        await f.render({ cid: '100', info: { 1: ja, ...(english ? { 4: en } : {}), 5: de, 11: [6] } }, number);
+        assert.equal(f.area.querySelector('.search-card__title').textContent, expected[0]);
+        assert.deepEqual(f.area.querySelectorAll('.search-card__text-body').map(body => body.textContent), [expected[4], expected[3]]);
+    }
+});
+
+test('기존 메타데이터에 든 수록번호도 해당 언어를 한 가지로 확인할 때 사용한다', async () => {
+    const f = fixture();
+    const ja = ['일본 이름', [], { 'TEST-JP001': [] }, '일본 효과'];
+    const en = ['영어 이름', [], {}, '영어 효과'];
+    await f.render({ info: { JA: ja, EN: en } }, 'test-jp001');
+    assert.equal(f.area.querySelector('.search-card__title').textContent, ja[0]);
+    await f.render({ info: { JA: ja, EN: en, FR: ['프랑스 이름', [], { 'TEST-JP001': [] }, '프랑스 효과'] } }, 'TEST-JP001');
+    assert.equal(f.area.querySelector('.search-card__title').textContent, en[0]);
+});
+
 test('메타데이터 응답 전에 기본 설명을 표시하고 늦은 응답은 새 검색을 덮지 않는다', async () => {
     const f = fixture();
     let finish;

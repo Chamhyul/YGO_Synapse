@@ -51,6 +51,29 @@ test('Supabase 미매칭 보유량은 동명 카드 후보 순서가 바뀌어�
     assert.deepEqual(Array.from(c.getInventoryRowsByCidOrName(null, '동명 카드', 'SET-001')), [unmatched]);
 });
 
+test('일반 검색 응답은 검색어와 카드 캐시만 갱신한다', () => {
+    const c = fixture();
+    const owned = { cid: '7', localizations: [{ name: '보유 카드' }], printings: [{ number: 'TEST-001' }] };
+    const result = { cid: '42', localizations: [{ name: '검색 카드' }], matchedNumbers: ['TEST-042'] };
+    const updates = [];
+    Object.assign(c, {
+        state: { cards: [owned], summaries: new Map() }, cardFor: () => null,
+        numberKey: printing => printing.number, metadata: card => ({ name: card.localizations[0].name }),
+        updateNormalizedNames: () => updates.push('name'),
+        index: () => assert.fail('전체 카탈로그 색인을 다시 만들었다'),
+    });
+    c.cardCacheInstance.setAllKnownNumbers = () => updates.push('number');
+    vm.runInContext(backendSource.slice(backendSource.indexOf(' function indexSearchTerms('), backendSource.indexOf(' function index(){'))
+        + backendSource.slice(backendSource.indexOf(' function rememberSearchResults('), backendSource.indexOf(' async function searchAutocomplete(')), c);
+
+    c.rememberSearchResults({ cards: [result] });
+
+    assert.deepEqual(Array.from(c.CardDataStore.allCardNames), ['검색 카드', '보유 카드']);
+    assert.deepEqual(Array.from(c.CardDataStore.allCardNumbers), ['TEST-042', 'TEST-001']);
+    assert.equal(c.cidMetaMemoryCache.get('42').name, '검색 카드');
+    assert.deepEqual(updates, ['name', 'number']);
+});
+
 test('이름 100개·번호 50개 이후에도 검색하고 보유 우선 순위를 적용한다', () => {
     const names = Array.from({ length: 120 }, (_, i) => `abcdef 카드 ${i}`);
     const numbers = Array.from({ length: 80 }, (_, i) => `ABCDEF-${i}`);
@@ -73,13 +96,81 @@ function useSupabaseSearch(c, search, renderCatalogResults) {
         UIStore: { mode: 'search' },
         renderCatalogResults,
         refreshPublicDataQuietly: async () => {},
+        updateSearchHash() {},
+        saveRecentSearch() {},
         callApi: () => assert.fail('기존 검색 API를 호출했다'),
-        client: { search },
+        client: { search, state: {}, rememberSearchResults() {} },
+        clearTimeout,
     });
-    vm.runInContext(backendSource.slice(backendSource.indexOf('async function loadCatalog('),
+    vm.runInContext(backendSource.slice(backendSource.indexOf('const CATALOG_SEARCH_PAGE_SIZE ='),
         backendSource.indexOf('const suggestionSequences')), c);
     c.AppBackend = { id: 'supabase', loadCatalog: c.loadCatalog };
 }
+
+test('Enter는 현재 입력에서 미리 시작한 정식 요청을 재사용한다', async () => {
+    const c = fixture();
+    const input = { value: '카드 이' };
+    const requests = [], indexed = [], opened = [];
+    const timers = new Map();
+    useSupabaseSearch(c, (query, options) => new Promise(resolve => requests.push({ query, options, resolve })),
+        () => assert.fail('일반 검색 목록이 열렸다'));
+    Object.assign(c, { AbortController, document: { activeElement: input },
+        setTimeout: (task, delay) => { timers.set(delay, task); return delay; }, clearTimeout: id => timers.delete(id),
+        SearchNavigation: { showCatalog: () => assert.fail('일반 검색 목록이 열렸다'), openCard: card => opened.push(card.cid) } });
+    c.client.rememberSearchResults = result => indexed.push(result);
+
+    c.prepareCatalogSearch(input, { composing: true });
+    c.prepareCatalogSearch(input, { suggestionReady: true });
+    assert.deepEqual([...timers.keys()], []);
+    c.prepareCatalogSearch(input);
+    assert.equal(requests.length, 0);
+    c.prepareCatalogSearch(input, { suggestionReady: true });
+    c.prepareCatalogSearch(input, { suggestionReady: true });
+    assert.equal(requests.length, 1);
+    assert.equal(timers.has(180), false);
+    assert.equal(requests[0].options.updateIndex, false);
+    assert.deepEqual(indexed, []);
+    assert.deepEqual(opened, []);
+
+    const pending = c.showCatalogSearch(input.value, 'auto', 1, false);
+    c.prepareCatalogSearch(null);
+    assert.equal(requests[0].options.signal.aborted, false);
+    const result = { cards: [{ cid: '42', name: '카드 이름', matchedNames: ['카드 이름'], matchedNumbers: [] }], next: null };
+    requests[0].resolve(result);
+    await pending;
+    assert.equal(requests.length, 1);
+    assert.deepEqual(indexed, [result]);
+    assert.deepEqual(opened, ['42']);
+});
+
+test('입력 변경 시 미리 조회를 취소하고 실패·지역·세션 변경 시 정식 조회를 새로 한다', async t => {
+    for (const reason of ['입력 변경', '요청 실패', '지역 변경', '세션 변경']) await t.test(reason, async () => {
+        const c = fixture();
+        const input = { value: '카드 A' };
+        const requests = [], applied = [];
+        const timers = new Map();
+        useSupabaseSearch(c, async (query, options) => {
+            requests.push({ query, options });
+            if (requests.length === 1 && reason === '요청 실패') throw new Error(reason);
+            return { cards: [], next: null, requestNumber: requests.length };
+        }, () => {});
+        Object.assign(c, { AbortController, document: { activeElement: input },
+            setTimeout: (task, delay) => { timers.set(delay, task); return delay; }, clearTimeout: id => timers.delete(id) });
+        c.client.rememberSearchResults = result => applied.push(result.requestNumber);
+        c.prepareCatalogSearch(input);
+        timers.get(180)();
+        if (reason === '입력 변경') { input.value = '카드 B'; c.prepareCatalogSearch(input); }
+        if (reason === '지역 변경') c.UIStore.currentRegion = 'ja';
+        if (reason === '세션 변경') c.client.state.firebaseUser = {};
+        await c.showCatalogSearch(input.value, 'auto', 1, false);
+        assert.equal(requests.length, 2);
+        assert.equal(requests[0].options.signal.aborted, reason !== '요청 실패');
+        assert.equal(requests[1].query, input.value);
+        assert.equal(requests[1].options.locale, c.UIStore.currentRegion || 'ko');
+        assert.equal(requests[1].options.updateIndex, false);
+        assert.deepEqual(applied, [2]);
+    });
+});
 
 test('Supabase 검색은 다음 페이지를 이어 붙이고 늦은 이전 응답을 화면에 반영하지 않는다', async () => {
     const c = fixture(['카드 A', '카드 B']);
@@ -88,9 +179,9 @@ test('Supabase 검색은 다음 페이지를 이어 붙이고 늦은 이전 응�
     useSupabaseSearch(c, (query, { after }) => new Promise(resolve => replies.push({ query, after, resolve })),
         state => renders.push({ query: state.query, pending: state.pending, cids: Array.from(state.items, item => item.cid) }));
 
-    const first = c.showCatalogSearch('카드 A', 'auto', 1, true);
+    const first = c.showCatalogSearch('카드 A', 'auto', 1, false);
     c.searchSequence = 2;
-    const second = c.showCatalogSearch('카드 B', 'auto', 2, true);
+    const second = c.showCatalogSearch('카드 B', 'auto', 2, false);
     const card = (cid, name) => ({ cid, name, matchedNames: [name], matchedNumbers: [] });
     replies[1].resolve({ cards: [{ ...card('2', '카드 B'), matchedNumbers: ['TEST-B'] }], next: '2' });
     await new Promise(setImmediate);
@@ -103,10 +194,56 @@ test('Supabase 검색은 다음 페이지를 이어 붙이고 늦은 이전 응�
     assert.equal(c.lastSearchState.items[0].numberMatch, true);
     assert.equal(c.lastSearchState.items[0].number, 'TEST-B');
     assert.deepEqual(renders, [
-        { query: '카드 B', pending: true, cids: ['2'] },
         { query: '카드 B', pending: true, cids: ['2', '3'] },
         { query: '카드 B', pending: false, cids: ['2', '3'] },
     ]);
+});
+
+test('완료된 일반 검색에서만 카드 한 장을 상세로 연다', async t => {
+    const card = { cid: '42', name: '카드 이름', matchedNames: ['카드 이름'], matchedNumbers: [] };
+    const numbered = { ...card, matchedNames: [], matchedNumbers: ['TEST-KR001'] };
+    for (const { label, filter = 'auto', pages, chosen, instant = false, changeOrigin } of [
+        { label: '이름', pages: [[card]], chosen: ['카드 이름', 'name'] },
+        { label: '번호', pages: [[numbered]], chosen: ['TEST-KR001', 'number'] },
+        { label: '이름/번호 조건 적용', filter: 'name', pages: [[card, { ...numbered, cid: '43' }]], chosen: ['카드 이름', 'name'] },
+        { label: '같은 카드의 이름·번호가 함께 일치', pages: [[{ ...card, matchedNumbers: numbered.matchedNumbers }]], chosen: ['TEST-KR001', 'number'] },
+        { label: '0장', pages: [[]] },
+        { label: '다음 페이지까지 2장', pages: [[card], [{ ...card, cid: '43' }]] },
+        { label: '다음 페이지 조회 실패', pages: [[card], null] },
+        { label: '기존 검색 주소 복원', pages: [[card]], instant: true },
+        { label: '모바일 검색 오버레이를 다시 연 경우', pages: [[card]], changeOrigin: { mobileSearchOpen: 2 } },
+        { label: '응답 전에 브라우저 뒤로가기', pages: [[card]], changeOrigin: {} },
+    ]) await t.test(label, async () => {
+        const c = fixture();
+        const records = [];
+        const displayed = [];
+        const replies = [...pages];
+        useSupabaseSearch(c, async () => {
+            const cards = replies.shift();
+            assert.deepEqual(records, [], '조회가 끝나기 전에는 최근 검색을 저장하지 않는다');
+            if (changeOrigin) c.history.state = changeOrigin;
+            if (!cards) throw new Error('조회 실패');
+            return { cards, next: replies.length ? '42' : null };
+        }, state => displayed.push(state.pending));
+        c.saveRecentSearch = (...entry) => records.push(entry);
+        const opened = [];
+        c.UIStore.mode = 'home';
+        Object.assign(c, { history: { state: { mobileSearchOpen: 1 } }, SearchNavigation: {
+            showCatalog(state, render) { c.UIStore.mode = 'search'; render(); },
+            openCard(card, fromCatalog) {
+                assert.equal(fromCatalog, undefined);
+                opened.push([card.cid, card.number]);
+                c.saveRecentSearch(card.number || card.name, card.number ? 'number' : 'name', true, card.cid);
+            },
+        } });
+
+        await c.showCatalogSearch('입력 일부', filter, 1, instant);
+
+        assert.deepEqual(opened, chosen ? [['42', chosen[1] === 'number' ? chosen[0] : null]] : []);
+        if (chosen || changeOrigin) assert.deepEqual(displayed, []);
+        else assert.ok(displayed.includes(false));
+        assert.deepEqual(records, changeOrigin ? [] : chosen ? [[...chosen, true, '42']] : [['입력 일부', filter, false]]);
+    });
 });
 
 function desktopSearchKeyboardFixture({ hidden = false, active = true, focus = -1, items = [] } = {}) {
@@ -119,6 +256,7 @@ function desktopSearchKeyboardFixture({ hidden = false, active = true, focus = -
     const UIStore = { dropdownFocus: focus };
     vm.runInNewContext(appSource.slice(begin, end), { searchInput: input,
         document: { getElementById: () => list }, UIStore, checkClearBtn() {}, updateHighlight() {},
+        getSoleNumberSuggestion: () => null,
         startSearch: (instant, type, target, options) => calls.push([instant, type, target, options?.countConfirmedTerm]) });
     return { input, calls, press: (key, options = {}) => keydown.call(input, { key, preventDefault() {}, ...options }) };
 }
@@ -390,7 +528,7 @@ test('Supabase 검색에서 실패한 부분 캐시와 값이 없는 완료 응�
     let fails = true;
     Object.assign(c, {
         lastSearchState: searchState, state: { summaries: new Map() },
-        cardFor: () => null, metadata: value => ({ info: value.info }), index() {},
+        cardFor: () => null, metadata: value => ({ info: value.info }), indexSearchTerms() {},
         api: async url => {
             assert.match(url, /^search\?/);
             if (fails) throw new Error('합성 검색 오류');
@@ -400,6 +538,7 @@ test('Supabase 검색에서 실패한 부분 캐시와 값이 없는 완료 응�
     vm.runInContext(backendSource.slice(backendSource.indexOf(' async function search('),
         backendSource.indexOf(' async function searchAutocomplete(')), c);
     useSupabaseSearch(c, c.search, () => {});
+    c.client.rememberSearchResults = c.rememberSearchResults;
     const evaluate = () => CatalogFilters.evaluate(card, state, c.getCatalogNormalizedMeta(card));
     assert.equal(evaluate(), 'pending');
     await c.resumeCatalogSearch(searchState, 1);

@@ -150,10 +150,17 @@ export function renderExamples(container) {
     const searchList = element('ul', `custom-dropdown${mobileMode ? ' mobile-dropdown' : ''} active`);
     searchList.id = mobileMode ? 'mobile-custom-dropdown' : 'custom-dropdown';
     searchList.dataset.paletteSearchList = mobileMode ? 'mobile' : 'desktop';
+    const makeSearchTag = (text, owned) => {
+        const colors = text === '검색어' ? 'color-type004 color-text-002 border-basic'
+            : owned ? 'color-tint-theme' : 'color-tint-neutral';
+        const tag = element('span', `ui-tag search-tag shape-rounded001 ${colors}${text.length === 2 ? ' search-tag--spaced' : ''}`);
+        tag.appendChild(element('span', '', text));
+        return tag;
+    };
     const suggestions = [];
     for (const [index, owned] of [true, false].entries()) {
         const suggestion = element('li', `text-suggest color-type004${index === 0 ? ' selected' : ''}`);
-        const tag = element('span', `ui-tag shape-rounded001 ${owned ? 'color-tint-theme' : 'color-tint-neutral'}`, '이름');
+        const tag = makeSearchTag('몬스터', owned);
         const text = element('span', owned ? 'color-text-theme' : 'color-text-001');
         text.append(document.createTextNode(owned ? '예시 ' : '다른 '), element('span', `text-match ${owned ? 'color-text-000' : 'color-text-001'}`, '드래곤'));
         suggestion.append(tag, text);
@@ -165,56 +172,56 @@ export function renderExamples(container) {
         });
         suggestions.push(suggestion);
     }
-    const recentHeader = element('li', 'recent-header-item');
-    recentHeader.append(element('span', 'color-text-001', '최근 검색'), button('전체 제거', 'ui-button ui-button--text color-text-002 clear-all-btn', '[검색]-[최근 기록 전체 제거] 예제입니다.'));
-    if (!mobileMode) searchList.appendChild(recentHeader);
+    const recentSearches = [
+        ['예시 드래곤', '몬스터', true],
+        ['예시 마법', '마법', false],
+        ['일반 검색어', '검색어', false]
+    ];
+    const makeRecentDelete = text => {
+        const remove = button('', 'ui-button ui-button--text color-text-002 item-delete-btn', '[검색]-[최근 기록 제거] 예제입니다.');
+        remove.setAttribute('aria-label', `${text} 최근 기록 제거 예제`);
+        remove.appendChild(icon('close'));
+        return remove;
+    };
+    const mobileRecentItems = [];
     if (mobileMode) {
-        const recent = element('li', 'mobile-recent-container');
-        const actions = element('div', 'recent-search-actions');
-        for (const [label, appearance] of [
-            ['예시 드래곤', 'shape-capsule color-tint-theme'],
-            ['DEMO-KR002', 'shape-capsule color-tint-neutral'],
-            ['일반 검색어', 'ui-button--text color-text-001']
-        ]) {
-            const item = button(label, `ui-button recent-search-button ${appearance}`);
+        for (const [label, type, owned] of recentSearches) {
+            const row = element('li', 'mobile-recent-item');
+            const item = button('', 'ui-button color-type004 mobile-recent-select');
+            item.appendChild(makeSearchTag(type, owned));
+            item.appendChild(element('span', owned ? 'color-text-theme' : 'color-text-001', label));
             listen(item, 'click', () => { searchInput.value = label; searchInput.dispatchEvent(new document.defaultView.Event('input', { bubbles: true })); announce('[모바일 검색]-[최근 검색] 입력 예제만 변경했습니다.'); });
-            actions.appendChild(item);
+            row.append(item, makeRecentDelete(label));
+            mobileRecentItems.push(row);
         }
-        const clearAll = button('', 'ui-button ui-button--text color-text-002 clear-all-icon', '[모바일 검색]-[최근 기록 전체 제거] 예제입니다.');
-        clearAll.setAttribute('aria-label', '최근 검색 기록 전체 제거 예제');
-        clearAll.appendChild(icon('delete')); recent.append(actions, clearAll); searchList.appendChild(recent);
     } else {
-        for (const [text, tint, type] of [['예시 드래곤', 'color-tint-theme', '이름'], ['DEMO-KR002', 'color-tint-neutral', '번호']]) {
+        for (const [text, type, owned] of recentSearches) {
             const recent = element('li', 'recent-item-row color-type004');
             const label = element('span');
-            label.append(element('span', `ui-tag shape-rounded001 ${tint}`, type), document.createTextNode(text));
-            const remove = button('', 'ui-button ui-button--text color-text-002 item-delete-btn', '[데스크톱 검색]-[최근 기록 제거] 예제입니다.');
-            remove.setAttribute('aria-label', `${text} 최근 기록 제거 예제`); remove.appendChild(icon('close'));
-            recent.append(label, remove); searchList.appendChild(recent);
+            label.append(makeSearchTag(type, owned), document.createTextNode(text));
+            recent.append(label, makeRecentDelete(text)); searchList.appendChild(recent);
         }
     }
-    searchList.append(...suggestions);
+    if (!mobileMode) searchList.append(...suggestions);
     let clearInput;
     if (mobileMode) {
         const toolbar = element('div', 'mobile-search__toolbar color-surface-000 border-section-000');
         const inputWrap = element('div', 'mobile-search__input-wrap');
         const surface = element('div', 'mobile-search__surface ui-search-surface color-surface-001 shadow-small shape-capsule border-basic');
         surface.setAttribute('aria-hidden', 'true');
-        const submit = button('', 'ui-button ui-button--text color-text-003 mobile-search__submit', '[모바일 검색]-[검색 실행] 예제입니다.');
-        submit.setAttribute('aria-label', '검색 실행 예제'); submit.appendChild(icon('search'));
         clearInput = button('', 'ui-button ui-button--text color-text-003 mobile-search__clear');
         clearInput.setAttribute('aria-label', '예제 검색어 지우기'); clearInput.appendChild(icon('cancel'));
-        inputWrap.append(surface, submit, searchInput, clearInput);
+        inputWrap.append(surface, searchInput, clearInput);
         const photo = button('', 'ui-button color-theme shape-capsule mobile-search__photo', '[모바일 검색]-[사진 검색 진입] 예제입니다.');
         photo.setAttribute('aria-label', '사진 검색 진입 예제'); photo.appendChild(icon('photo_camera'));
         const back = button('', 'ui-button ui-button--text color-text-000 mobile-search__back', '[모바일 검색]-[검색 닫기] 예제입니다.');
-        back.setAttribute('aria-label', '검색 닫기 예제'); back.appendChild(icon('arrow_back'));
+        back.setAttribute('aria-label', '검색 닫기 예제'); back.appendChild(icon('chevron_left'));
         const mobileSearch = element('div', 'mobile-search active color-surface-000');
         mobileSearch.dataset.paletteMobileSearch = '';
         const panel = element('div', 'mobile-search__panel');
         const content = element('div', 'mobile-search__content color-surface-001');
         content.appendChild(searchList);
-        toolbar.append(inputWrap, photo, back); panel.append(toolbar, content);
+        toolbar.append(back, inputWrap, photo); panel.append(toolbar, content);
         mobileSearch.appendChild(panel); searchStage.appendChild(mobileSearch);
     } else {
         const expanded = element('div');
@@ -248,6 +255,12 @@ export function renderExamples(container) {
     }
     const updateClear = () => {
         clearInput.hidden = !searchInput.value;
+        if (mobileMode) {
+            const query = searchInput.value.trim().toLowerCase();
+            searchList.replaceChildren(...(query
+                ? suggestions.filter(row => row.lastElementChild.textContent.toLowerCase().includes(query))
+                : mobileRecentItems));
+        }
     };
     listen(searchInput, 'input', updateClear);
     listen(clearInput, 'click', () => { searchInput.value = ''; searchInput.dispatchEvent(new document.defaultView.Event('input', { bubbles: true })); searchInput.focus(); });

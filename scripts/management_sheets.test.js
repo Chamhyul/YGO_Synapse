@@ -173,6 +173,30 @@ function fixture() {
     dropdown, fieldsContainer, makeRow, frames, timers, cancelledFrames, cancelledTimers, flushFrames, flushTimers, calls };
 }
 
+test('모바일 마지막 시트가 닫힐 때만 내비게이션을 먼저 복원하고 배경 잠금은 유지한다', () => {
+  const f = fixture();
+  const classes = f.document.documentElement.classList;
+  f.entry.classList.add('ui-overlay--sheet');
+  f.dropdown.classList.add('ui-overlay--sheet');
+  f.c.openManagedSheet(f.entry);
+  f.c.openManagedSheet(f.dropdown);
+  f.flushFrames();
+  f.c.closeManagedSheet(f.dropdown);
+  assert.equal(classes.contains('last-sheet-closing'), false);
+  f.flushTimers();
+  f.c.closeManagedSheet(f.entry);
+  assert.equal(classes.contains('last-sheet-closing'), true);
+  assert.equal(classes.contains('modal-open'), true);
+  assert.equal(f.main.inert, true);
+  f.c.openManagedSheet(f.entry);
+  assert.equal(classes.contains('last-sheet-closing'), false);
+  f.flushFrames();
+  f.c.closeManagedSheet(f.entry);
+  f.flushTimers();
+  assert.equal(classes.contains('last-sheet-closing'), false);
+  assert.equal(classes.contains('modal-open'), false);
+});
+
 test('닫은 직후 다시 연 시트는 취소된 닫기 타이머가 실행되어도 숨겨지거나 잠금이 풀리지 않는다', () => {
   const f = fixture();
   f.trigger.focus();

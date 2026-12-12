@@ -4,29 +4,23 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync(require('node:path').join(__dirname, '../public/script.js'), 'utf8');
 
-test('모바일 자동완성은 기존 최근 검색 칩 아래를 갱신한다', () => {
-  const list = { children: [], style: {}, classList: { add() {} }, appendChild(child) { this.children.push(child); }, querySelector() { return this.children.find(c => c.className === 'mobile-recent-container'); } };
+test('모바일 자동완성은 최근 검색 기록을 대체한다', () => {
+  const list = { children: [], style: {}, classList: { add() {} }, appendChild(child) { this.children.push(child); }, replaceChildren() { this.children = []; } };
   function element(className = '') {
-    const node = { className, setAttribute() {}, remove() { list.children.splice(list.children.indexOf(this), 1); } };
+    const node = { className, setAttribute() {} };
     node.classList = { contains: name => node.className.split(/\s+/).includes(name) };
     return node;
   }
-  const recent = element('mobile-recent-container');
-  list.children.push(recent, element('text-suggest'));
+  list.children.push(element('mobile-recent-item'), element('mobile-recent-item'));
   const context = vm.createContext({
     document: { getElementById: () => list, createElement: () => element() },
     UIStore: {}, collectCatalogMatches: () => [],
-    appendMobileRecentHistory() { throw new Error('기존 칩을 재생성하면 안 됨'); },
   });
   const start = source.indexOf('function setCatalogDropdownCandidates(');
   vm.runInContext(source.slice(start, source.indexOf('\nfunction deleteRecentItem', start)), context);
   context.filterAndShowDropdown('없는 카드', true);
-  assert.equal(list.children[0], recent);
-  assert.equal(list.children.length, 2);
-  assert.equal(list.children[1].classList.contains('no-result-item'), true);
-  context.filterAndShowDropdown('다른 검색', true);
-  assert.equal(list.children[0], recent);
-  assert.equal(list.children.length, 2);
+  assert.equal(list.children.length, 1);
+  assert.equal(list.children[0].classList.contains('no-result-item'), true);
 });
 
 test('데스크톱 지우기는 입력값이 있고 사진 검색으로 비활성화되지 않았을 때만 표시한다', () => {
@@ -67,19 +61,20 @@ test('모바일 지우기 후 예약된 검색은 최근 검색 목록을 덮어
   assert.equal(filtered, 0);
 });
 
-test('모바일 최근 검색 전체 제거는 개인 검색 집계도 초기화한다', () => {
-  const calls = [];
+test('최근 검색 개별 삭제는 선택한 일반·상세 기록만 제거한다', () => {
+  const entries = ['과거 검색', { keyword: '합성 카드', searchType: 'name', isTarget: true },
+    { keyword: '합성 카드', searchType: 'name', isTarget: false }];
+  let saved;
   const context = vm.createContext({
     RECENT_KEY: 'recent',
-    localStorage: { setItem: (key, value) => calls.push([key, value]) },
-    YgoCardSuggestionIndex: { clearSearchCounts: () => calls.push('counts') },
-    document: { getElementById: () => null, querySelector: () => null },
-    showMobileRecentInDropdown: () => calls.push('render'),
+    localStorage: { getItem: () => JSON.stringify(entries), setItem: (_, value) => { saved = JSON.parse(value); } },
   });
-  const start = source.indexOf('function clearMobileAllRecent(');
-  vm.runInContext(source.slice(start, source.indexOf('\n// 모바일 전용 검색 자동완성', start)), context);
-  context.clearMobileAllRecent({ stopPropagation: () => calls.push('stop') });
-  assert.deepEqual(calls, ['stop', ['recent', '[]'], 'counts', 'render']);
+  const start = source.indexOf('function deleteRecentItem(');
+  vm.runInContext(source.slice(start, source.indexOf('\nfunction handleHelpClick', start)), context);
+  context.deleteRecentItem('합성 카드', 'name', true);
+  assert.deepEqual(saved, [entries[0], entries[2]]);
+  context.deleteRecentItem('과거 검색');
+  assert.deepEqual(saved, entries.slice(1));
 });
 
 function mobileSearchMotionFixture({ reduced = false } = {}) {
@@ -91,7 +86,7 @@ function mobileSearchMotionFixture({ reduced = false } = {}) {
   const dropdown = { classList: { remove() {} } };
   const frames = new Map(), timers = new Map();
   let serial = 0;
-  const history = { state: {}, pushState(state) { this.state = state; }, back() { this.state = {}; } };
+  const history = { state: {}, pushState(state) { this.state = state; }, replaceState(state) { this.state = state; }, back() { this.state = {}; } };
   const c = vm.createContext({
     document: {
       getElementById: id => ({ 'mobile-search-overlay': overlay, 'mobile-card-search': input,
@@ -106,7 +101,7 @@ function mobileSearchMotionFixture({ reduced = false } = {}) {
     clearTimeout: id => timers.delete(id),
   });
   const start = source.indexOf('let mobileSearchOpenFrame =');
-  const end = source.indexOf('\n// 모바일 최근 검색 가로형 UI', start);
+  const end = source.indexOf('\nfunction appendMobileRecentHistory(', start);
   vm.runInContext(source.slice(start, end), c);
   return { c, overlay, input, clear, history, timers,
     flushFrames() { const tasks = [...frames.values()]; frames.clear(); tasks.forEach(fn => fn()); },
@@ -118,10 +113,12 @@ test('모바일 검색을 닫는 중 다시 열면 이전 종료가 새 화면�
   f.c.openMobileSearch(); f.flushFrames();
   assert.equal(f.overlay.classList.contains('active'), true);
   assert.equal(f.clear.hidden, true);
+  const previousEntry = f.history.state.mobileSearchOpen;
   f.c.closeMobileSearch(true);
   assert.equal(f.overlay.hidden, false);
   assert.equal([...f.timers.values()][0].duration, 200);
   f.c.openMobileSearch(); f.flushFrames();
+  assert.notEqual(f.history.state.mobileSearchOpen, previousEntry);
   f.input.value = '새 검색';
   f.flushTimers();
   assert.equal(f.overlay.hidden, false);

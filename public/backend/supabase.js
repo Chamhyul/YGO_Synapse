@@ -34,6 +34,12 @@ const client=(()=>{
   const value=String(key||'').trim().toUpperCase();
   return card?.printings.filter(p=>value && (matchesNumber(p,value) || sameCatalogNumber(p.number,value))) || [];
  }
+ function getCardNumberLocale(cid, number) {
+  if (!cid || !number) return null;
+  const matches = registrationPrintings(cardFor(cid), number);
+  const locale = matches[0]?.locale;
+  return locale && matches.every(printing => printing.locale === locale) ? locale : null;
+ }
  function registrationNumberOptions(card,printings){
   const counts=new Map(),positions=new Map();
   const labels=printings.map(p=>{
@@ -317,6 +323,15 @@ const client=(()=>{
   return {printingId:printing?.id ?? null,illustrationArtworks,illustrations:Object.keys(illustrationArtworks),
    rarities:['레어도',...new Set(variants.map(v=>v.rarityId))]};
  }
+ function indexSearchTerms(){
+  const summaries = [...state.summaries.values()];
+  const cards = state.cards;
+  CardDataStore.allCardNames = [...new Set([...summaries, ...cards].flatMap(card => (card.localizations || []).map(localized => localized.name)))];
+  CardDataStore.allCardNumbers = [...new Set(summaries.flatMap(card => card.matchedNumbers || [])
+   .concat(cards.flatMap(card => card.printings.map(numberKey))))];
+  updateNormalizedNames();
+  cardCacheInstance.setAllKnownNumbers?.(CardDataStore.allCardNumbers);
+ }
  function index(){
   store.changed();
   numberCounts.clear();
@@ -325,10 +340,7 @@ const client=(()=>{
     if (number) numberCounts.set(number, (numberCounts.get(number) || 0) + (card.projectionOnly?Number(count):1));
    }
   }
-  measureLoginStage('catalog_names',()=>{
-  CardDataStore.allCardNames=[...new Set([...state.summaries.values(),...state.cards].flatMap(c=>(c.localizations||[]).map(l=>l.name)))];CardDataStore.allCardNumbers=[...new Set([...state.summaries.values()].flatMap(c=>c.matchedNumbers||[]).concat(state.cards.flatMap(c=>c.printings.map(numberKey))))];updateNormalizedNames();
-  cardCacheInstance.setAllKnownNumbers?.(CardDataStore.allCardNumbers);
-  },'getUserData');
+  measureLoginStage('catalog_names',indexSearchTerms,'getUserData');
   measureLoginStage('catalog_packs',()=>{
   CardDataStore.masterJSON.pack=Object.fromEntries(state.cards.flatMap(c=>c.printings.map(p=>[`${p.pid}_${p.locale}`,{name:p.packName,totalCards:p.reportedCardCount||1}])));
   },'getUserData');
@@ -343,12 +355,16 @@ const client=(()=>{
   },'getUserData');
  }
  const cardRequests=new Map();
+ const suggestionDetails = new Map();
  async function ensureCard(cid){
   const cached=cardFor(cid);if(cached&&!cached.inventoryOnly)return cached;
-  if(!cardRequests.has(String(cid)))cardRequests.set(String(cid),api('cards/'+encodeURIComponent(cid)+'?locale='+(UIStore.currentRegion||'ko')).then(value=>{
+  const locale = UIStore.currentRegion || 'ko';
+  const prepared = readSuggestionCache(suggestionDetails, JSON.stringify([String(cid), locale]));
+  if(!cardRequests.has(String(cid)))cardRequests.set(String(cid),(prepared ? Promise.resolve(prepared)
+   : api('cards/'+encodeURIComponent(cid)+'?locale='+locale).then(value=>value.card)).then(card=>{
    const cached=cardFor(cid);
    if(cached&&!cached.inventoryOnly)return cached;
-   putCard(value.card);index();return value.card;
+   putCard(card);index();return card;
   }).finally(()=>cardRequests.delete(String(cid))));
   return cardRequests.get(String(cid));
  }
@@ -453,22 +469,33 @@ const client=(()=>{
    if(seedCards.length||ids.length)measureLoginStage('catalog_index',index,'getUserData');
   }finally{signal?.removeEventListener('abort',cancel);}
  }
- async function search(query,{locale=UIStore.currentRegion||'ko',after='0',limit=50,autocomplete=false,field,view,source,signal,updateIndex=true,continuation=false}={}){
+ async function search(query,{locale=UIStore.currentRegion||'ko',after='0',limit=50,autocomplete=false,field,view,source,signal,updateIndex=true,continuation=false,includeToken=!autocomplete}={}){
   const params=new URLSearchParams({q:query,locale,after,limit});
   if(autocomplete)params.set('mode','autocomplete');
   if(field)params.set('field',field);
   if(view)params.set('view',view);
   if(source)params.set('source',source);
   if(continuation)params.set('continuation','1');
-  const value=await api('search?'+params,undefined,{includeToken:!autocomplete,signal});
+  const value=await api('search?'+params,undefined,{includeToken,signal});
   if(updateIndex)rememberSearchResults(value);
   return value;
  }
  function rememberSearchResults(value){
-  for(const card of value.cards){state.summaries.set(card.cid,card);if(!cardFor(card.cid)){
-   const meta={...metadata(card),isFull:false};cidMetaMemoryCache.set(card.cid,meta);catalogCompleteMetadata.add(meta);
-   ClientCache.registerCid(card.cid,(card.localizations||[]).map(l=>l.name),card.matchedNumbers||[]);
-  }}index();
+  if (!value.cards.length) return;
+  for (const card of value.cards) {
+   state.summaries.set(card.cid,card);
+   const fullCard = cardFor(card.cid);
+   if (fullCard) {
+    const cached = cidMetaMemoryCache.get(card.cid);
+    if (!cached || Date.now() - (cached.cachedAt || 0) > 60000) cidMetaMemoryCache.set(card.cid, metadata(fullCard));
+    continue;
+   }
+   const meta = { ...metadata(card), isFull: false };
+   cidMetaMemoryCache.set(card.cid, meta);
+   catalogCompleteMetadata.add(meta);
+   ClientCache.registerCid(card.cid, (card.localizations || []).map(localized => localized.name), card.matchedNumbers || []);
+  }
+  indexSearchTerms();
  }
  async function searchAutocomplete(query,options){
   const args={...options,autocomplete:true,updateIndex:false};
@@ -578,12 +605,125 @@ const client=(()=>{
   for(const card of result.cards)for(const [type,values] of [['name',card.matchedNames],['number',card.matchedNumbers]]){
    for(const value of values ?? []){
     const key=type+':'+value, previous=candidates.get(key);
-    if(!previous)candidates.set(key,{type,value,cid:card.cid});
-    else if(previous.cid!==card.cid)delete previous.cid;
+    if(!previous)candidates.set(key,{type,value,cid:card.cid,cardType:card.type});
+    else if(previous.cid!==card.cid){
+     delete previous.cid;
+     delete previous.cardType;
+    }
    }
   }
   const items=[...candidates.values()];
+  if(result.next)for(const item of items)if(item.type==='number')delete item.cid;
   return root.YgoCardNameAutocomplete?.rankSuggestions(query,items,5) ?? items.slice(0,5);
+ }
+
+ const mainSuggestions = new Map();
+ const mainSuggestionKey = (candidate, locale) => JSON.stringify([candidate.type, candidate.value, candidate.cid ?? null, locale]);
+ const isSuggestionCardType = type => ['Monster', 'Spell', 'Trap'].includes(type);
+
+ function readSuggestionCache(cache, key) {
+  const entry = cache.get(key);
+  if (!entry) return;
+  cache.delete(key);
+  if (entry.expiresAt <= Date.now()) return;
+  cache.set(key, entry);
+  return entry.value;
+ }
+
+ function saveSuggestionCache(cache, key, value, limit) {
+  cache.set(key, { value, expiresAt: Date.now() + cardSuggestionCacheTtlMs });
+  if (cache.size > limit) cache.delete(cache.keys().next().value);
+  return value;
+ }
+
+ function knownNameSuggestion(candidate, locale) {
+  const cid = candidate.cid && String(candidate.cid);
+  const cardType = candidate.cardType || cardFor(cid)?.type || state.summaries.get(cid)?.type
+   || readSuggestionCache(suggestionDetails, JSON.stringify([cid, locale]))?.type;
+  return isSuggestionCardType(cardType) ? { ...candidate, cardType } : undefined;
+ }
+
+ function getCachedMainSuggestions(candidates, locale = UIStore.currentRegion || 'ko') {
+  const groups = candidates.map(candidate => {
+   const known = candidate.type === 'name' && knownNameSuggestion(candidate, locale);
+   return known ? [known] : readSuggestionCache(mainSuggestions, mainSuggestionKey(candidate, locale));
+  });
+  return groups.some(group => group === undefined) ? undefined : groups.flat();
+ }
+
+ async function findExactSuggestionCards(candidate, locale, signal) {
+  const { type, value } = candidate;
+  const cards = new Map();
+  let after = '0';
+  do {
+   const result = await search(value, { locale, after, limit: 100, signal, updateIndex: false, includeToken: false });
+   for (const card of result.cards) {
+    const matches = type === 'name' ? card.matchedNames?.includes(value)
+     : card.matchedNumbers?.some(code => sameCatalogNumber(code, value));
+    if (matches) cards.set(String(card.cid), card);
+   }
+   if (result.next === null) break;
+   if (!/^[1-9]\d{0,9}$/.test(result.next) || Number(result.next) <= Number(after)) throw Error('카드 후보 응답을 확인할 수 없습니다.');
+   after = result.next;
+  } while (true);
+  return [...cards.values()];
+ }
+
+ async function resolveMainSuggestions(candidates, locale, signal) {
+  const pendingCards = new Map();
+  function readCard(cid) {
+   const known = cardFor(cid);
+   if (known && !known.inventoryOnly && !known.projectionOnly) return Promise.resolve(known);
+   const key = JSON.stringify([String(cid), locale]);
+   const prepared = readSuggestionCache(suggestionDetails, key);
+   if (prepared) return Promise.resolve(prepared);
+   if (!pendingCards.has(cid)) {
+    pendingCards.set(cid, api('cards/'+encodeURIComponent(cid)+'?locale='+locale, undefined, { includeToken: false, signal })
+     .then(({card}) => {
+      if (!isSuggestionCardType(card?.type)) throw Error('카드 종류를 확인할 수 없습니다.');
+      return saveSuggestionCache(suggestionDetails, key, card, 16);
+     }));
+   }
+   return pendingCards.get(cid);
+  }
+
+  async function resolveNumber(candidate) {
+   const number = candidate.value;
+   let cards = candidate.cid ? [await readCard(candidate.cid)] : [];
+   if (!cards.some(card => registrationPrintings(card, number).length)) {
+    const matches = await findExactSuggestionCards(candidate, locale, signal);
+    cards = await Promise.all(matches.map(card => readCard(String(card.cid))));
+   }
+   const suggestions = cards.flatMap(card => {
+    const printings = registrationPrintings(card, number);
+    if (!printings.length) return [];
+    const printingLocale = printings[0].locale;
+    const nameLocale = printings.every(printing => printing.locale === printingLocale) ? printingLocale : locale;
+    const nameAt = language => card.localizations?.find(item => item.locale === language)?.name;
+    const name = nameAt(nameLocale) || nameAt(locale) || nameAt('en') || card.name;
+    if (!name) return [];
+    const koreanName = nameAt('ko');
+    return [{ ...candidate, cid: String(card.cid), cardType: card.type, numberName: name, koreanName: koreanName === name ? undefined : koreanName }];
+   });
+   return suggestions;
+  }
+
+  async function resolveCandidate(candidate) {
+   const cached = getCachedMainSuggestions([candidate], locale);
+   if (cached) return cached;
+   let suggestions;
+   if (candidate.type === 'number') {
+    suggestions = await resolveNumber(candidate);
+   } else {
+    const cards = candidate.cid ? [await readCard(candidate.cid)] : await findExactSuggestionCards(candidate, locale, signal);
+    suggestions = cards.map(card => ({ ...candidate, cid: String(card.cid), cardType: card.type }));
+   }
+   if (suggestions.some(suggestion => !isSuggestionCardType(suggestion.cardType))) throw Error('카드 종류를 확인할 수 없습니다.');
+   return saveSuggestionCache(mainSuggestions, mainSuggestionKey(candidate, locale), suggestions, cardSuggestionCacheMaxEntries);
+  }
+
+  const groups = await Promise.all(candidates.map(resolveCandidate));
+  return groups.flat();
  }
  function registrationSuggestions(query,field,signal,limit=25){
   return loadCardSuggestions(query,field,limit,signal,locale=>fetchRegistrationSuggestions(query,field,signal,limit,locale));
@@ -1116,7 +1256,7 @@ const client=(()=>{
   }
   return unavailable();
  }
- return {inventoryPrintingLabel,state,store,ready,login,loginFirebase,registration,dispatch,snapshot,inventoryRarityLabel,inventoryCsvEntry,metadata,artSlot,registrationOptions,registrationSuggestions,registrationNumberCards,registrationNumber,search,catalogSuggestions,getCachedCardSuggestions,getCachedLocalCardSuggestions,ensureCard,resolveDeckCardIds,lookupPhotoCardNames,prepareMembershipEntry,requestMembership,applyMembershipResult,packSuggestions,fetchPackPage,
+ return {inventoryPrintingLabel,state,store,ready,login,loginFirebase,registration,dispatch,snapshot,inventoryRarityLabel,inventoryCsvEntry,metadata,artSlot,getCardNumberLocale,registrationOptions,registrationSuggestions,registrationNumberCards,registrationNumber,search,rememberSearchResults,catalogSuggestions,getCachedCardSuggestions,getCachedLocalCardSuggestions,getCachedMainSuggestions,resolveMainSuggestions,ensureCard,resolveDeckCardIds,lookupPhotoCardNames,prepareMembershipEntry,requestMembership,applyMembershipResult,packSuggestions,fetchPackPage,
   isQualifiedNumber:value=>state.cards.some(card=>card.printings.some(printing=>matchesNumber(printing,value)))};
 })();
 let registrationAppCheck;
@@ -1260,21 +1400,75 @@ function applyPhotoIllustration(input,item){
  if(art.length!==1)return;
  applyPageCardDataToRows({...rowData,photoArtworkId:art[0].id},container);
 }
-async function loadCatalog(state,sequence){
- const current=()=>sequence===searchSequence&&lastSearchState===state&&UIStore.mode==='search';
+const CATALOG_SEARCH_PAGE_SIZE = 100;
+const CATALOG_SEARCH_PREPARE_MS = 180;
+const CATALOG_SEARCH_PREPARED_TTL_MS = 5000;
+let preparedCatalogSearch;
+
+function matchesPreparedCatalogSearch(entry, query, locale) {
+ return entry?.query === query && entry.locale === locale && entry.user === client.state.firebaseUser
+  && entry.token === client.state.token && (!entry.response || Date.now() - entry.startedAt < CATALOG_SEARCH_PREPARED_TTL_MS);
+}
+
+function startPreparedCatalogSearch(entry, input) {
+ if (preparedCatalogSearch !== entry || entry.response) return;
+ const { query, locale } = entry;
+ if (document.activeElement !== input || input.value.trim() !== query
+     || !matchesPreparedCatalogSearch(entry, query, UIStore.currentRegion || 'ko')) {
+  preparedCatalogSearch = undefined;
+  return;
+ }
+ clearTimeout(entry.timer);
+ entry.startedAt = Date.now();
+ const timeout = setTimeout(() => entry.controller.abort(), CATALOG_SEARCH_PREPARED_TTL_MS);
+ entry.response = client.search(query, { locale, limit: CATALOG_SEARCH_PAGE_SIZE, signal: entry.controller.signal, updateIndex: false })
+  .catch(() => null).finally(() => clearTimeout(timeout));
+}
+
+function prepareCatalogSearch(input, { composing = false, suggestionReady = false } = {}) {
+ const query = composing ? '' : input?.value.trim() || '';
+ const locale = UIStore.currentRegion || 'ko';
+ if (matchesPreparedCatalogSearch(preparedCatalogSearch, query, locale)) {
+  if (suggestionReady) startPreparedCatalogSearch(preparedCatalogSearch, input);
+  return;
+ }
+ if (suggestionReady) return;
+ clearTimeout(preparedCatalogSearch?.timer);
+ preparedCatalogSearch?.controller.abort();
+ preparedCatalogSearch = undefined;
+ if (Array.from(query.replace(/\s/g, '')).length < 2) return;
+
+ const entry = { query, locale, user: client.state.firebaseUser, token: client.state.token, controller: new AbortController() };
+ preparedCatalogSearch = entry;
+ entry.timer = setTimeout(() => startPreparedCatalogSearch(entry, input), CATALOG_SEARCH_PREPARE_MS);
+}
+
+async function loadCatalog(state,{isCurrent,onProgress,onComplete}){
+ const locale = UIStore.currentRegion || 'ko';
+ const entry = preparedCatalogSearch;
+ preparedCatalogSearch = undefined;
+ clearTimeout(entry?.timer);
+ const prepared = entry?.response && matchesPreparedCatalogSearch(entry, state.query, locale) ? entry : null;
+ if (!prepared) entry?.controller.abort();
  state.pending=true;state.error='';const items=new Map();let after='0';
  try{do{
-  const result=await client.search(state.query,{after,limit:100});if(!current())return;
+  let result = after === '0' && prepared ? await prepared.response : null;
+  if (!isCurrent()) return;
+  if (!result || !matchesPreparedCatalogSearch(prepared, state.query, UIStore.currentRegion || 'ko')) {
+   result = await client.search(state.query, { locale, after, limit: CATALOG_SEARCH_PAGE_SIZE, updateIndex: false });
+  }
+  if (!isCurrent()) return;
+  client.rememberSearchResults(result);
   for(const card of result.cards)items.set(card.cid,{cid:card.cid,name:card.name,nameMatch:card.matchedNames.length>0||String(card.cid)===state.query.trim(),numberMatch:card.matchedNumbers.length>0,number:card.matchedNumbers[0]||null});
-  state.items=[...items.values()];renderCatalogResults(state);after=result.next;
- }while(after&&current());}
- catch(_){if(current())state.error='일부 카드 정보를 확인하지 못했습니다.';}
- finally{if(current()){state.pending=false;renderCatalogResults(state);}}
+  state.items=[...items.values()];onProgress(state);after=result.next;
+ }while(after&&isCurrent());}
+ catch(_){if(isCurrent())state.error='일부 카드 정보를 확인하지 못했습니다.';}
+ finally{if(isCurrent()){state.pending=false;await onComplete(state);}}
 }
 const suggestionSequences = { desktop: 0, mobile: 0 };
 function rememberSuggestionCids(candidates) {
- for(const {type,value:label,cid} of candidates){
-  if(cid)ClientCache.registerCid(cid,type==='name'?[label]:[],type==='number'?[label]:[]);
+ for(const {type,value:label,cid,numberName,koreanName} of candidates){
+  if(cid)ClientCache.registerCid(cid,type==='name'?[label]:[numberName,koreanName].filter(Boolean),type==='number'?[label]:[]);
  }
 }
 async function prepareSuggestions(value, mobile, signal) {
@@ -1295,12 +1489,21 @@ async function prepareSuggestions(value, mobile, signal) {
   if(!isCurrent())return false;
   candidates ??= await client.catalogSuggestions(value,signal);
   if(!isCurrent())return false;
+  candidates = await client.resolveMainSuggestions(candidates, locale, signal);
+  if(!isCurrent())return false;
   rememberSuggestionCids(candidates);
   return candidates;
  } catch (error) {
   if (isCurrent()) throw error;
   return false;
  }
+}
+async function resolveRecentCardPresentation(value, type, cid) {
+ if (!['name', 'number'].includes(type) || !value) return null;
+ const candidates = await client.resolveMainSuggestions([{ type, value, cid }], UIStore.currentRegion || 'ko');
+ if (candidates.length !== 1) return null;
+ const [card] = candidates;
+ return { cid: card.cid, cardType: card.cardType, ...(card.numberName ? { displayName: card.numberName } : {}) };
 }
 const sqlGalleryGroups=new WeakMap();
 function artworkImage(source, sameLocale = true) {
@@ -1757,8 +1960,8 @@ root.AppBackend = Object.freeze({
  membershipEnabled:provider=>Boolean(client.state.firebaseUser && client.state.membershipProviders?.includes(provider)),
  identifyOwnedRow,
  buildAuthPayload: () => ({}), refreshInventory: () => applyUserData(client.snapshot()),
- loadCatalog, prepareSuggestions, rememberSuggestionCids, getCachedCardSuggestions:client.getCachedCardSuggestions,
- getCachedLocalCardSuggestions:client.getCachedLocalCardSuggestions, preloadArtwork, preloadCard, inventoryArtworkUrl, inventoryArtworkPreview, getCardLinkData, galleryEntries, galleryLabel, onSelectionChange,applyPhotoIllustration,
+ loadCatalog, prepareCatalogSearch, prepareSuggestions, rememberSuggestionCids, getCachedCardSuggestions:client.getCachedCardSuggestions,
+ getCachedLocalCardSuggestions:client.getCachedLocalCardSuggestions, getCachedMainSuggestions:client.getCachedMainSuggestions, resolveRecentCardPresentation, preloadArtwork, preloadCard, inventoryArtworkUrl, inventoryArtworkPreview, getCardLinkData, getCardNumberLocale:client.getCardNumberLocale, galleryEntries, galleryLabel, onSelectionChange,applyPhotoIllustration,
  getRegistrationOptions:client.registrationOptions, registrationSuggestions:client.registrationSuggestions, registrationNumberCards:client.registrationNumberCards, registrationNumber:client.registrationNumber,
  resolveDeckCardIds:client.resolveDeckCardIds, lookupPhotoCardNames:client.lookupPhotoCardNames, prepareMembershipEntry:client.prepareMembershipEntry, discordReturnSession,
  isQualifiedNumber:client.isQualifiedNumber, packSuggestions:client.packSuggestions, fetchPackPage:client.fetchPackPage,

@@ -84,6 +84,7 @@ function fixture({ initialPage = 'home' } = {}) {
   document.activeElement = document.body;
   const shell = element('shell', 'app-page-content', document.body);
   const stack = element('app-page-stack', '', shell);
+  stack.style.setProperty = (name, value) => { stack.style[name] = value; };
   const pages = Object.fromEntries(['home', 'search', 'manage', 'inventory', 'settings'].map(name => {
     const page = element(`app-page-${name}`, 'content-section', stack);
     page.heading = element(`${name}-title`, 'content-title', page, 'h1');
@@ -304,6 +305,16 @@ test('전환을 기다리는 동안 사용자가 옮긴 초점을 페이지 제�
   flushFrames();
   assert.equal(document.activeElement, control);
   assert.equal(pages.settings.heading.focusCalls.length, 0);
+});
+
+test('카드 상세로 들어가는 페이지 전환에만 전달된 300ms를 사용한다', () => {
+  const { context, nodes, flushFrames } = fixture();
+  const stack = nodes.get('app-page-stack');
+  context.switchToMode('search', false, null, 300);
+  flushFrames();
+  assert.equal(stack.style['--page-transition-duration'], '300ms');
+  context.switchToMode('home');
+  assert.equal(stack.style['--page-transition-duration'], '400ms');
 });
 
 test('취소된 이전 프레임이 늦게 실행되어도 최신 페이지와 초점을 덮지 않는다', () => {

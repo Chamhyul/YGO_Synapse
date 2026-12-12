@@ -3,6 +3,7 @@
     'use strict';
     function createSearchNavigation(env) {
         const { document, history, location } = env;
+        const searchTransitionDuration = 300;
         const entries = new Map();
         let current = null, pane = null, serial = 0, activeTransition = null;
         const session = Date.now().toString(36);
@@ -87,7 +88,7 @@
             const result = area();
             if (!result) return null;
             const old = pane?.parentNode === result ? pane : result.firstElementChild;
-            const oldHeight = result.getBoundingClientRect().height;
+            const oldHeight = instant || !old ? 0 : result.getBoundingClientRect().height;
             // Old views are real nodes, not clones. Drop their IDs before mounting an incoming view.
             if (old) {
                 env.disposePane?.(old);
@@ -118,7 +119,7 @@
                 finishPosition();
                 return next;
             }
-            const duration = 300, easing = 'cubic-bezier(0.4, 0, 0.2, 1)';
+            const duration = searchTransitionDuration, easing = 'cubic-bezier(0.4, 0, 0.2, 1)';
             result.classList.add('is-transitioning');
             const incomingX = direction === 'back' ? 'calc(-100% - 24px)' : 'calc(100% + 24px)';
             const outgoingX = direction === 'back' ? 'calc(100% + 24px)' : 'calc(-100% - 24px)';
@@ -170,7 +171,7 @@
         function showTarget(state, render, options = {}) {
             const wasSearch = env.mode() === 'search';
             const entry = commit(state, options);
-            env.activate();
+            env.activate(searchTransitionDuration);
             return display(entry, render, options.backId ? 'forward' : 'down', { instant: options.instant || !wasSearch });
         }
         function updateTarget(state, mountedPane) {
@@ -180,14 +181,13 @@
             env.setState(current.state);
             if (own(history.state)?.id === current.id) writeEntry(current, true);
         }
-        function openCard(card, state, trigger) {
-            if (current?.state !== state) return;
-            recordPosition();
-            const backId = current.id;
+        function openCard(card, fromCatalog) {
+            if (fromCatalog && current?.state !== fromCatalog) return;
+            const options = fromCatalog ? { backId: current.id } : {};
             env.setQuery(card.number || card.name);
-            env.remember(card.number || card.name, card.number ? 'number' : 'name');
-            if (card.cid) return env.openByCid(card.cid, card.number, { backId });
-            return env.openByName(card.number ? 'number' : 'name', { backId });
+            env.remember(card.number || card.name, card.number ? 'number' : 'name', card.cid);
+            if (card.cid) return env.openByCid(card.cid, card.number, options);
+            return env.openByName(card.number ? 'number' : 'name', options);
         }
         function restore(entry) {
             if (current === entry && env.mode() === 'search') return;
@@ -196,7 +196,7 @@
             env.invalidate();
             current = entry;
             env.setState(entry.state);
-            env.activate();
+            env.activate(entry.state.type === 'target' ? searchTransitionDuration : undefined);
             if (entry.state.type === 'broad') {
                 env.setQuery(entry.state.query);
                 const backward = previous?.state.type === 'target' && previous.backId === entry.id;
@@ -242,11 +242,11 @@
             mode: () => UIStore.mode,
             setState: state => { lastSearchState = state; },
             invalidate: () => { searchSequence++; },
-            activate: () => {
+            activate: transitionDuration => {
                 if (UIStore.mode === 'search') return;
                 const previous = isInternalHashChange;
                 isInternalHashChange = true;
-                try { switchToMode('search'); } finally { isInternalHashChange = previous; }
+                try { switchToMode('search', false, null, transitionDuration); } finally { isInternalHashChange = previous; }
             },
             setQuery: value => {
                 const input = document.getElementById('card-search');
@@ -259,7 +259,7 @@
                     pane.querySelectorAll('.target-inventory-section').forEach(section => OwnedCards.dispose(section));
                 }
             },
-            remember: (value, type) => saveRecentSearch(value, type, true),
+            remember: (value, type, cid) => saveRecentSearch(value, type, true, cid),
             openByCid: (cid, code, options) => renderTargetByCid(cid, code, false, options),
             openByName: (type, options) => startSearch(false, type, true, options),
             renderCatalog: (state, mount) => renderCatalogResults(state, mount),

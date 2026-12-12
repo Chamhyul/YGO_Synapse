@@ -72,12 +72,13 @@ test('현재 팔레트의 토큰·모바일 견본·결과 표시와 기존 간�
                         assert.equal(await themeButton.getAttribute('aria-pressed'), String(theme !== 'dark'));
                         assert.equal(await page.locator('html').evaluate(n => n.classList.contains('dark-mode')), theme === 'dark');
                         const input = page.getByRole(device === 'mobile' ? 'searchbox' : 'textbox', { name: '로컬 예제 카드 검색' });
+                        assert.equal(await page.locator('[data-palette-search-list] .item-delete-btn').count(), 3);
                         await input.fill('드래곤');
                         if (device === 'mobile') {
                             assert.equal(await page.locator('.mobile-search__toolbar').evaluate(n => getComputedStyle(n).transform), 'matrix(1, 0, 0, 1, 0, 0)');
                             // 제품의 200ms 접힘·visibility 지연 전환이 끝난 뒤 판정한다.
                             await page.locator('.mobile-search__photo').waitFor({ state: 'hidden' });
-                            assert.equal(await page.locator('.recent-header-item').count(), 0);
+                            assert.equal(await page.locator('[data-palette-search-list] .item-delete-btn').count(), 0);
                         }
                         await page.getByRole('button', { name: '예제 검색어 지우기', exact: true }).click();
                         assert.equal(await input.inputValue(), '');

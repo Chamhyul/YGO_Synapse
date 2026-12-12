@@ -908,8 +908,7 @@ const UIStore = {
     dropdownFocus: -1,
     activeDropdownInput: null,
     lastHashBeforeModal: "",
-    currentRegion: 'ko',
-    isMobileSearchInProgress: false
+    currentRegion: 'ko'
 };
 
 /**
@@ -1411,10 +1410,12 @@ async function initApp() {
             isSearchComposing = true;
             searchEditPending = true;
             debouncedFilter.cancel();
+            globalThis.AppBackend?.prepareCatalogSearch?.(null);
         });
         searchInput.addEventListener('compositionend', () => {
             isSearchComposing = false;
             if (document.activeElement !== searchInput) return;
+            globalThis.AppBackend?.prepareCatalogSearch?.(searchInput);
             const value = searchInput.value;
             const list = document.getElementById('custom-dropdown');
             if (list?._catalogIndexPending === value) return;
@@ -1433,6 +1434,7 @@ async function initApp() {
 
         searchInput.addEventListener('input', (e) => {
             const val = e.target.value;
+            globalThis.AppBackend?.prepareCatalogSearch?.(searchInput, { composing: isSearchComposing || e.isComposing });
             debouncedFilter.cancel();
             checkClearBtn();
             if (globalThis.AppBackend) {
@@ -1470,31 +1472,22 @@ async function initApp() {
                 e.preventDefault();
                 e.stopPropagation();
                 const target = e.target;
-                if (target.closest('.clear-all-btn')) {
-                    localStorage.removeItem(RECENT_KEY);
-                    globalThis.YgoCardSuggestionIndex?.clearSearchCounts?.();
-                    showRecentInDropdown();
-                    return;
-                }
-                if (target.classList.contains('item-delete-btn') || target.closest('.item-delete-btn')) {
-                    const delBtn = target.classList.contains('item-delete-btn') ? target : target.closest('.item-delete-btn');
-                    if (delBtn && delBtn.closest('li')) {
-                        const li = delBtn.closest('li');
-                        if (li && li.dataset.val) deleteRecentItem(li.dataset.val, li.dataset.type);
+                const li = target.closest('li');
+                if (target.closest('.item-delete-btn')) {
+                    if (li?.dataset.val) {
+                        deleteRecentItem(li.dataset.val, li.dataset.type, li.dataset.isTarget === 'true');
+                        showRecentInDropdown();
                     }
                     return;
                 }
-                const li = target.closest('li');
                 if (dropdown._catalogIndexPending && li?.classList.contains('text-suggest')) return;
-                if (li && !li.classList.contains('recent-header-item') && !li.classList.contains('no-result-item')) {
+                if (li?.dataset.val) {
                     const val = li.dataset.val;
                     const searchType = li.dataset.type || 'auto';
                     const isTarget = li.dataset.isTarget === 'true';
-                    if (val) {
-                        document.getElementById('card-search').value = val;
-                        checkClearBtn();
-                        startSearch(false, searchType, isTarget, { countConfirmedTerm: true });
-                    }
+                    document.getElementById('card-search').value = val;
+                    checkClearBtn();
+                    startSearch(false, searchType, isTarget, { countConfirmedTerm: true, cid: li.dataset.cid });
                 }
             });
         }
@@ -1504,7 +1497,7 @@ async function initApp() {
             const list = document.getElementById('custom-dropdown');
             const listOpen = !list.hidden && list.classList.contains('active') && !list._catalogIndexPending;
             if (!listOpen && e.key !== 'Enter') return;
-            const items = list.querySelectorAll('li:not(.recent-header-item):not(.no-result-item)');
+            const items = list.querySelectorAll(':scope > li[data-val]');
             if (e.key === 'ArrowDown') {
                 e.preventDefault();
                 UIStore.dropdownFocus++;
@@ -1518,11 +1511,16 @@ async function initApp() {
             } else if (e.key === 'Enter') {
                 e.preventDefault();
                 const selectedItem = listOpen ? items[UIStore.dropdownFocus] : null;
+                const soleNumber = selectedItem ? null : getSoleNumberSuggestion(list, this.value);
+                if (soleNumber) {
+                    soleNumber.click();
+                    return;
+                }
                 if (selectedItem?.dataset.val) {
                     this.value = selectedItem.dataset.val;
                     checkClearBtn();
                     startSearch(false, selectedItem.dataset.type || 'auto', selectedItem.dataset.isTarget === 'true',
-                        { countConfirmedTerm: true });
+                        { countConfirmedTerm: true, cid: selectedItem.dataset.cid });
                 } else {
                     this.blur();
                     startSearch(false, 'auto', false, { countConfirmedTerm: true });
@@ -1547,6 +1545,7 @@ async function initApp() {
     }
 
     document.getElementById('clear-btn').addEventListener('click', function () {
+        globalThis.AppBackend?.prepareCatalogSearch?.(null);
         searchInput.value = '';
         this.hidden = true;
         searchInput.focus();
@@ -1804,16 +1803,21 @@ function syncModalLayers() {
     const top = [...modalStates].reverse().find(([, state]) => !state.closing)?.[0];
     // 모달·사진 분석·일러스트 선택과 미이관 입력창이 같은 겹침 순서에 참여한다.
     let layer = 100000;
+    let closingSheet = false;
     for (const [modal, state] of modalStates) {
         if (state.backdrop && !modal.contains(state.backdrop)) state.backdrop.style.zIndex = String(layer);
         modal.style.zIndex = String(layer + 1);
         layer += 2;
         modal.inert = modal !== top;
+        // 시트 자체와 사진 검색처럼 시트 패널을 감싼 루트를 모두 처리한다.
+        if (!top && state.closing && (modal.classList.contains('ui-overlay--sheet')
+            || modal.querySelector(':scope > .ui-overlay--sheet'))) closingSheet = true;
         if (modal === top) modal.setAttribute('aria-modal', 'true');
         else modal.removeAttribute('aria-modal');
     }
     document.documentElement.classList.toggle('modal-open',
         modalStates.size > 0 && document.documentElement.classList.contains('is-mobile-device'));
+    document.documentElement.classList.toggle('last-sheet-closing', closingSheet);
     document.documentElement.classList.toggle('overlay-scroll-locked', modalStates.size > 0);
 }
 
@@ -2587,7 +2591,7 @@ document.addEventListener('pointerdown',event=>{
 });
 document.addEventListener('keydown',event=>{if (event.key==='Escape' && inventoryFilterEditor) {event.preventDefault();closeInventoryFilter();}});
 
-function switchToMode(mode, isInstant = false, subMode = null) {
+function switchToMode(mode, isInstant = false, subMode = null, transitionDuration = 400) {
     UIStore.pendingAuthNavigation = null;
     if (typeof OnboardingManager !== 'undefined' && OnboardingManager.isActive()) OnboardingManager.stop();
     if (mode !== 'search' && UIStore.mode === 'search' && typeof SearchNavigation !== 'undefined') SearchNavigation.leave();
@@ -2619,7 +2623,7 @@ function switchToMode(mode, isInstant = false, subMode = null) {
             const pending = waitForAuthInit();
             UIStore.pendingAuthNavigation = pending;
             pending.then(() => {
-                if (UIStore.pendingAuthNavigation === pending) switchToMode(mode, isInstant, subMode);
+                if (UIStore.pendingAuthNavigation === pending) switchToMode(mode, isInstant, subMode, transitionDuration);
             });
             return;
         }
@@ -2702,6 +2706,7 @@ function switchToMode(mode, isInstant = false, subMode = null) {
     }
 
     const wrapper = document.getElementById('app-page-stack');
+    wrapper.style.setProperty('--page-transition-duration', `${transitionDuration}ms`);
     const transitionRevision = ++pageTransitionRevision;
     if (pageTransitionFrame !== null) {
         cancelAnimationFrame(pageTransitionFrame);
@@ -2800,7 +2805,7 @@ function switchToMode(mode, isInstant = false, subMode = null) {
         }
 
         transitionTimer = null;
-    }, 400);
+    }, transitionDuration);
 }
 
 function checkClearBtn() {
@@ -4564,14 +4569,17 @@ function initCardWidgets(container) {
     }
 }
 
-function saveRecentSearch(keyword, searchType = 'auto', isTarget = false) {
+function saveRecentSearch(keyword, searchType = 'auto', isTarget = false, cid = null) {
     if (!keyword) return;
     let recent = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+    const previous = recent.find(record => record?.keyword === keyword && record.searchType === searchType
+        && record.isTarget === isTarget && String(record.cid || '') === String(cid || ''));
     recent = recent.filter(r => {
         if (typeof r === 'string') return r !== keyword;
         return !(r.keyword === keyword && r.searchType === searchType && r.isTarget === isTarget);
     });
-    recent.unshift({ keyword, searchType, isTarget });
+    const record = { ...previous, keyword, searchType, isTarget, ...(cid ? { cid } : {}) };
+    recent.unshift(record);
     if (recent.length > 5) recent.pop();
     localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
 }
@@ -5008,15 +5016,7 @@ function showRecentInDropdown() {
     const list = document.getElementById('custom-dropdown');
     clearCatalogDropdownCandidates(list);
     UIStore.dropdownFocus = -1;
-    Array.from(list.children).forEach(child => { if (!child.classList.contains('recent-header-item')) { child.remove(); } });
-    let header = document.getElementById('recent-header');
-    if (!header) {
-        header = document.createElement('li');
-        header.id = 'recent-header';
-        header.className = 'recent-header-item';
-        header.innerHTML = `<span class="color-text-001">최근 검색</span><button type="button" class="ui-button ui-button--text color-text-002 clear-all-btn">전체 제거</button>`;
-        list.prepend(header);
-    }
+    list.replaceChildren();
     if (recent.length === 0) {
         const noResultLi = document.createElement('li');
         noResultLi.className = 'no-result-item color-text-002';
@@ -5035,31 +5035,104 @@ function showRecentInDropdown() {
             li.dataset.val = keyword;
             li.dataset.type = searchType;
             li.dataset.isTarget = isTarget ? 'true' : 'false';
+            if (isTarget && r.cid) li.dataset.cid = r.cid;
 
-            let tagHtml = '';
-            if (isTarget) {
-                const isOwned = searchType === 'number'
-                    ? ownedNumbers.has(String(keyword).trim().toUpperCase())
-                    : ownedNames.has(String(keyword).trim());
-                const ownershipClass = isOwned ? ' color-tint-theme' : ' color-tint-neutral';
-                if (searchType === 'number') {
-                    tagHtml = `<span class="ui-tag shape-rounded001${ownershipClass}">번호</span>`;
-                } else {
-                    tagHtml = `<span class="ui-tag shape-rounded001${ownershipClass}">이름</span>`;
-                }
-            }
-
-            li.innerHTML = `<span>${tagHtml}${escapeHTML(keyword)}</span><button type="button" class="ui-button ui-button--text color-text-002 item-delete-btn" aria-label="검색 기록 삭제"><i class="material-icons" aria-hidden="true">close</i></button>`;
+            const isOwned = isTarget && (searchType === 'number'
+                ? ownedNumbers.has(String(keyword).trim().toUpperCase())
+                : ownedNames.has(String(keyword).trim()));
+            const label = document.createElement('span');
+            appendRecentCardLabel(label, r, keyword, isOwned, cid => { li.dataset.cid = cid; });
+            li.append(label, createRecentDeleteButton());
             list.appendChild(li);
         });
     }
     toggleSearchWrapper(true);
 }
 
+function createRecentDeleteButton() {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ui-button ui-button--text color-text-002 item-delete-btn';
+    button.setAttribute('aria-label', '검색 기록 삭제');
+    button.innerHTML = '<i class="material-icons" aria-hidden="true">close</i>';
+    return button;
+}
+
+const recentCardPresentationRequests = new Map();
+
+function loadRecentCardPresentation(record) {
+    const resolve = globalThis.AppBackend?.resolveRecentCardPresentation;
+    if (!resolve || !record?.isTarget || (record.cardType && (record.searchType !== 'number' || record.displayName))) return;
+    const key = JSON.stringify([record.keyword, record.searchType, record.cid ?? null, UIStore.currentRegion]);
+    if (!recentCardPresentationRequests.has(key)) {
+        const request = resolve(record.keyword, record.searchType, record.cid).then(presentation => {
+            if (!presentation) return null;
+            const recent = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+            const saved = recent.find(item => item?.keyword === record.keyword && item.searchType === record.searchType
+                && item.isTarget === record.isTarget && item.cid === record.cid);
+            if (saved) {
+                Object.assign(saved, presentation);
+                localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
+            }
+            return presentation;
+        }).catch(() => null).finally(() => recentCardPresentationRequests.delete(key));
+        recentCardPresentationRequests.set(key, request);
+    }
+    return recentCardPresentationRequests.get(key);
+}
+
+function appendRecentCardLabel(container, record, keyword, isOwned, setCid) {
+    const label = document.createElement('span');
+    container.appendChild(label);
+    const isTarget = Boolean(record?.isTarget);
+    const tagColorClass = isTarget ? (isOwned ? 'color-tint-theme' : 'color-tint-neutral')
+        : 'color-type004 color-text-002 border-basic';
+    let tag;
+    const update = data => {
+        label.textContent = data?.displayName || keyword;
+        const kind = isTarget ? getSearchCardKindLabel(data?.cardType) : '검색어';
+        if (kind) {
+            if (!tag) {
+                tag = document.createElement('span');
+                tag.className = `ui-tag search-tag shape-rounded001 ${tagColorClass}`;
+                tag.appendChild(document.createElement('span'));
+                container.insertBefore(tag, label);
+            }
+            tag.classList.toggle('search-tag--spaced', kind.length === 2);
+            tag.firstElementChild.textContent = kind;
+        }
+        if (data?.cid) setCid(data.cid);
+    };
+    update(record);
+    void loadRecentCardPresentation(record)?.then(data => {
+        if (data && container.isConnected) update(data);
+    });
+    return label;
+}
+
 function setCatalogDropdownCandidates(list, val, isMobile, matches, emptyMessage) {
     list._catalogCandidates = matches;
     list._catalogCandidateLocale = UIStore.currentRegion;
+    list._catalogCandidateQuery = val.trim();
     renderCatalogDropdown(list, val, isMobile, matches, { emptyMessage });
+    if (matches.length === 1 && globalThis.AppBackend?.prepareCatalogSearch) {
+        if (matches[0].numberName && matches[0].cid) {
+            globalThis.AppBackend.prepareCatalogSearch(null);
+            return;
+        }
+        const input = document.getElementById(isMobile ? 'mobile-card-search' : 'card-search');
+        if (input?.value.trim() === val.trim()) {
+            globalThis.AppBackend.prepareCatalogSearch(input, { suggestionReady: true });
+        }
+    }
+}
+
+function getSoleNumberSuggestion(list, query) {
+    if (!list || list.hidden || list._catalogIndexPending || list._catalogCandidateQuery !== query.trim()
+        || list._catalogCandidateLocale !== UIStore.currentRegion || !list.classList.contains('active')) return null;
+    const suggestions = list.querySelectorAll(':scope > .text-suggest');
+    const item = suggestions[0];
+    return suggestions.length === 1 && item.dataset.type === 'number' && item.dataset.cid ? item : null;
 }
 
 function renderCachedCatalogDropdown(list, val, isMobile, resetSelection = false) {
@@ -5069,10 +5142,13 @@ function renderCachedCatalogDropdown(list, val, isMobile, resetSelection = false
     const cached = local ?? (index?.canSearch(val) ? globalThis.AppBackend.getCachedLocalCardSuggestions?.(val, undefined, 5)
         : globalThis.AppBackend.getCachedCardSuggestions?.(val));
     if (cached === undefined) return false;
+    const expand = globalThis.AppBackend.getCachedMainSuggestions;
+    const matches = expand ? expand(cached) : cached;
+    if (matches === undefined) return false;
     list._catalogSuggestionRequest?.abort();
-    if (local !== undefined) globalThis.AppBackend.rememberSuggestionCids?.(local);
+    globalThis.AppBackend.rememberSuggestionCids?.(matches);
     if (resetSelection) UIStore.dropdownFocus = -1;
-    setCatalogDropdownCandidates(list, val, isMobile, catalogSuggestionRows(cached));
+    setCatalogDropdownCandidates(list, val, isMobile, catalogSuggestionRows(matches));
     return true;
 }
 
@@ -5113,6 +5189,7 @@ function clearCatalogDropdownCandidates(list) {
     list._catalogSuggestionRequest?.abort();
     list.querySelector('.suggestion-status')?.remove();
     list._catalogCandidates = [];
+    list._catalogCandidateQuery = undefined;
     list.style.height = '';
     UIStore.dropdownFocus = -1;
     list._catalogIndexPending = undefined;
@@ -5122,6 +5199,7 @@ function updatePendingCatalogDropdown(val, isMobile = false, { cacheChecked = fa
     const list = document.getElementById(isMobile ? 'mobile-custom-dropdown' : 'custom-dropdown');
     if (!list) return false;
     if (!cacheChecked && renderCachedCatalogDropdown(list, val, isMobile, true)) return true;
+    list._catalogCandidateQuery = undefined;
     list._catalogSuggestionRequest?.abort();
     if (globalThis.YgoCardSuggestionIndex?.canSearch(val)) {
         list._catalogIndexPending = val;
@@ -5175,29 +5253,22 @@ function renderCatalogDropdown(list, val, isMobile, combinedMatches, {
     const active = !isMobile && !pending && UIStore.dropdownFocus >= 0
         ? list.querySelector(':scope > .text-suggest.selected') : null;
     const selectedIndex = active ? combinedMatches.findIndex(match =>
-        match.type === active.dataset.type && match.val === active.dataset.val) : -1;
+        match.type === active.dataset.type && match.val === active.dataset.val
+        && (!match.cid || !active.dataset.cid || String(match.cid) === active.dataset.cid)) : -1;
     const selected = selectedIndex >= 0 ? active : null;
     UIStore.dropdownFocus = selectedIndex;
     list.style.height = '';
-    if (isMobile) {
-        // 최근 검색 버튼은 유지하고 자동완성 행만 갱신한다(가로 스크롤 위치도 유지).
-        for (const child of Array.from(list.children)) {
-            if (!child.classList.contains('mobile-recent-container')) child.remove();
-        }
-        if (!list.querySelector('.mobile-recent-container')) {
-            appendMobileRecentHistory(list, JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'));
-        }
-    } else if (selected) {
+    if (selected) {
         // 선택 행을 연결된 상태로 유지해 색상 전환을 이어 간다.
         for (const child of Array.from(list.children)) {
             if (child !== selected) child.remove();
         }
     } else {
-        list.innerHTML = '';
+        list.replaceChildren();
     }
 
     if (pending && combinedMatches.length === 0) {
-        if (isMobile) list.classList.toggle('active', list.children.length > 0);
+        if (isMobile) list.classList.remove('active');
         else toggleSearchWrapper(false, { immediate: true });
         return;
     }
@@ -5221,11 +5292,13 @@ function renderCatalogDropdown(list, val, isMobile, combinedMatches, {
             li.dataset.type = m.type;
             li.dataset.isTarget = 'true';
         }
+        if (m.cid && (m.type === 'name' || m.numberName)) li.dataset.cid = m.cid;
+        else delete li.dataset.cid;
 
         const tagColorClass = m.isOwned ? 'color-tint-theme' : 'color-tint-neutral';
         const textColorClass = m.isOwned ? 'color-text-theme' : 'color-text-001';
         const matchColorClass = m.isOwned ? 'color-text-000' : 'color-text-001';
-        let html = "";
+        let html;
         const escapedVal = escapeHTML(m.val);
         if (m.type === 'name') {
             html = escapedVal;
@@ -5246,7 +5319,10 @@ function renderCatalogDropdown(list, val, isMobile, combinedMatches, {
                         escapeHTML(m.val.slice(end));
                 }
             }
-            html = `<span class="ui-tag shape-rounded001 ${tagColorClass}">이름</span><span class="${textColorClass}">${html}</span>`;
+            html = `<span class="${textColorClass}">${html}</span>`;
+        } else if (m.numberName) {
+            const koreanName = m.koreanName ? `<small class="color-text-002">${escapeHTML(m.koreanName)}</small>` : '';
+            html = `<span class="search-number-suggestion"><span class="${textColorClass}">${escapeHTML(m.numberName)}</span>${koreanName}</span>`;
         } else {
             const idx = escapedVal.toLowerCase().indexOf(escapedQuery.toLowerCase());
             if (idx !== -1) {
@@ -5257,15 +5333,17 @@ function renderCatalogDropdown(list, val, isMobile, combinedMatches, {
             } else {
                 html = escapedVal;
             }
-            html = `<span class="ui-tag shape-rounded001 ${tagColorClass}">번호</span><span class="${textColorClass}">${html}</span>`;
+            html = `<span class="${textColorClass}">${html}</span>`;
         }
+        const kind = m.cardType && getSearchCardKindLabel(m.cardType);
+        const tag = kind ? `<span class="ui-tag search-tag shape-rounded001 ${tagColorClass}${kind.length === 2 ? ' search-tag--spaced' : ''}"><span>${kind}</span></span>` : '';
 
-        if (li.innerHTML !== html) li.innerHTML = html;
+        if (li.innerHTML !== tag + html) li.innerHTML = tag + html;
         if (li === selected) return;
         if (isMobile) {
             li.addEventListener('click', () => {
                 if (list._catalogIndexPending) return;
-                executeMobileSearch(m.val, m.type, true);
+                executeMobileSearch(m.val, m.type, true, { cid: li.dataset.cid });
             });
         }
         if (index < selectedIndex) list.insertBefore(li, selected);
@@ -5278,14 +5356,17 @@ function renderCatalogDropdown(list, val, isMobile, combinedMatches, {
     }
 }
 
-function deleteRecentItem(name, type = 'auto') {
+function getSearchCardKindLabel(type) {
+    return typeof type === 'string' ? CatalogFilters.kinds.find(kind => kind.value === type.toLowerCase())?.label : undefined;
+}
+
+function deleteRecentItem(name, type = 'auto', isTarget = false) {
     let recent = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
     recent = recent.filter(r => {
-        if (typeof r === 'string') return r !== name;
-        return !(r.keyword === name && (r.searchType || 'auto') === type);
+        if (typeof r === 'string') return r !== name || type !== 'auto' || isTarget;
+        return !(r.keyword === name && (r.searchType || 'auto') === type && Boolean(r.isTarget) === isTarget);
     });
     localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
-    showRecentInDropdown();
 }
 function handleHelpClick() {
     if (UIStore.mode === 'home' && typeof OnboardingManager !== 'undefined') {
@@ -6057,22 +6138,16 @@ async function startSearch(isInstant = false, searchType = 'auto', forcedIsTarge
 
     const queryNorm = normalizeStr(name);
 
-    // 1. 대상 검색(isTarget) 여부 판별 로직
-    let isTarget = false;
-    if (forcedIsTarget !== null) {
-        // 최근 검색어 클릭 등 명시적으로 isTarget 값이 전달된 경우에만 적용
-        isTarget = forcedIsTarget;
-    } else {
-        // 상단 검색바 입력, 엔터, 돋보기 버튼, 이름/번호 검색 실행 시에는
-        // 동일 이름의 카드가 DB에 존재하더라도 무조건 [포괄 검색 목록]을 띄움
-        isTarget = false;
-    }
-
-    // 최근 검색어 저장
-    saveRecentSearch(name, searchType, isTarget);
-
-    // 2. 검색 실행 및 결과 생성
-    if (isTarget) {
+    if (forcedIsTarget) {
+        globalThis.AppBackend?.prepareCatalogSearch?.(null);
+        const { cid } = navigationOptions;
+        saveRecentSearch(name, searchType, true, cid);
+        if (cid) {
+            const number = searchType === 'number' ? name : null;
+            if (typeof SearchNavigation === 'undefined') updateSearchHash('target', { cid, code: number }, true);
+            showLoading(false);
+            return renderTargetByCid(cid, number, isInstant, navigationOptions);
+        }
         // [대상 검색]
         let targetCardName = name;
         let prioritizeNumber = null;
@@ -6141,7 +6216,6 @@ async function startSearch(isInstant = false, searchType = 'auto', forcedIsTarge
         }
 
     } else {
-        if (typeof SearchNavigation === 'undefined') updateSearchHash('broad', { searchType, key: name }, true);
         await showCatalogSearch(name, searchType, sequence, isInstant);
         return;
     }
@@ -6187,8 +6261,8 @@ function getRegionLocIdx() {
     return map[raw] !== undefined ? map[raw] : 0;
 }
 
-function getRegionLangKeys() {
-    const raw = (typeof UIStore.currentRegion !== 'undefined' ? UIStore.currentRegion : 'ko').toString().toLowerCase();
+function getCardLanguageKeys(locale) {
+    const raw = String(locale ?? '').toLowerCase();
     const map = {
         'ko': ['ko', 'KR', 'KO', 0],
         'kr': ['ko', 'KR', 'KO', 0],
@@ -6199,13 +6273,19 @@ function getRegionLangKeys() {
         'zh': ['cn', 'zh', 'SC', 'CN', 3],
         'sc': ['cn', 'zh', 'SC', 'CN', 3],
         'en': ['en', 'EN', 4],
-        'de': ['de', 'DE', 'en', 'EN', 4],
-        'fr': ['fr', 'FR', 'en', 'EN', 4],
-        'it': ['it', 'IT', 'en', 'EN', 4],
-        'es': ['es', 'ES', 'en', 'EN', 4],
-        'pt': ['pt', 'PT', 'en', 'EN', 4]
+        'de': ['de', 'DE', 5],
+        'fr': ['fr', 'FR', 6],
+        'it': ['it', 'IT', 7],
+        'es': ['es', 'ES', 8],
+        'pt': ['pt', 'PT', 9]
     };
-    return map[raw] || ['ko', 'KR', 'KO', 0];
+    return Object.hasOwn(map, raw) ? map[raw] : [];
+}
+
+function getRegionLangKeys() {
+    const keys = getCardLanguageKeys(UIStore.currentRegion);
+    if (!keys.length) return getCardLanguageKeys('ko');
+    return keys.at(-1) > 4 ? keys.slice(0, -1).concat(getCardLanguageKeys('en')) : keys;
 }
 
 function extractLangData(cardMeta) {
@@ -6234,6 +6314,32 @@ function extractLangData(cardMeta) {
     if (anyKey && Array.isArray(info[anyKey]) && info[anyKey].length > 0) return info[anyKey];
 
     return null;
+}
+
+function extractDetailLangData(cardMeta, cid, number) {
+    const info = cardMeta?.info;
+    if (!info) return null;
+    if (Array.isArray(info) && typeof info[0] === 'string') return info;
+
+    const hasName = row => Array.isArray(row) && typeof row[0] === 'string' && row[0].trim();
+    const findLanguage = locale => getCardLanguageKeys(locale).map(key => info[key]).find(hasName);
+    const selected = findLanguage(UIStore.currentRegion ?? 'ko');
+    if (selected) return selected;
+
+    const available = Object.entries(info).filter(([key, row]) => !(Number(key) >= 10) && hasName(row)).map(([, row]) => row);
+    if (number) {
+        const numberLocale = globalThis.AppBackend?.getCardNumberLocale;
+        if (numberLocale) {
+            const printing = findLanguage(numberLocale(cid, number));
+            if (printing) return printing;
+        } else {
+            const key = normalizeStr(number);
+            const matches = [...new Set(available.filter(row => Object.keys(row[2] || {}).some(code => normalizeStr(code) === key)))];
+            if (matches.length === 1) return matches[0];
+        }
+    }
+
+    return findLanguage('en') || available[0] || null;
 }
 
 // 과거 저장 데이터의 줄바꿈 표기를 보정하되 HTML로 해석하지 않습니다.
@@ -6343,7 +6449,7 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
             else if (previousFocus === tempBox.querySelector('.search-art-region > button')) focusSelector = '.search-art-region > button';
         }
         const locIdx = getRegionLocIdx();
-        const langArr = extractLangData(cardMeta);
+        const langArr = extractDetailLangData(cardMeta, targetCid, prioritizeNumber);
 
         // 메타 데이터 디코딩
         let nameVal = targetCardName;
@@ -12780,6 +12886,7 @@ async function submitDeleteLocation() {
 
 let mobileSearchOpenFrame = null;
 let mobileSearchCloseTimer = null;
+let mobileSearchOverlaySequence = 0;
 
 function openMobileSearch() {
     const overlay = document.getElementById('mobile-search-overlay');
@@ -12789,10 +12896,9 @@ function openMobileSearch() {
     clearTimeout(mobileSearchCloseTimer);
 
     // 히스토리 추가하여 뒤로가기로 닫을 수 있게 처리
-    const currentState = history.state || {};
-    if (!currentState.mobileSearchOpen) {
-        history.pushState({ mobileSearchOpen: true }, '');
-    }
+    const overlayEntry = { mobileSearchOpen: ++mobileSearchOverlaySequence };
+    if (history.state?.mobileSearchOpen) history.replaceState({ ...history.state, ...overlayEntry }, '');
+    else history.pushState(overlayEntry, '');
 
     overlay.hidden = false;
     // display:none에서 복귀한 닫힘 상태를 먼저 계산하여 상단 이동·배경 페이드를 시작한다.
@@ -12827,6 +12933,7 @@ function closeMobileSearch(fromPopState = false) {
     const overlay = document.getElementById('mobile-search-overlay');
     const input = document.getElementById('mobile-card-search');
     if (!overlay) return;
+    globalThis.AppBackend?.prepareCatalogSearch?.(null);
 
     cancelAnimationFrame(mobileSearchOpenFrame);
     clearTimeout(mobileSearchCloseTimer);
@@ -12854,19 +12961,12 @@ function closeMobileSearch(fromPopState = false) {
     }
 }
 
-// 모바일 최근 검색 가로형 UI 추가 함수
 function appendMobileRecentHistory(list, recent) {
     if (!recent || recent.length === 0) return;
     const ownedNames = cardCacheInstance.getOwnedNamesSet();
     const ownedNumbers = cardCacheInstance.getOwnedNumbersSet();
 
-    const li = document.createElement('li');
-    li.className = 'mobile-recent-container';
-    
-    const actions = document.createElement('div');
-    actions.className = 'recent-search-actions';
-
-    recent.slice(0, 10).forEach(r => {
+    recent.slice(0, 10).forEach((r, index) => {
         const keyword = typeof r === 'string' ? r : r.keyword;
         const searchType = typeof r === 'string' ? 'auto' : (r.searchType || 'auto');
         const isTarget = typeof r === 'string' ? false : !!r.isTarget;
@@ -12874,64 +12974,42 @@ function appendMobileRecentHistory(list, recent) {
         const isOwned = isTarget && (searchType === 'number'
             ? ownedNumbers.has(String(keyword).trim().toUpperCase())
             : ownedNames.has(String(keyword).trim()));
-        const appearance = isTarget
-            ? `shape-capsule ${isOwned ? 'color-tint-theme' : 'color-tint-neutral'}`
-            : 'ui-button--text color-text-001';
+        const row = document.createElement('li');
+        row.className = 'mobile-recent-item';
         const button = document.createElement('button');
         button.type = 'button';
-        button.className = `ui-button recent-search-button ${appearance}`;
-        button.innerText = keyword;
-        button.addEventListener('click', (e) => {
-            e.stopPropagation();
-            executeMobileSearch(keyword, searchType, isTarget);
+        button.className = 'ui-button color-type004 mobile-recent-select';
+        let cid = isTarget ? r.cid : null;
+        const label = appendRecentCardLabel(button, r, keyword, isOwned, resolved => { cid = resolved; });
+        label.className = isOwned ? 'color-text-theme' : 'color-text-001';
+        button.addEventListener('click', () => executeMobileSearch(keyword, searchType, isTarget, { cid }));
+        const remove = createRecentDeleteButton();
+        remove.addEventListener('click', event => {
+            deleteRecentItem(keyword, searchType, isTarget);
+            showMobileRecentInDropdown({ keepScroll: true });
+            if (event.detail === 0) {
+                const actions = list.querySelectorAll('.item-delete-btn');
+                const next = actions[Math.min(index, actions.length - 1)] || document.getElementById('mobile-card-search');
+                next?.focus({ preventScroll: true });
+            }
         });
-        actions.appendChild(button);
+        row.append(button, remove);
+        list.appendChild(row);
     });
-    li.appendChild(actions);
-
-    const deleteIcon = document.createElement('button');
-    deleteIcon.type = 'button';
-    deleteIcon.className = 'ui-button ui-button--text color-text-002 clear-all-icon';
-    deleteIcon.setAttribute('aria-label', '전체 검색 기록 삭제');
-    deleteIcon.innerHTML = '<i class="material-icons" aria-hidden="true">delete</i>';
-    deleteIcon.onclick = clearMobileAllRecent;
-    li.appendChild(deleteIcon);
-
-    list.appendChild(li);
 }
 
 // 모바일 전용 최근 검색어 표시
-function showMobileRecentInDropdown() {
+function showMobileRecentInDropdown({ keepScroll = false } = {}) {
     const recent = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
     const list = document.getElementById('mobile-custom-dropdown');
     if (!list) return;
 
+    const scrollTop = keepScroll ? list.scrollTop : 0;
     clearCatalogDropdownCandidates(list);
-    list.innerHTML = '';
-    
+    list.replaceChildren();
     appendMobileRecentHistory(list, recent);
-    
-    if (list.innerHTML.trim() === '') {
-        list.classList.remove('active');
-    } else {
-        list.classList.add('active');
-    }
-}
-
-function clearMobileAllRecent(e) {
-    if (e) e.stopPropagation();
-    localStorage.setItem(RECENT_KEY, '[]');
-    globalThis.YgoCardSuggestionIndex?.clearSearchCounts?.();
-    document.querySelector('#mobile-custom-dropdown .mobile-recent-container')?.remove();
-    
-    // 다시 검색창 텍스트 상태를 확인하여 렌더링 방식 결정
-    const mSearchInput = document.getElementById('mobile-card-search');
-    const val = mSearchInput ? mSearchInput.value.trim() : '';
-    if (val) {
-        mobileFilterAndShowDropdown(val);
-    } else {
-        showMobileRecentInDropdown();
-    }
+    list.scrollTop = scrollTop;
+    list.classList.toggle('active', list.childElementCount > 0);
 }
 
 // 모바일 전용 검색 자동완성 (공통 필터링 함수 호출로 통합)
@@ -12939,7 +13017,7 @@ function mobileFilterAndShowDropdown(val) {
     filterAndShowDropdown(val, true);
 }
 
-async function executeMobileSearch(query, searchType = 'auto', forcedIsTarget = null) {
+async function executeMobileSearch(query, searchType = 'auto', forcedIsTarget = null, navigationOptions = {}) {
     if (!query) return;
     
     const desktopInput = document.getElementById('card-search');
@@ -12947,37 +13025,16 @@ async function executeMobileSearch(query, searchType = 'auto', forcedIsTarget = 
         desktopInput.value = query;
     }
     
-    UIStore.isMobileSearchInProgress = true;
-    const mSearchBtn = document.getElementById('mobile-search-btn');
-    if (mSearchBtn) {
-        const icon = mSearchBtn.querySelector('i');
-        if (icon) {
-            icon.innerText = 'autorenew';
-            icon.classList.add('loading-spin');
-        }
-    }
-    
-    try {
-        const pendingSearch = startSearch(false, searchType, forcedIsTarget, { countConfirmedTerm: true });
-        closeMobileSearch(true);
-        await pendingSearch;
-    } finally {
-        UIStore.isMobileSearchInProgress = false;
-        if (mSearchBtn) {
-            const icon = mSearchBtn.querySelector('i');
-            if (icon) {
-                icon.innerText = 'search';
-                icon.classList.remove('loading-spin');
-            }
-        }
-    }
+    const pendingSearch = startSearch(false, searchType, forcedIsTarget, { ...navigationOptions, countConfirmedTerm: true });
+    closeMobileSearch(true);
+    await pendingSearch;
 }
 
 function initMobileSearchListeners() {
     // 모바일 검색 입력 리스너
     const mSearchInput = document.getElementById('mobile-card-search');
     const mClearBtn = document.getElementById('mobile-search-clear-btn');
-    const mSearchBtn = document.getElementById('mobile-search-btn');
+    const list = document.getElementById('mobile-custom-dropdown');
     
     if (mSearchInput) {
         if (mSearchInput._isInputBound) return;
@@ -12991,18 +13048,22 @@ function initMobileSearchListeners() {
         }, CARD_SUGGESTION_DEBOUNCE_MS);
 
         mSearchInput.addEventListener('input', (e) => {
+            globalThis.AppBackend?.prepareCatalogSearch?.(mSearchInput, { composing: e.isComposing });
             const val = e.target.value.trim();
             if (val) {
                 if (mClearBtn) mClearBtn.hidden = false;
+                if (list?.firstElementChild?.classList.contains('mobile-recent-item')) {
+                    list.replaceChildren();
+                    list.classList.remove('active');
+                }
                 if (globalThis.AppBackend && updatePendingCatalogDropdown(val, true)) {
                     debouncedMobileFilter.cancel();
                     return;
                 }
-                if (globalThis.AppBackend && globalThis.YgoCardSuggestionIndex?.canSearch(val)) {
+                if (globalThis.AppBackend && globalThis.YgoCardSuggestionIndex?.canSearch(val)
+                    && document.getElementById('mobile-search-overlay')?.classList.contains('active')) {
                     debouncedMobileFilter.cancel();
-                    if (document.getElementById('mobile-search-overlay')?.classList.contains('active')) {
-                        filterAndShowDropdown(val, true, { cacheChecked: true });
-                    }
+                    filterAndShowDropdown(val, true, { cacheChecked: true });
                     return;
                 }
                 debouncedMobileFilter(val);
@@ -13013,10 +13074,17 @@ function initMobileSearchListeners() {
             }
         });
 
+        mSearchInput.addEventListener('compositionstart', () => globalThis.AppBackend?.prepareCatalogSearch?.(null));
+        mSearchInput.addEventListener('compositionend', () => globalThis.AppBackend?.prepareCatalogSearch?.(mSearchInput));
         mSearchInput.addEventListener('keydown', (e) => {
             if (e.isComposing) return;
             if (e.key === 'Enter') {
                 e.preventDefault();
+                const soleNumber = getSoleNumberSuggestion(list, mSearchInput.value);
+                if (soleNumber) {
+                    soleNumber.click();
+                    return;
+                }
                 mSearchInput.blur();
                 
                 const targetVal = mSearchInput.value.trim();
@@ -13027,19 +13095,10 @@ function initMobileSearchListeners() {
         });
     }
 
-    if (mSearchBtn && mSearchInput) {
-        mSearchBtn.addEventListener('click', (e) => {
-            e.preventDefault();
-            const val = mSearchInput.value.trim();
-            if (val) {
-                executeMobileSearch(val, 'auto');
-            }
-        });
-    }
-
     if (mClearBtn) {
         mClearBtn.addEventListener('click', (e) => {
             e.preventDefault();
+            globalThis.AppBackend?.prepareCatalogSearch?.(null);
             mSearchInput.value = '';
             mClearBtn.hidden = true;
             showMobileRecentInDropdown();
@@ -13049,9 +13108,6 @@ function initMobileSearchListeners() {
 
     // 뒤로가기로 모달 닫기
     window.addEventListener('popstate', (e) => {
-        // 검색 진행 중에는 popstate에 의해 모달이 강제로 닫히는 동작을 차단하여 오작동 방지
-        if (UIStore.isMobileSearchInProgress) return;
-
         const overlay = document.getElementById('mobile-search-overlay');
         if (overlay && overlay.classList.contains('active')) {
             const currentState = e.state || {};

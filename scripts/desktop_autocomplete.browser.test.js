@@ -58,6 +58,7 @@ const SearchNavigation = { showTarget(state, render) {
     render(document.getElementById('result'));
 } };
 async function showCatalogSearch(query, searchType) {
+    saveRecentSearch(query, searchType, false);
     window.searchResult = { type: 'broad', query, searchType };
     document.getElementById('result').textContent = query;
 }
@@ -156,14 +157,6 @@ test('돋보기와 추천 클릭만 새로 집계하고 검색 복원과 상세 
         });
         assert.deepEqual(await page.evaluate(() => countedTerms), ['입력어', '선택 카드']);
 
-        await page.evaluate(() => {
-            const clear = document.createElement('button');
-            clear.className = 'clear-all-btn';
-            const list = document.getElementById('custom-dropdown');
-            list.appendChild(clear);
-            clear.click();
-        });
-        assert.deepEqual(await page.evaluate(() => countedTerms), []);
     } finally { await browser.close(); }
 });
 
@@ -178,8 +171,12 @@ window.searches = [];
 function startSearch() { searches.push(document.getElementById('card-search').value); }
 function executeMobileSearch(value) { searches.push(value); }
 window.requests = [];
+window.preparedQueries = [];
 window.cachedSuggestions = new Map();
 window.AppBackend = {
+    prepareCatalogSearch(input, { suggestionReady } = {}) {
+        if (suggestionReady) preparedQueries.push(input.value.trim());
+    },
     getCachedCardSuggestions(query) { return cachedSuggestions.get(query); },
     prepareSuggestions(query, mobile, signal) {
         return new Promise((resolve, reject) => requests.push({
@@ -257,15 +254,24 @@ test('메인 검색은 현재 입력과 일치하는 후보와 최신 요청의 
                     const fresh = number ? [...keep, 'DUNE-KR005'] : [narrow, ...keep];
                     const unrelated = number ? 'PP05' : '블랙';
                     const final = [number ? 'PP05-KR001' : '블랙 매지션'];
-                    if (mobile) await page.evaluate(() => localStorage.setItem('synthetic-recent', JSON.stringify(['이전 검색'])));
+                    const previousSearch = list.getByRole('button', { name: /^검색어\s*이전 검색$/ });
+                    if (mobile) {
+                        await page.evaluate(() => {
+                            localStorage.setItem('synthetic-recent', JSON.stringify(['이전 검색']));
+                            showMobileRecentInDropdown();
+                        });
+                        assert.equal(await previousSearch.count(), 1);
+                    }
 
                     await input.fill(first);
+                    if (mobile) assert.equal(await previousSearch.count(), 0);
                     await page.clock.runFor(49);
                     assert.deepEqual(await requestQueries(), []);
                     await page.clock.runFor(1);
                     assert.deepEqual(await requestQueries(), [first]);
                     await reply(0, original);
                     assert.deepEqual(new Set(await options()), new Set(original));
+                    assert.deepEqual(await page.evaluate(() => preparedQueries), []);
                     let initialHeight;
                     if (!mobile) {
                         initialHeight = await targetHeight();
@@ -332,12 +338,12 @@ test('메인 검색은 현재 입력과 일치하는 후보와 최신 요청의 
                     await page.clock.runFor(40);
                     await input.fill(unrelated);
                     assert.deepEqual(await options(), []);
-                    assert.equal(await list.evaluate(el => el.classList.contains('active')), mobile);
+                    assert.equal(await list.evaluate(el => el.classList.contains('active')), false);
                     assert.equal(await list.evaluate(el => el.style.height), '');
                     assert.equal(await input.evaluate(el => el === document.activeElement), true);
                     if (mobile) {
-                        assert.equal(await list.getByRole('button', { name: '이전 검색', exact: true }).count(), 1);
-                        assert.equal(await list.locator(':scope > li').count(), 1);
+                        assert.equal(await previousSearch.count(), 0);
+                        assert.equal(await list.locator(':scope > li').count(), 0);
                     } else {
                         assert.equal(await list.isVisible(), false);
                         const height = await page.locator('#search-wrapper').evaluate(wrapper => ({
@@ -381,6 +387,7 @@ test('메인 검색은 현재 입력과 일치하는 후보와 최신 요청의 
                     await page.clock.runFor(50);
                     await reply(pending + 3, final);
                     assert.deepEqual(await options(), final);
+                    assert.equal(await page.evaluate(() => preparedQueries.at(-1)), unrelated);
 
                     if (!mobile) await input.press('ArrowDown');
                     await input.fill(unrelated + '   ');
@@ -458,6 +465,11 @@ test('메인 검색은 현재 입력과 일치하는 후보와 최신 요청의 
                     assert.deepEqual(await options(), final);
                     await page.clock.runFor(100);
                     assert.equal((await requestQueries()).length, localStart + 2);
+                    if (mobile) {
+                        await input.fill('');
+                        assert.deepEqual(await options(), []);
+                        assert.equal(await previousSearch.count(), 1);
+                    }
                     assert.deepEqual(errors, []);
                 } finally {
                     await page.close();

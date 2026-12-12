@@ -119,7 +119,7 @@ input.search-input--desktop[type]:not(.browser-default) {
   --search-input-font-size: 1.14rem;
   --search-input-padding-start: 2.86rem;
   --search-input-padding-end: 2.5rem;
-  /* 입력란 위의 검색·지우기 버튼에 클릭이 전달되도록 한다. */
+  /* 입력란 위의 지우기 버튼에 클릭이 전달되도록 한다. */
   z-index: 1;
 }
 
@@ -207,15 +207,29 @@ input.search-input--mobile[type]:not(.browser-default) {
   background-color: var(--color-highlight-bg);
 }
 
-.clear-all-btn {
-  font-size: 0.95rem;
-}
-
 .custom-dropdown li.text-suggest {
   font-weight: 700;
 }
 
 .custom-dropdown li .text-match {
+  font-weight: 400;
+}
+
+.search-number-suggestion {
+  display: inline-grid;
+  align-items: baseline;
+  column-gap: 8px;
+  max-width: calc(100% - 3.5rem);
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.search-number-suggestion:has(> small) {
+  grid-template-columns: repeat(2, minmax(0, max-content));
+}
+
+.search-number-suggestion small {
+  font-size: 0.8em;
   font-weight: 400;
 }
 
@@ -226,6 +240,41 @@ input.search-input--mobile[type]:not(.browser-default) {
   vertical-align: middle;
 }
 
+.custom-dropdown:not(.mobile-dropdown) > .text-suggest,
+.custom-dropdown:not(.mobile-dropdown) > .recent-item-row > span:first-child {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.custom-dropdown:not(.mobile-dropdown) .search-tag {
+  flex-shrink: 0;
+  position: relative;
+  inset-block-start: 0.3px;
+}
+
+.search-tag {
+  box-sizing: border-box;
+  inline-size: calc(3em + 12px);
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.search-tag > span {
+  position: relative;
+  inset-block-start: 0.3px;
+}
+
+.search-tag--spaced > span {
+  letter-spacing: 0.5em;
+  margin-inline-end: -0.5em;
+}
+
+.search-tag.border-basic {
+  padding: 1px 5px;
+}
+
 .custom-dropdown li.no-result-item {
   font-style: italic;
   cursor: default;
@@ -233,60 +282,6 @@ input.search-input--mobile[type]:not(.browser-default) {
   font-weight: 400;
   text-align: center;
   padding: 15px;
-}
-
-/* 모바일 전용 가로형 검색 기록 컨테이너 */
-.mobile-recent-container {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 20px;
-  background-color: transparent;
-  cursor: default;
-}
-
-.recent-search-actions {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  overflow-x: auto;
-  gap: 8px;
-  align-items: center;
-  white-space: nowrap;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-
-.recent-search-actions::-webkit-scrollbar {
-  display: none;
-}
-
-.recent-search-button {
-  box-sizing: border-box;
-  flex-shrink: 0;
-  padding: 6px 10px;
-  font-size: 0.85rem;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-.recent-search-button.ui-button--text {
-  padding-inline: 4px;
-}
-
-.clear-all-icon {
-  font-size: 1.2rem;
-  margin-left: 10px;
-  padding: 4px;
-}
-
-.recent-header-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 20px;
-  cursor: default;
-  margin-bottom: 5px;
 }
 
 .recent-item-row {
@@ -300,8 +295,7 @@ input.search-input--mobile[type]:not(.browser-default) {
   padding: 4px;
 }
 
-.item-delete-btn .material-icons,
-.clear-all-icon .material-icons {
+.item-delete-btn .material-icons {
   font-size: inherit;
 }
 
@@ -310,6 +304,10 @@ input.search-input--mobile[type]:not(.browser-default) {
    ============================================ */
 
 .mobile-search {
+  --mobile-search-toolbar-inset: 16px;
+  --mobile-search-toolbar-gap: 12px;
+  --mobile-search-back-width: 28px;
+  --mobile-search-text-inset: 1.14rem;
   position: fixed;
   top: 0;
   left: 0;
@@ -336,6 +334,17 @@ input.search-input--mobile[type]:not(.browser-default) {
 /* 키보드가 올라와 하단 탭바가 숨겨졌을 때는 검색 오버레이가 화면 끝까지 채우도록 함 */
 html.nav-hidden .mobile-search {
   bottom: 0;
+}
+
+/* 하단 내비게이션이 이동할 때도 목록 높이는 유지하고 배경만 화면 끝까지 채운다. */
+html:not(.nav-hidden) #mobile-search-overlay::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 100%;
+  block-size: calc(var(--navi-mobile-height) + env(safe-area-inset-bottom));
+  background-color: var(--surface-001);
+  pointer-events: none;
 }
 
 /* 카드 정보 입력은 관리 시트 위를 채우며 검색 실행 아이콘을 두지 않는다. */
@@ -384,6 +393,62 @@ html.nav-hidden .mobile-search {
   pointer-events: auto;
 }
 
+#mobile-custom-dropdown :is(.text-suggest, .mobile-recent-select) {
+  display: grid;
+  flex: none;
+  grid-template-columns: calc(var(--mobile-search-toolbar-inset) + var(--mobile-search-back-width)
+    + var(--mobile-search-toolbar-gap) + var(--mobile-search-text-inset)) minmax(0, 1fr);
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding-block: 10px;
+  padding-inline: 0 var(--mobile-search-toolbar-inset);
+  font-size: 1.14rem;
+  overflow-wrap: anywhere;
+}
+
+#mobile-custom-dropdown :is(.text-suggest, .mobile-recent-select) > .ui-tag {
+  justify-self: end;
+  margin: 0;
+  margin-inline-end: 8px;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+#mobile-custom-dropdown .search-tag > span {
+  inset-block-start: 1.1px;
+}
+
+#mobile-custom-dropdown .search-number-suggestion {
+  max-width: 100%;
+}
+
+#mobile-custom-dropdown :is(.text-suggest, .mobile-recent-select) > :last-child {
+  grid-column: 2;
+}
+
+#mobile-custom-dropdown > .mobile-recent-item {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding: 0;
+  padding-inline-end: var(--mobile-search-toolbar-inset);
+}
+
+#mobile-custom-dropdown .mobile-recent-select {
+  flex: 1;
+  min-width: 0;
+  padding-inline-end: 4px;
+  text-align: start;
+  font-weight: 700;
+}
+
+#mobile-custom-dropdown .item-delete-btn {
+  flex: none;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+}
+
 .mobile-search__toolbar {
   /* 입력 텍스트와 검색·지우기·사진 아이콘이 공유하는 시각 보정값 */
   --search-content-offset: 0.07rem;
@@ -394,12 +459,11 @@ html.nav-hidden .mobile-search {
   box-sizing: border-box;
   padding-top: calc(0.54rem + env(safe-area-inset-top));
   padding-bottom: 0.54rem;
-  padding-left: 16px;
-  padding-right: 16px;
+  padding-inline: var(--mobile-search-toolbar-inset);
   backdrop-filter: blur(12px) saturate(180%);
   -webkit-backdrop-filter: blur(12px) saturate(180%);
   border-top: none;
-  gap: 12px;
+  gap: var(--mobile-search-toolbar-gap);
   flex-shrink: 0;
   transform: translateY(-100%);
   transition: transform 0.2s ease, var(--transition-colors);
@@ -432,22 +496,8 @@ html.nav-hidden .mobile-search {
   pointer-events: none;
 }
 
-.mobile-search__submit {
-  position: absolute;
-  left: 0.57rem;
-  top: 50%;
-  transform: translateY(-50%);
-  padding: 0.29rem;
-  z-index: 2;
-}
-
-.mobile-search__submit i {
-  font-size: 1.43rem;
-  transform: translateY(var(--search-content-offset));
-}
-
-.mobile-search__submit .loading-spin {
-  animation: spinDash 1s linear infinite;
+#mobile-card-search {
+  --search-input-padding-start: var(--mobile-search-text-inset);
 }
 
 .mobile-search__clear {
@@ -471,7 +521,20 @@ html.nav-hidden .mobile-search {
 }
 
 .mobile-search__back {
-  padding: 8px 4px;
+  position: relative;
+  box-sizing: border-box;
+  flex: 0 0 var(--mobile-search-back-width);
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+}
+
+/* 입력란 배치에 영향을 주지 않고 좌우 여백까지 터치할 수 있게 한다. */
+.mobile-search__back::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline: calc((var(--mobile-search-back-width) - 44px) / 2);
 }
 
 .mobile-search__back i {
@@ -505,8 +568,8 @@ input#card-search:disabled { cursor: default; opacity: 1; }
 .mobile-search__toolbar:has(.search-input--mobile:not(:placeholder-shown)) .mobile-search__photo {
   flex-basis: 0;
   width: 0;
-  /* flex 항목이 남아 있으므로 기존 12px gap도 함께 접는다. */
-  margin-right: -12px;
+  /* flex 항목이 남아 있으므로 사진 버튼 앞 간격도 함께 접는다. */
+  margin-right: calc(-1 * var(--mobile-search-toolbar-gap));
   opacity: 0;
   visibility: hidden;
   pointer-events: none;

@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <script src="backend/inventory-state.js?v=20261211-artwork-v2" defer></script>
     <script id="card-autocomplete-matching" src="card-name-autocomplete.js?v=20261209-shared-priority" defer></script>
-    <script src="backend/supabase.js?v=20261212-guest-start" defer></script>
+    <script src="backend/supabase.js?v=20261212-search-sheet-dock" defer></script>
     <!-- 기존 OAuth 복귀 주소는 유지하고, 팝업만 일반 앱 부팅 전에 분리한다. -->
     <script>
         (function () {
@@ -76,7 +76,7 @@
             document.head.append(usageScript, controllerScript);
         })();
     </script>
-    <link rel="preload" as="script" href="script.js?v=20261212-guest-start" fetchpriority="high">
+    <link rel="preload" as="script" href="script.js?v=20261212-search-sheet-dock" fetchpriority="high">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
@@ -188,11 +188,11 @@
     <link rel="stylesheet" href="styles/card-row-actions.css?v=20261125-form-actions">
     <link rel="stylesheet" href="styles/settings.css?v=20261210-settings-mobile-avatar-gap">
     <link rel="stylesheet" href="styles/dashboard.css?v=20261125-shared-css">
-    <link rel="stylesheet" href="styles/search.css?v=20261209-candidate-reveal">
+    <link rel="stylesheet" href="styles/search.css?v=20261212-mobile-search-dock">
     <link rel="stylesheet" href="styles/photo-card-ui.css?v=20261130-candidate-strip">
     <link rel="stylesheet" href="styles/search-results.css?v=20261211-artwork-v2">
     <link rel="stylesheet" href="styles/home.css?v=20261125-shared-css">
-    <link rel="stylesheet" href="styles/layout.css?v=20261125-shared-css">
+    <link rel="stylesheet" href="styles/layout.css?v=20261212-search-sheet-dock">
     <link rel="stylesheet" href="styles/overlays.css?v=20261202-pack-editions">
     <link rel="stylesheet" href="styles/card-info-sheet.css?v=20261124-service-css-cleanup">
     <link rel="stylesheet" href="styles/quantity-sheet.css?v=20261124-service-css-cleanup">
@@ -201,7 +201,7 @@
     <link rel="stylesheet" href="styles/illustration-picker.css?v=20261211-artwork-v2">
     <link rel="stylesheet" href="styles/documents.css?v=20261125-shared-css">
     <link rel="stylesheet" href="styles/onboarding.css?v=20261124-service-css-cleanup">
-    <link rel="stylesheet" href="/styles/keyboard-focus.css?v=20261208-cleanup-search-suggestions">
+    <link rel="stylesheet" href="/styles/keyboard-focus.css?v=20261212-search-sheet-dock">
     <!-- /local-preview:styles -->
     <script src="/keyboard-focus.js?v=20261202-auto-location" defer></script>
 </head>
@@ -353,17 +353,15 @@
     <div id="mobile-search-overlay" class="mobile-search color-surface-000" hidden>
         <div class="mobile-search__panel">
             <div class="mobile-search__toolbar color-surface-000 border-section-000">
+                <button type="button" class="ui-button ui-button--text color-text-000 mobile-search__back" aria-label="검색 닫기" onclick="closeMobileSearch()"><i
+                        class="material-icons" aria-hidden="true">chevron_left</i></button>
                 <div class="mobile-search__input-wrap">
                     <div class="mobile-search__surface ui-search-surface color-surface-001 shadow-small shape-capsule border-basic" aria-hidden="true"></div>
-                    <button type="button" id="mobile-search-btn" class="ui-button ui-button--text color-text-003 mobile-search__submit" aria-label="카드 검색 실행"><i
-                            class="material-icons" aria-hidden="true">search</i></button>
                     <input type="search" id="mobile-card-search" class="search-input search-input--mobile color-text-000" aria-label="카드 검색"
                         placeholder="카드 검색" enterkeyhint="search" autocomplete="off">
                     <button type="button" id="mobile-search-clear-btn" class="ui-button ui-button--text color-text-003 mobile-search__clear" aria-label="검색어 지우기" hidden><i class="material-icons" aria-hidden="true">cancel</i></button>
                 </div>
                 <button id="mobile-photo-search-btn" class="ui-button color-theme shape-capsule mobile-search__photo" type="button" aria-label="사진으로 카드 검색"><i class="material-icons" aria-hidden="true">photo_camera</i></button>
-                <button type="button" class="ui-button ui-button--text color-text-000 mobile-search__back" aria-label="검색 닫기" onclick="closeMobileSearch()"><i
-                        class="material-icons" aria-hidden="true">arrow_back</i></button>
             </div>
             <div class="mobile-search__content color-surface-001">
                 <ul id="mobile-custom-dropdown" class="custom-dropdown mobile-dropdown"></ul>
@@ -2551,13 +2549,13 @@
     <script src="search-illustrations.js?v=20261211-artwork-v2" defer></script>
     <script src="catalog-filters.js?v=3-type-labels" defer></script>
     <script src="filter-editor.js?v=5-type-labels" defer></script>
-    <script src="search-navigation.js?v=20261103-focus-navigation" defer></script>
+    <script src="search-navigation.js?v=20261212-search-recent-kinds" defer></script>
     <script src="management-results.js?v=20261208-cleanup" defer></script>
     <script src="data-transfer.js?v=179-catalog-reference" defer></script>
     <script src="import-attempt.js?v=2" defer></script>
     <script src="spreadsheet-loader.js?v=1" defer></script>
     <script src="overlays.js?v=20261202-keyboard-focus" defer></script>
-    <script src="catalog-search.js?v=20261208-card-suggestions" defer></script>
+    <script src="catalog-search.js?v=20261212-search-prepare-recent-kinds" defer></script>
     <script src="owned-cards.js?v=20261211-artwork-v2" defer></script>
     <script src="auth-session.js?v=2" defer></script>
     <script src="authentication-result.js?v=3" defer></script>
@@ -2566,7 +2564,7 @@
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
     <script src="registration-lookup.js?v=20261205-catalog-identity" defer></script>
-    <script src="script.js?v=20261212-guest-start" defer></script>
+    <script src="script.js?v=20261212-search-sheet-dock" defer></script>
     <div id="inventory-illustration-tooltip" class="inventory-illustration-tooltip color-surface-001 color-text-001 shape-rounded002 shadow-medium" role="tooltip" hidden></div>
     <!-- 인벤토리 필터 팝업 -->
     <section id="inventory-filter-popup" data-overlay-size="small" class="catalog-filter-editor ui-overlay ui-overlay__panel ui-overlay--popup color-surface-001 color-text-001 shape-rounded003 shadow-medium" role="dialog" tabindex="-1" hidden>
@@ -2653,14 +2651,14 @@
     <div id="mobile-sheet-input-overlay" class="mobile-search color-surface-000" role="dialog" aria-label="카드 정보 입력" tabindex="-1" inert data-sheet-display="css" hidden>
         <div class="mobile-search__panel">
             <div class="mobile-search__toolbar color-surface-000 border-section-000">
+                <button type="button" class="ui-button ui-button--text color-text-000 mobile-search__back" aria-label="입력 닫기" onclick="closeSheetOverlay()"><i
+                        class="material-icons" aria-hidden="true">chevron_left</i></button>
                 <div class="mobile-search__input-wrap">
                     <div class="mobile-search__surface ui-search-surface color-surface-001 shadow-small shape-capsule border-basic" aria-hidden="true"></div>
                     <input type="text" id="overlay-search-input" class="search-input search-input--mobile color-text-000" placeholder="입력하세요" autocomplete="off">
                     <button type="button" id="overlay-clear-btn" class="ui-button ui-button--text color-text-003 mobile-search__clear"
                             aria-label="입력 내용 지우기" onclick="clearOverlayInput()" hidden><i class="material-icons" aria-hidden="true">cancel</i></button>
                 </div>
-                <button type="button" class="ui-button ui-button--text color-text-000 mobile-search__back" aria-label="입력 닫기" onclick="closeSheetOverlay()"><i
-                        class="material-icons" aria-hidden="true">arrow_back</i></button>
             </div>
             <div class="mobile-search__content color-surface-001">
                 <ul id="overlay-suggestions-list" class="custom-dropdown mobile-dropdown active"></ul>

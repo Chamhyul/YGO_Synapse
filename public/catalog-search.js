@@ -226,37 +226,77 @@ function ensureCatalogFilterState(state) {
     state.page ||= 1;
 }
 
-async function loadCatalogSearchState(state, sequence) {
-    if (globalThis.AppBackend) return globalThis.AppBackend.loadCatalog(state, sequence);
-    const isCurrent = () => sequence === searchSequence && lastSearchState === state && UIStore.mode === 'search';
+async function loadCatalogSearchState(state, sequence, {
+    isCurrent = () => sequence === searchSequence && lastSearchState === state && UIStore.mode === 'search',
+    onProgress = renderCatalogResults,
+    onComplete = renderCatalogResults,
+} = {}) {
+    if (globalThis.AppBackend) return globalThis.AppBackend.loadCatalog(state, { isCurrent, onProgress, onComplete });
     state.pending = true;
     state.error = '';
     try {
         await resolveCatalogMatches(collectCatalogMatches(state.query), sequence, items => {
             if (!isCurrent()) return;
             state.items = items;
-            renderCatalogResults(state);
+            onProgress(state);
         });
     } catch (error) {
         if (isCurrent()) state.error = '일부 카드 정보를 확인하지 못했습니다.';
     } finally {
         if (isCurrent()) {
             state.pending = false;
-            renderCatalogResults(state);
+            await onComplete(state);
         }
     }
 }
 
+function catalogSearchOrigin() {
+    const entry = globalThis.history?.state;
+    return entry?.mobileSearchOpen || entry?.searchNavigation?.id || globalThis.location?.hash;
+}
+
 async function showCatalogSearch(query, filter, sequence, isInstant) {
     closeCatalogFilterEditor();
-    const state = { type: 'broad', items: groupCatalogResults(collectCatalogMatches(query), new Map()), query,
+    const state = { type: 'broad', items: [], query,
         filter: ['name', 'number'].includes(filter) ? filter : 'auto', filters: CatalogFilters.create(filter),
         addedFilters: ['target'], page: 1, pageSize: catalogPageSize, pending: true };
-    lastSearchState = state;
-    if (typeof SearchNavigation !== 'undefined') {
-        SearchNavigation.showCatalog(state, mount => renderCatalogResults(state, mount), { instant: isInstant });
-    } else if (UIStore.mode !== 'search') switchToMode('search', isInstant);
-    await loadCatalogSearchState(state, sequence);
+    const origin = catalogSearchOrigin();
+    const mode = UIStore.mode;
+    let mounted = false;
+    const mountCatalog = () => {
+        mounted = true;
+        lastSearchState = state;
+        if (typeof SearchNavigation !== 'undefined') {
+            SearchNavigation.showCatalog(state, mount => renderCatalogResults(state, mount), { instant: isInstant });
+        } else {
+            updateSearchHash('broad', { searchType: filter, key: query }, true);
+            if (UIStore.mode !== 'search') switchToMode('search', isInstant);
+            renderCatalogResults(state);
+        }
+    };
+    const matches = () => state.items.filter(card => CatalogFilters.evaluate(card, state.filters, null) === 'match');
+    if (isInstant) mountCatalog();
+    await loadCatalogSearchState(state, sequence, {
+        isCurrent: () => sequence === searchSequence && (mounted
+            ? UIStore.mode === 'search' && lastSearchState === state
+            : UIStore.mode === mode && catalogSearchOrigin() === origin),
+        onProgress() {
+            if (mounted) renderCatalogResults(state);
+            else if (globalThis.AppBackend?.id === 'supabase' && matches().length > 1) mountCatalog();
+        },
+        async onComplete() {
+            if (!mounted && !state.error) {
+                const cards = matches();
+                if (cards.length === 1 && cards[0].cid) {
+                    await openCatalogCard(cards[0]);
+                    return;
+                }
+            }
+            saveRecentSearch(query, filter, false);
+            if (mounted) renderCatalogResults(state);
+            else mountCatalog();
+        },
+    });
     void refreshPublicDataQuietly();
 }
 
@@ -265,6 +305,19 @@ function resumeCatalogSearch(state, sequence) {
         return loadCatalogSearchState(state, sequence);
     }
     return Promise.resolve();
+}
+
+function openCatalogCard(card, fromCatalog) {
+    if (typeof SearchNavigation !== 'undefined') return SearchNavigation.openCard(card, fromCatalog);
+    const value = card.number || card.name;
+    const searchType = card.number ? 'number' : 'name';
+    const input = document.getElementById('card-search');
+    if (input) input.value = value;
+    checkClearBtn();
+    if (!card.cid) return startSearch(false, searchType, true);
+    saveRecentSearch(value, searchType, true, card.cid);
+    updateSearchHash('target', { cid: card.cid, code: card.number }, true);
+    return renderTargetByCid(card.cid, card.number);
 }
 
 function commitCatalogState(state) {
@@ -533,15 +586,7 @@ function updateCatalogRows(state, view, visible) {
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
             closeCatalogFilterEditor();
-            if (typeof SearchNavigation !== 'undefined') SearchNavigation.openCard(card, state, row.link);
-            else {
-                const value = card.number || card.name;
-                const input = document.getElementById('card-search');
-                if (input) input.value = value;
-                saveRecentSearch(value, card.number ? 'number' : 'name', true);
-                if (card.cid) void renderTargetByCid(card.cid, card.number);
-                else void startSearch(false, card.number ? 'number' : 'name', true);
-            }
+            void openCatalogCard(card, state);
         };
         row.title.textContent = card.name;
         row.number.textContent = card.number || '';
