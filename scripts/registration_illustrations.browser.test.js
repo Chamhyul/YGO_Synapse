@@ -463,3 +463,172 @@ for (const { entry, mobile } of [
         } finally { await page?.close(); }
     });
 }
+
+async function managementFixture(browser, mode) {
+    const page = await browser.newPage({ permissions: ['clipboard-read', 'clipboard-write'] });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const root = path.join(__dirname, '../public');
+    const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+    await page.route('**/*', route => route.request().url() === 'https://management.test/'
+        ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort());
+    await page.goto('https://management.test/');
+    // 앱 시작과 인증은 건너뛰고 실제 행 생성, 자동완성, 선택창과 재고 캐시를 사용한다.
+    for (const file of ['auth-session.js', 'card-name-autocomplete.js', 'illustration-images.js', 'illustration-picker.js', 'script.js']) {
+        await page.addScriptTag({ path: path.join(root, file) });
+    }
+    assert.deepEqual(errors, []);
+    await page.evaluate(mode => {
+        UIStore.mode = mode;
+        document.body.replaceChildren(document.getElementById(`desktop-cards-list-${mode}`),
+            document.getElementById(`mobile-cards-list-${mode}`));
+        window.callApi = async () => ({ success: true });
+        window.AppOverlays = { openPopup() {}, placePopup() {}, closePopup(panel, done) { done(); } };
+        IllustrationImages.preloadCard = () => {};
+        IllustrationImages.preload = async () => ({ status: 'missing' });
+        cardCacheInstance.setInventory([
+            ['단일 카드', 'TEST-KR001', 'UR', 5, 'A', '1', '4007', 'i1', 'p1', 'v1', 'a'],
+            ['복수 카드', 'TEST-KR002', 'SR', 1, 'A', '1', '4008', 'i2', 'p2', 'v2', 'a'],
+            ['복수 카드', 'TEST-KR002', 'SR', 2, 'A', '3', '4008', 'i3', 'p2', 'v3', 'a'],
+            ['복수 카드', 'TEST-KR002', 'UR', 3, 'A', '3', '4008', 'i4', 'p2', 'v4', 'a'],
+            ['복수 카드', 'TEST-KR002', 'UR', 4, 'B', '3', '4008', 'i5', 'p2', 'v4', 'b'],
+        ]);
+    }, mode);
+    async function addRow() {
+        const index = await page.evaluate(() => desktopAddEntry(UIStore.mode).dataset.index);
+        return page.locator(`.desktop-info-card[data-index="${index}"]`);
+    }
+    return { page, addRow, errors };
+}
+
+// 일반 input 이벤트는 대문자로 바꾼다. 값 대입 뒤 원문이 남은 경로도 Enter로 확정한다.
+async function confirmNumber(row, number) {
+    const input = row.locator('[data-field="no"]');
+    await input.evaluate((el, value) => { el.value = value; }, number);
+    await input.press('Enter');
+}
+
+function optionValues(row, field) {
+    return row.locator(`[data-card-field="${field}"]`).evaluate(wrapper =>
+        JSON.parse(wrapper.dataset.options || '[]').map(option => option.val));
+}
+
+for (const mode of ['move', 'discard']) {
+    test(`데스크톱·모바일 ${mode} 혼합 번호로 입력 행을 복원해도 재고 선택이 유지된다`, async browser => {
+        const { page, errors } = await managementFixture(browser, mode);
+        for (const mobile of [false, true]) {
+            await page.setViewportSize({ width: mobile ? 390 : 1280, height: 800 });
+            const restored = await page.evaluate(mobile => {
+                document.documentElement.classList.toggle('is-mobile-device', mobile);
+                const render = mobile ? renderMobileCardsFromData : renderDesktopCardsFromData;
+                render([{ name: '복수 카드', cardNo: 'Test-kR002', illustration: '3', rarity: 'UR', loc: 'B', qty: 2 }]);
+                const row = document.querySelector(mobile ? '.mobile-info-card' : '.desktop-info-card');
+                const data = getDesktopCardData(row);
+                return [data.cardNo, data.illustration, data.rarity, data.loc, data.qty,
+                    data.managementSelection?.variantId, row.querySelector('[data-field="qty"]').max];
+            }, mobile);
+            assert.deepEqual(restored, ['TEST-KR002', '3', 'UR', 'B', 2, 'v4', '4']);
+        }
+        assert.deepEqual(errors, []);
+    });
+
+    test(`데스크톱 ${mode} 번호 표기별 단일 일러스트 자동 선택과 수량`, async browser => {
+        const { addRow, errors } = await managementFixture(browser, mode);
+        for (const number of ['TEST-KR001', 'test-kr001', 'TeSt-kR001', '  test-Kr001  ']) {
+            const row = await addRow();
+            await confirmNumber(row, number);
+            assert.deepEqual(errors, []);
+            assert.equal(await row.locator('[data-field="name"]').inputValue(), '단일 카드');
+            assert.deepEqual(await optionValues(row, 'illust'), ['1'], number);
+            assert.equal(await row.locator('[data-field="illust"]').inputValue(), '기본');
+            assert.equal(await row.locator('[data-field="rare"]').inputValue(), 'UR');
+            assert.equal(await row.locator('[data-field="loc"]').inputValue(), 'A');
+            assert.equal(await row.locator('[data-field="qty"]').getAttribute('max'), '5');
+            await row.evaluate(el => el.remove());
+        }
+    });
+
+    test(`데스크톱 ${mode} 혼합 번호의 복수 일러스트, 레어도와 위치 선택`, async browser => {
+        const { page, addRow, errors } = await managementFixture(browser, mode);
+        async function selectVariant(number) {
+            const row = await addRow();
+            await confirmNumber(row, number);
+            assert.deepEqual(await optionValues(row, 'illust'), ['1', '3']);
+            await row.locator('[data-field="illust"]').click();
+            await page.getByRole('button', { name: '3rd', exact: true }).click();
+            assert.deepEqual(await optionValues(row, 'rare'), ['SR', 'UR']);
+            await row.locator('[data-field="rare"]').click();
+            await page.locator('.custom-options.active [data-val="UR"]').click();
+            return row;
+        }
+        const row = await selectVariant(' TeSt-kr002 ');
+        assert.deepEqual(await optionValues(row, 'loc'), ['A', 'B']);
+        await row.locator('[data-field="loc"]').click();
+        assert.deepEqual(await optionValues(row, 'loc'), ['A', 'B']);
+        await page.locator('.custom-options.active [data-val="B"]').click();
+        assert.equal(await row.locator('[data-field="qty"]').getAttribute('max'), '4');
+        assert.deepEqual(await row.evaluate(el => getDesktopCardData(el).managementSelection),
+            { loc: 'B', variantId: 'v4', locationId: 'b' });
+        await row.locator('[data-field="qty"]').fill('4');
+        const next = await selectVariant('test-KR002');
+        assert.deepEqual(await optionValues(next, 'loc'), ['A']);
+        assert.equal(await next.locator('[data-field="qty"]').getAttribute('max'), '3');
+        assert.deepEqual(errors, []);
+    });
+
+    test(`데스크톱 ${mode} 다른 행의 재고 사용과 소진·미보유 번호 차단`, async browser => {
+        const { addRow, errors } = await managementFixture(browser, mode);
+        const first = await addRow();
+        await confirmNumber(first, ' test-kr001 ');
+        const qty = first.locator('[data-field="qty"]');
+        assert.equal(await qty.isEditable(), true);
+        await qty.fill('2');
+        // 이동은 앞 행의 수량만 차감하고 제거는 같은 보관 위치의 재선택을 막는다.
+        if (mode === 'move') {
+            const second = await addRow();
+            await confirmNumber(second, 'TEST-KR001');
+            const remaining = second.locator('[data-field="qty"]');
+            assert.equal(await remaining.getAttribute('max'), '3');
+            await remaining.fill('5');
+            assert.equal(await remaining.inputValue(), '3');
+            await qty.focus();
+            assert.equal(await qty.getAttribute('max'), '2');
+        }
+        for (const [number, message] of [['TeSt-Kr001', '모두 선택됨'], ['test-kr999', '번호 확인!']]) {
+            const row = await addRow();
+            await confirmNumber(row, number);
+            const input = row.locator('[data-field="no"]');
+            assert.equal(await input.inputValue(), '');
+            assert.equal(await input.getAttribute('placeholder'), message);
+            assert.deepEqual(await optionValues(row, 'illust'), []);
+            assert.equal(await row.locator('[data-field="qty"]').isEditable(), false);
+        }
+        assert.deepEqual(errors, []);
+    });
+
+    test(`데스크톱 ${mode} 키보드·붙여넣기·자동완성으로 번호 확정 후 포커스 이동`, async browser => {
+        const { page, addRow, errors } = await managementFixture(browser, mode);
+        for (const method of ['keyboard', 'paste', 'suggestion']) {
+            const row = await addRow();
+            const input = row.locator('[data-field="no"]');
+            if (method === 'suggestion') {
+                await input.fill('kr001');
+                await page.locator('.custom-options.active').getByText('TEST-KR001', { exact: true }).click();
+            } else {
+                if (method === 'paste') {
+                    await page.evaluate(() => navigator.clipboard.writeText('  TeSt-kr001  '));
+                    await input.press('Control+v');
+                } else {
+                    await input.pressSequentially('test-kr001');
+                }
+                assert.equal((await input.inputValue()).trim(), 'TEST-KR001');
+                await input.press('Enter');
+            }
+            await input.blur();
+            assert.equal(await row.locator('[data-field="illust"]').inputValue(), '기본', method);
+            assert.equal(await row.locator('[data-field="qty"]').getAttribute('max'), '5', method);
+            await row.evaluate(el => el.remove());
+        }
+        assert.deepEqual(errors, []);
+    });
+}

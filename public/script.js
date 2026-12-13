@@ -3097,7 +3097,7 @@ function updateDiscardIllusts(row, matches) {
     const illustInp = target.querySelector('.discard-card-illustration, [data-field="illust"]');
     const illustWrap = illustInp ? illustInp.closest('.custom-select-wrapper') : null;
     const cardNoInp = target.querySelector('.discard-card-no, [data-field="no"]');
-    const cardNo = cardNoInp ? cardNoInp.value.trim() : "";
+    const cardNo = cardNoInp ? cardNoInp.value.trim().toUpperCase() : "";
     if (!illustInp || !illustWrap || !cardNo) return;
 
     const uniqueIllusts = [...new Set(matches.map(r => String(r[5] || "기본").trim()))].sort((a, b) => { if (a === "기본") return -1; if (b === "기본") return 1; return a.localeCompare(b, undefined, { numeric: true }); });
@@ -3156,7 +3156,7 @@ function handleDiscardIllustChange(input) {
     const row = getRowFromInput(input);
     const target = getQueryTarget(row);
     const cardNoInp = target.querySelector('.discard-card-no, [data-field="no"]');
-    const cardNo = cardNoInp ? cardNoInp.value.trim() : "";
+    const cardNo = cardNoInp ? cardNoInp.value.trim().toUpperCase() : "";
     const selectedIllust = getIllustrationValue(input);
     setIllustrationValue(input, selectedIllust);
     if (!selectedIllust) {
@@ -3178,7 +3178,7 @@ function updateDiscardRarities(row, matches) {
     const rareInp = target.querySelector('.discard-card-rarity, [data-field="rare"]');
     const rareWrap = rareInp ? rareInp.closest('.custom-select-wrapper') : null;
     const cardNoInp = target.querySelector('.discard-card-no, [data-field="no"]');
-    const cardNo = cardNoInp ? cardNoInp.value.trim() : "";
+    const cardNo = cardNoInp ? cardNoInp.value.trim().toUpperCase() : "";
     const illustInp = target.querySelector('.discard-card-illustration, [data-field="illust"]');
     const illust = getIllustrationValue(illustInp);
     if (!rareInp || !rareWrap || !cardNo) return;
@@ -3230,7 +3230,7 @@ function handleDiscardRareChange(input) {
     const row = getRowFromInput(input);
     const target = getQueryTarget(row);
     const cardNoInp = target.querySelector('.discard-card-no, [data-field="no"]');
-    const cardNo = cardNoInp ? cardNoInp.value.trim() : "";
+    const cardNo = cardNoInp ? cardNoInp.value.trim().toUpperCase() : "";
     const illustInp = target.querySelector('.discard-card-illustration, [data-field="illust"]');
     const selectedIllust = getIllustrationValue(illustInp);
     const selectedRare = input.dataset.raw || input.value;
@@ -3290,7 +3290,7 @@ function updateDiscardLocations(row, matches) {
     const locInp = target.querySelector('.discard-card-loc, [data-field="loc"]');
     const locWrap = locInp ? locInp.closest('.custom-select-wrapper') : null;
     const cardNoInp = target.querySelector('.discard-card-no, [data-field="no"]');
-    const cardNo = cardNoInp ? cardNoInp.value.trim() : "";
+    const cardNo = cardNoInp ? cardNoInp.value.trim().toUpperCase() : "";
     const illustInp = target.querySelector('.discard-card-illustration, [data-field="illust"]');
     const illust = getIllustrationValue(illustInp);
     const rareInput = target.querySelector('.discard-card-rarity, [data-field="rare"]');
@@ -3322,7 +3322,7 @@ function updateDiscardLocationsDynamic(wrap) {
     const row = getRowFromInput(wrap);
     const target = getQueryTarget(row);
     const cardNoInp = target.querySelector('.discard-card-no, [data-field="no"]');
-    const cardNo = cardNoInp ? cardNoInp.value.trim() : "";
+    const cardNo = cardNoInp ? cardNoInp.value.trim().toUpperCase() : "";
     const illustInp = target.querySelector('.discard-card-illustration, [data-field="illust"]');
     const illust = getIllustrationValue(illustInp);
     const rareInput = target.querySelector('.discard-card-rarity, [data-field="rare"]');
@@ -8732,7 +8732,7 @@ function setupCustomDropdown(wrapper, changeCallback) {
         const row = getRowFromInput(wrap);
         if (!row) return;
         const cardNoInp = row.querySelector('.move-card-no, .desktop-card-no, [data-field="no"]');
-        const cardNo = cardNoInp ? cardNoInp.value.trim() : "";
+        const cardNo = cardNoInp ? cardNoInp.value.trim().toUpperCase() : "";
         const illustInp = row.querySelector('.move-card-illustration, .desktop-card-illust, [data-field="illust"]');
         const illust = getIllustrationValue(illustInp);
 
@@ -8939,7 +8939,7 @@ function updateMoveIllusts(row, matches) {
     const illustInp = target.querySelector('.move-card-illustration, [data-field="illust"]');
     const illustWrap = illustInp ? illustInp.closest('.custom-select-wrapper') : null;
     const cardNoInp = target.querySelector('.move-card-no, [data-field="no"]');
-    const cardNo = cardNoInp ? cardNoInp.value.trim() : "";
+    const cardNo = cardNoInp ? cardNoInp.value.trim().toUpperCase() : "";
     if (!illustInp || !illustWrap || !cardNo) return;
 
     const uniqueIllusts = [...new Set(matches.map(r => String(r[5] || "기본").trim()))].sort((a, b) => { if (a === "기본") return -1; if (b === "기본") return 1; return a.localeCompare(b, undefined, { numeric: true }); });
@@ -8959,7 +8959,7 @@ function handleMoveIllustChange(input) {
     const row = getRowFromInput(input);
     const target = getQueryTarget(row);
     const cardNoInp = target.querySelector('.move-card-no, [data-field="no"]');
-    const cardNo = cardNoInp ? cardNoInp.value.trim() : "";
+    const cardNo = cardNoInp ? cardNoInp.value.trim().toUpperCase() : "";
     const selectedIllust = getIllustrationValue(input);
     setIllustrationValue(input, selectedIllust);
     if (!selectedIllust) {
@@ -8980,7 +8980,7 @@ function updateMoveRarities(row, matches) {
     const rareInp = target.querySelector('.move-card-rarity, [data-field="rare"]');
     const rareWrap = rareInp ? rareInp.closest('.custom-select-wrapper') : null;
     const cardNoInp = target.querySelector('.move-card-no, [data-field="no"]');
-    const cardNo = cardNoInp ? cardNoInp.value.trim() : "";
+    const cardNo = cardNoInp ? cardNoInp.value.trim().toUpperCase() : "";
     const illustInp = target.querySelector('.move-card-illustration, [data-field="illust"]');
     const illust = getIllustrationValue(illustInp);
     if (!rareInp || !rareWrap || !cardNo) return;
@@ -9003,7 +9003,7 @@ function handleMoveRareChange(input) {
     const row = getRowFromInput(input);
     const target = getQueryTarget(row);
     const cardNoInp = target.querySelector('.move-card-no, [data-field="no"]');
-    const cardNo = cardNoInp ? cardNoInp.value.trim() : "";
+    const cardNo = cardNoInp ? cardNoInp.value.trim().toUpperCase() : "";
     const illustInp = target.querySelector('.move-card-illustration, [data-field="illust"]');
     const selectedIllust = getIllustrationValue(illustInp);
     const selectedRare = input.dataset.raw || input.value;
@@ -9100,7 +9100,7 @@ function updateMoveLocations(row, matches) {
     const fromInp = target.querySelector('.move-card-from, [data-field="loc"]');
     const fromWrap = fromInp ? fromInp.closest('.custom-select-wrapper') : null;
     const cardNoInp = target.querySelector('.move-card-no, [data-field="no"]');
-    const cardNo = cardNoInp ? cardNoInp.value.trim() : "";
+    const cardNo = cardNoInp ? cardNoInp.value.trim().toUpperCase() : "";
     const illustInp = target.querySelector('.move-card-illustration, [data-field="illust"]');
     const illust = getIllustrationValue(illustInp);
     const rareInput = target.querySelector('.move-card-rarity, [data-field="rare"]');
