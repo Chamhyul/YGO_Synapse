@@ -16,13 +16,13 @@
   <link rel="stylesheet" href="/styles/components.css?v=20261202-keyboard-focus">
   <link rel="stylesheet" href="/styles/field-controls.css?v=20261125-search-text">
   <link rel="stylesheet" href="/styles/management.css?v=20261214-quantity-unit">
-  <link rel="stylesheet" href="/styles/management-locations.css?v=20261216-location-csv">
+  <link rel="stylesheet" href="/styles/management-locations.css?v=20261216-semantics">
   <link rel="stylesheet" href="/styles/desktop-card-fields.css?v=20261214-quantity-unit">
   <link rel="stylesheet" href="/styles/card-row-actions.css?v=20261125-form-actions">
   <link rel="stylesheet" href="/styles/search.css?v=20261214-kind-tag-trim">
   <link rel="stylesheet" href="/styles/overlays.css?v=20261125-shared-css">
-  <link rel="stylesheet" href="/styles/dashboard.css?v=20261125-shared-css">
-  <link rel="stylesheet" href="/styles/layout.css?v=20261214-location-cleanup">
+  <link rel="stylesheet" href="/styles/dashboard.css?v=20261216-semantics">
+  <link rel="stylesheet" href="/styles/layout.css?v=20261216-semantics">
   <link rel="stylesheet" href="/landing/landing.css?v=20261216-location">
   <script src="/landing/landing.js?v=3" defer></script>
   <link rel="stylesheet" href="/styles/keyboard-focus.css?v=20261202">
@@ -106,7 +106,7 @@
               </div>
               <div class="card-row-bottom">
                 <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="illust">
-                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-illust custom-input" data-field="illust" inputmode="none" role="button" aria-label="일러스트 선택" aria-haspopup="dialog" aria-expanded="false" placeholder="일러스트" readonly disabled>
+                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-illust custom-input" data-field="illust" aria-label="일러스트 선택" placeholder="일러스트" readonly disabled>
                   <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
                 </div>
                 <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="rare">
@@ -170,7 +170,7 @@
               </div>
               <div class="card-row-bottom">
                 <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="illust">
-                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-illust custom-input" data-field="illust" inputmode="none" role="button" aria-label="일러스트 선택" aria-haspopup="dialog" aria-expanded="false" placeholder="일러스트" readonly disabled>
+                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-illust custom-input" data-field="illust" aria-label="일러스트 선택" placeholder="일러스트" readonly disabled>
                   <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
                 </div>
                 <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="rare">
@@ -243,7 +243,7 @@
               </div>
               <div class="card-row-bottom">
                 <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="illust">
-                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-illust custom-input" data-field="illust" inputmode="none" role="button" aria-label="일러스트 선택" aria-haspopup="dialog" aria-expanded="false" placeholder="일러스트" readonly disabled>
+                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-illust custom-input" data-field="illust" aria-label="일러스트 선택" placeholder="일러스트" readonly disabled>
                   <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
                 </div>
                 <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="rare">
@@ -299,7 +299,7 @@
       </div>
     </section>
 
-    <div class="landing-feature-line landing-wrap" aria-label="주요 기능">
+    <div class="landing-feature-line landing-wrap" role="group" aria-label="주요 기능">
       <span><i class="material-icons" aria-hidden="true">search</i> 카드 검색</span><span><i class="material-icons" aria-hidden="true">layers</i> 등록·이동·제거·위치</span><span><i class="material-icons" aria-hidden="true">list_alt</i> 보유 현황</span>
     </div>
 

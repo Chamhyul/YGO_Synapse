@@ -31,7 +31,10 @@ before(async()=>{
   await admin.query('update catalog.printing_variants set is_active=true');
   const config=configuration();
   authentication=createAuthentication(config);
-  const database=createDatabase(config.databaseUrl,config.poolMax);
+  // 격리 DB의 운영 역할로 실제 HTTP 요청까지 검증한다.
+  const inventoryUrl=new URL(url);
+  inventoryUrl.username='synapse_transition_prod';
+  const database=createDatabase(inventoryUrl.href,config.poolMax,inventoryUrl.username);
   const repository=createRepository(database);
   const reserve=repository.reserveImport;
   repository.reserveImport=async (...args)=>{
@@ -66,6 +69,21 @@ before(async()=>{
   assert.ok(a.token);assert.ok(b.token);
 });
 after(async()=>{if(app)await app.close();if(writer)await writer.close();if(admin)await admin.end();});
+test('위치 변경 권한은 운영 역할의 이름·유형·위치 ID와 기존 수량 열로 제한된다',async()=>{
+  const {rows}=await admin.query(`
+    select r.rolname, array_agg(c.relname || '.' || a.attname order by c.relname,a.attname) as columns
+    from pg_roles r cross join pg_class c join pg_attribute a on a.attrelid=c.oid
+    where r.rolname in ('synapse_transition_api','synapse_transition_prod')
+      and c.oid in ('app.storage_locations'::regclass,'app.inventory_items'::regclass)
+      and a.attnum>0 and not a.attisdropped
+      and has_column_privilege(r.oid,c.oid,a.attnum,'UPDATE')
+    group by r.rolname`);
+  assert.deepEqual(Object.fromEntries(rows.map(row=>[row.rolname,row.columns])),{
+    synapse_transition_api:['inventory_items.quantity'],
+    synapse_transition_prod:['inventory_items.location_id','inventory_items.quantity',
+      'storage_locations.is_deck','storage_locations.name']
+  });
+});
 test('멤버십 조회는 로그인 UID의 상태만 읽고 회수 이후 새 상태를 반환한다',async()=>{
   const route='/api/v2/membership';
   assert.equal((await request(route)).status,401);

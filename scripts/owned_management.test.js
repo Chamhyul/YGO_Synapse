@@ -262,3 +262,22 @@ for (const view of ['desktop', 'mobile']) {
         if (view === 'desktop') assert.equal(f.rows()[1], copy, '데스크톱 복제의 바로 다음 행 삽입 유지');
     });
 }
+
+test('이동 출발지마다 다시 조회하지 않고 다른 입력 행을 한 번만 차감한다', () => {
+    const inventory = [
+        ['카드','AB','R',3,'A','1'], ['카드','AB','R',2,'A','1'],
+        ['카드','AB','R',6,'B','1'], ['카드','AB','R',1,'C','1']
+    ];
+    const current = {loc:'A', qty:3};
+    const rows = [current, {loc:'A', qty:1}, {loc:'B', qty:3}, {loc:'C', qty:1}, {loc:'B', qty:1, rarity:'N'}];
+    let reads = 0;
+    const c = vm.createContext({
+        UIStore: {mode:'move'},
+        document: {documentElement:{classList:{contains:()=>false}}, getElementById:()=>({querySelectorAll:()=>rows})},
+        getDesktopCardData(row) { reads++; return {cardNo:'AB',illustration:'1',rarity:'R',...row}; }
+    });
+    vm.runInContext(['moveAvailability', 'managementLocationOptions', 'moveLocationOptions'].map(functionSource).join('\n'), c);
+    const options = c.moveLocationOptions(inventory, 'AB', '1', 'R', current);
+    assert.deepEqual(Array.from(options, o => [o.val, o.max]), [['A',4],['B',3]]);
+    assert.equal(reads, rows.length - 1);
+});

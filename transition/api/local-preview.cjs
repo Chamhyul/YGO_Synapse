@@ -8,7 +8,7 @@ const { readFile, stat } = require('node:fs/promises');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { promisify } = require('node:util');
-const { gunzip, gzip } = require('node:zlib');
+const { gunzip, gzip, brotliCompress, constants } = require('node:zlib');
 const { createPublicAssets, contentSecurityPolicy } = require('./public-assets.cjs');
 
 const previewOrigin = 'https://ygo-supabase-transition-271248187848.asia-northeast3.run.app';
@@ -41,6 +41,7 @@ const cardWorkerSources = [
   cardWorkerPath,
 ];
 const compress = promisify(gzip);
+const brotli = promisify(brotliCompress);
 const decompress = promisify(gunzip);
 const detectorWorkerPermissions = new Map([
   ['/photo-card-model-worker.js', "'wasm-unsafe-eval'"],
@@ -90,14 +91,49 @@ function fetchEncodedResponse(url, { headers, signal, method='GET', body }) {
   });
 }
 
-function acceptsEncoding(header, encoding) {
+function preferredEncodings(header = '') {
   const values = header.toLowerCase().split(',').map(entry => {
     const [name, ...parameters] = entry.trim().split(';').map(part => part.trim());
     const weight = parameters.find(part => part.startsWith('q='));
     return [name, weight === undefined ? 1 : Number(weight.slice(2))];
   });
   const weights = new Map(values);
-  return (weights.get(encoding) ?? weights.get('*') ?? 0) > 0;
+  const quality = name => weights.get(name) ?? weights.get('*') ?? 0;
+  return ['br', 'gzip'].filter(name => quality(name) > 0 && quality(name) >= (weights.get('identity') ?? 0))
+    .sort((a,b) => quality(b) - quality(a));
+}
+
+// 편집 시 같은 URL의 내용이 바뀌므로 최종 응답 바이트가 같은 경우만 재사용한다.
+function createStaticSender() {
+  const cache = new Map();
+  return async (req, res, type, source) => {
+    const body = Buffer.isBuffer(source) ? source : Buffer.from(source);
+    const [encoding] = preferredEncodings(req.headers['accept-encoding']);
+    let output = body;
+    res.setHeader('Vary', 'Accept-Encoding');
+    if (encoding) {
+      const key = encoding + ':' + createHash('sha256').update(body).digest('hex');
+      let pending = cache.get(key);
+      if (!pending) {
+        pending = encoding === 'br'
+          ? brotli(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 6 } })
+          : compress(body);
+        if (body.length <= 2 * 1024 * 1024) {
+          cache.set(key, pending);
+          if (cache.size > 128) cache.delete(cache.keys().next().value);
+        }
+      }
+      try {
+        output = await pending;
+      } catch (error) {
+        if (cache.get(key) === pending) cache.delete(key);
+        throw error;
+      }
+      res.setHeader('Content-Encoding', encoding);
+    }
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': output.length });
+    res.end(req.method === 'HEAD' ? undefined : output);
+  };
 }
 
 async function readSuggestionManifest(findAsset) {
@@ -110,8 +146,7 @@ function startupSuggestionIndex(findAsset) {
   return async (accept = '', manifest) => {
     const { indexColumns } = manifest ?? await readSuggestionManifest(findAsset) ?? {};
     if (typeof indexColumns !== 'string' || !/^index-columns-(?:v2-)?[0-9a-f]{20}\.txt$/.test(indexColumns)) return;
-    for (const encoding of ['br', 'gzip']) {
-      if (!acceptsEncoding(accept, encoding)) continue;
+    for (const encoding of preferredEncodings(accept)) {
       const name = encoding === 'br' ? indexColumns.replace('index-columns-', 'index-columns-br-') : indexColumns;
       let body = bodies.get(name);
       if (!body) {
@@ -245,7 +280,7 @@ function createAppStyles(findAsset) {
         const hash = createHash('sha256').update(body).digest('hex').slice(0, 20);
         const path = `/styles/local-preview-${hash}.css`;
         if (!bundles.has(path)) {
-          bundles.set(path, { body, compressed: await compress(body) });
+          bundles.set(path, body);
           if (bundles.size > 8) bundles.delete(bundles.keys().next().value);
         }
         latest = { signature, path };
@@ -297,6 +332,7 @@ function createLocalPreview({
   const localCardCandidates = createLocalCardCandidates(findAsset, findStartupIndex, readPriorityAsset);
   const appStyles = createAppStyles(findAsset);
   const readCardWorker = createCardWorker(findAsset);
+  const sendStatic = createStaticSender();
   const handleRequest = async (req, res) => {
     const received = timeMark();
     let remoteController, remoteDeadline;
@@ -371,19 +407,16 @@ function createLocalPreview({
       if (appStylePath.test(url.pathname) && ['GET', 'HEAD'].includes(req.method)) {
         const bundle = appStyles.get(url.pathname);
         if (!bundle) return json(404, 'NOT_FOUND');
-        const compressed = acceptsEncoding(req.headers['accept-encoding'] || '', 'gzip');
-        const body = compressed ? bundle.compressed : bundle.body;
-        const headers = { 'Content-Type': 'text/css; charset=utf-8', 'Content-Length': body.length,
-          Vary: 'Accept-Encoding', 'Cache-Control': 'public, max-age=31536000, immutable' };
-        if (compressed) headers['Content-Encoding'] = 'gzip';
-        res.writeHead(200, headers);
-        return res.end(req.method === 'HEAD' ? undefined : body);
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        return await sendStatic(req, res, 'text/css; charset=utf-8', bundle);
       }
       const file = ['GET', 'HEAD'].includes(req.method) ? await findAsset(url.pathname) : null;
       res.setHeader('Content-Security-Policy', localContentSecurityPolicy(url.pathname, file && req.headers.host));
       if (file) {
         let body;
-        if (req.method === 'GET') {
+        const compressible = !url.pathname.startsWith(suggestionDirectory)
+          && /^(?:text\/|application\/(?:json|xml|wasm)|image\/svg\+xml|font\/ttf)/.test(file.type);
+        if (req.method === 'GET' || compressible) {
           if (url.pathname === '/' || url.pathname === '/index.html') {
             const html = await readFile(file.path, 'utf8');
             body = await appStyles.rewrite(html.replace(
@@ -394,6 +427,7 @@ function createLocalPreview({
             body ??= await readFile(file.path);
           }
         }
+        if (compressible) return await sendStatic(req, res, file.type, body);
         return res.writeHead(200, { 'Content-Type': file.type }).end(body);
       }
       const firebaseAsset = req.method==='GET' && firebaseAppCheckAssets.has(url.pathname);
@@ -471,7 +505,8 @@ function createLocalPreview({
       const upstreamUrl = new URL(upstreamPath, destination);
       const encodedJson=photoCardNames || packDetail || (req.method==='POST' && [registrationCatalogPath,'/api/v2/catalog/inventory-batches'].includes(url.pathname))
         || (req.method==='GET' && ['/api/v2/bootstrap','/api/v2/registration'].includes(url.pathname));
-      if (encodedJson) {
+      const forwardEncoding = encodedJson || firebaseAsset || photoAuthAsset;
+      if (forwardEncoding) {
         headers['Accept-Encoding'] = req.headers['accept-encoding'] || 'identity';
         res.appendHeader('Vary', 'Accept-Encoding');
       }
@@ -480,7 +515,7 @@ function createLocalPreview({
         headers['X-Preview-Trace-Id'] = traceId;
         upstreamStarted = timeMark();
       }
-      const upstream = encodedJson
+      const upstream = forwardEncoding
         ? await fetchEncodedImpl(upstreamUrl, { method:req.method,headers,body,signal:remoteController.signal })
         : await fetchImpl(upstreamUrl, {
           method: req.method, headers, body, redirect: 'manual', signal: remoteController.signal,
@@ -494,7 +529,7 @@ function createLocalPreview({
         await upstream.body?.cancel(); return json(502, 'PREVIEW_API_REDIRECT');
       }
       const responseHeaders = ['content-type', 'cache-control', 'server-timing'];
-      if (encodedJson) responseHeaders.push('content-encoding', 'content-length');
+      if (forwardEncoding) responseHeaders.push('content-encoding', 'content-length');
       for (const name of responseHeaders) {
         const value = upstream.headers.get(name); if (value) res.setHeader(name, value);
       }

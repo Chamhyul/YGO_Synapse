@@ -118,18 +118,17 @@ html.is-mobile-device .manage-workspace > .manage-top-controls {
 .manage-footer__primary,
 #stock-popup.ui-overlay--popup #stock-confirm {
     height: 36px;
-    padding-inline: 16px;
+    padding-inline: var(--action-padding, 16px);
     font-size: 14px;
     font-weight: 600;
     line-height: 36px;
-    letter-spacing: 0.5px;
+    letter-spacing: var(--action-spacing, 0.5px);
 }
 
 #manage-primary-btn,
 #stock-popup.ui-overlay--popup #stock-confirm {
     --action-spacing: 2.5px;
-    padding-inline: 20px;
-    letter-spacing: var(--action-spacing);
+    --action-padding: 20px;
 }
 
 #stock-popup.ui-overlay--popup #stock-confirm { padding-block: 0; }

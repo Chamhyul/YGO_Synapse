@@ -1947,6 +1947,7 @@ async function retrySignIn(){
  return openFirebaseSession(user);
 }
 function clearClientSession({preserveLogin=false}={}){
+ locationCache=undefined;
  clearServiceRegistration();
  firebaseLoginTask=null;
  pendingServiceAuthUser=null;
@@ -1971,6 +1972,19 @@ async function refreshInitialData() {await client.ready();UserStore.isInitialSyn
 function notifyUnavailable() {showToast('이 기능은 아직 Supabase API에 연결되지 않았습니다.', 'toast-warn');}
 function unavailable() {return {success:false,isError:true,code:'FEATURE_NOT_CONNECTED',message:'이 기능은 아직 Supabase API에 연결되지 않았습니다.'};}
 
+// 같은 인벤토리를 읽는 동안 위치별 합계는 한 번만 계산한다.
+let locationCache;
+function getInventoryLocations(){
+ const sequence=client.store.sequence;
+ if(locationCache?.sequence===sequence)return locationCache.places;
+ const amounts=new Map();
+ for(const {locationId,quantity} of client.state.items.values())amounts.set(locationId,(amounts.get(locationId)??0n)+BigInt(quantity));
+ const places=Object.freeze(client.state.locations.map(({id,name,isDeck=false})=>
+  Object.freeze({id,name,isDeck,amount:amounts.get(id)??0n})));
+ locationCache={sequence,places};
+ return places;
+}
+
 root.AppBackend = Object.freeze({
  id: 'supabase', cacheName: 'YgoSynapseSqlTrialDB',
  get initialAuthPending(){return initialAuthPending;},
@@ -1988,13 +2002,9 @@ root.AppBackend = Object.freeze({
  ready: client.ready, request: client.dispatch, initAuth, prepareSignIn, signIn, retrySignIn, signOut, refreshInitialData, notifyUnavailable,
  finishRegistration:client.loginFirebase,
  get inventoryState(){return {phase:client.store.root.session.phase,uid:client.store.root.session.uid,revision:client.state.profile?.revision,generation:client.state.generation,inventoryState:client.state.inventoryState};},
- getInventoryLocationNames:()=>client.state.locations.map(location=>location.name).sort(), getInventoryRarityLabel:client.inventoryRarityLabel,
+ getInventoryRarityLabel:client.inventoryRarityLabel,
  getLocationRows:()=>client.snapshot().allCards,
- getInventoryLocations(){
-  const amounts=new Map();
-  for(const {locationId,quantity} of client.state.items.values())amounts.set(locationId,(amounts.get(locationId)??0n)+BigInt(quantity));
-  return client.state.locations.map(({id,name,isDeck=false})=>({id,name,isDeck,amount:amounts.get(id)??0n}));
- },
+ getInventoryLocations,
  inventoryCsvEntry:client.inventoryCsvEntry,
  membershipEnabled:provider=>Boolean(client.state.firebaseUser && client.state.membershipProviders?.includes(provider)),
  identifyOwnedRow, inventoryArtworkInfo,

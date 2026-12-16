@@ -7,7 +7,7 @@
     const locationKey = value => String(value ?? '').trim() ? String(value) : '';
     const locationLabel = value => value || '위치 미지정';
 
-    function groupRows(rows, compareRarity = (a, b) => a.localeCompare(b), identifyRow) {
+    function groupRows(rows, identifyRow) {
         const cards = new Map();
         for (const row of rows) {
             const identity = identifyRow?.(row);
@@ -19,13 +19,12 @@
             const illustration = String(identity?.illustration || row[5] || '기본').trim() || '기본';
             const artworkKey = identity?.artworkKey ?? illustration;
             if (!cards.has(key)) cards.set(key, {
-                key, number, name: String(row[0] || ''), cid: String(row[6] || ''), total: 0, locations: new Set(), rarities: new Set(), illustrations: new Map(),
+                key, number, name: String(row[0] || ''), cid: String(row[6] || ''), total: 0, locations: new Set(), illustrations: new Map(),
             });
             const card = cards.get(key);
             if (!card.cid && row[6]) card.cid = String(row[6]);
             card.total += quantity;
             card.locations.add(location);
-            if (rarity) card.rarities.add(rarity);
             if (!card.illustrations.has(artworkKey)) {
                 card.illustrations.set(artworkKey, { rows: [], illustration, itemId: identity?.itemId, locations: new Map() });
             }
@@ -39,7 +38,6 @@
         return [...cards.values()].map(card => ({
             ...card,
             locations: [...card.locations],
-            rarities: [...card.rarities].sort(compareRarity),
             illustrations: [...card.illustrations.values()].sort(({ illustration: a }, { illustration: b }) => {
                 if (a === b) return 0;
                 if (a === '기본') return -1;
@@ -241,6 +239,18 @@
         } : visiblePanel;
     }
 
+    function ensureDetail(view, entry) {
+        if (entry.detail.children.length) return;
+        if (entry.card.printings) {
+            entry.detail.appendChild(createPrintingContent(view.document, entry.card, view.options));
+        } else {
+            const content = createDetailContent(view.document, entry.card, view.options);
+            entry.images = content.images;
+            entry.detail.appendChild(content.list);
+            loadDetailImages(view, entry);
+        }
+    }
+
     function setExpanded(view, entry, open) {
         // 표시를 교체하기 전의 높이(전환 중이면 현재 프레임)를 시작점으로 사용합니다.
         const fromHeight = entry.content.getBoundingClientRect().height;
@@ -257,7 +267,7 @@
         if (!open && detail.contains(view.document.activeElement)) entry.button.focus({ preventScroll: true });
         syncPanels(entry);
         entry.item.classList.toggle('is-expanded', open);
-        if (open) loadDetailImages(view, entry);
+        if (open) ensureDetail(view, entry);
         updateConnections(view);
         const targetSize = entry.content.getBoundingClientRect();
         const toHeight = targetSize.height;
@@ -368,7 +378,7 @@
             views.set(container, view);
         }
         view.options = options;
-        const groups = groupRows(rows, options.compareRarity, options.identifyRow);
+        const groups = groupRows(rows, options.identifyRow);
         const cards = options.openStock ? groupByCard(groups) : groups;
         const keys = new Set(cards.map(card => card.key));
         view.entries.forEach((entry, key) => {
@@ -397,18 +407,15 @@
             entry.imageVersion++;
             entry.imagesStarted = false;
             entry.card = card;
+            entry.detail.replaceChildren();
+            entry.images = [];
             if (card.printings) {
                 entry.summary.textContent = '수록번호 ' + card.printings.length + '종';
-                entry.detail.replaceChildren(createPrintingContent(document, card, options));
-                entry.images = [];
             } else {
                 const count = card.locations.filter(Boolean).length;
                 entry.summary.textContent = '일러스트 ' + card.illustrations.length + '종 · ' + (count ? '보관 위치 ' + count + '곳' : '위치 미지정');
-                const content = createDetailContent(document, card, options);
-                entry.images = content.images;
-                entry.detail.replaceChildren(content.list);
-            if (entry.open) loadDetailImages(view, entry);
             }
+            if (entry.open) ensureDetail(view, entry);
             if (view.list.children[i] !== entry.item) view.list.insertBefore(entry.item, view.list.children[i] || null);
         });
         updateConnections(view);

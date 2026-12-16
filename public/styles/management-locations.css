@@ -7,7 +7,7 @@
     margin-bottom: 12px;
 }
 
-.manage-location-heading > h6 { margin: 0; }
+.manage-location-heading > h3 { margin: 0; }
 
 .manage-location-button {
     min-height: 44px;

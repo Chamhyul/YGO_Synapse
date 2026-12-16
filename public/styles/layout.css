@@ -1229,6 +1229,9 @@ html.is-mobile-device .manage-top-icon-button__surface {
 }
 
 .content-title {
+  margin: 1.0933333333rem 0 .656rem;
+  font-size: 1.64rem;
+  line-height: 1.1;
   font-weight: 800;
 }
 

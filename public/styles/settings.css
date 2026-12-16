@@ -292,6 +292,13 @@ input.account-card__nickname-input.ui-input--filled {
     padding-bottom: 30px;
 }
 
+.settings-provider-links__heading,
+.settings-data-actions__heading {
+    margin-top: .7666666667rem;
+    font-size: 1.15rem;
+    line-height: 1.1;
+}
+
 .settings-data-actions__heading {
     margin-bottom: 12px;
     padding-bottom: 8px;

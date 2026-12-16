@@ -346,7 +346,14 @@ test('구형 가져오기 변경분은 레어도 ID를 복구하고 메타데이
     assert.equal(f.backend.getInventoryRarityLabel('1'), '울트라 레어');
     assert.equal(f.backend.getInventoryRarityLabel('unmatched-rarity:1'), '1');
 
+    const before = f.backend.getInventoryLocations();
+    assert.equal(before, f.backend.getInventoryLocations());
+    assert.deepEqual(Array.from(before, place => place.amount), [2n, 7n]);
     const merged = await completeImport('cached-import', '30', 6);
+    const after = f.backend.getInventoryLocations();
+    assert.notEqual(after, before);
+    assert.deepEqual(Array.from(after, place => place.amount), [8n, 7n]);
+    assert.equal(before[0].amount, 2n);
     assert.equal(bootstrapReads, 1);
     assert.equal(merged.allCards.find(row => row[7] === 'cached-import')[2], '1');
     assert.equal(f.backend.inventoryArtworkUrl('4007','cached-import'), '/api/v2/artwork-sources/2.webp');

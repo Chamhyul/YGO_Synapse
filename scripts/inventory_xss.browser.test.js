@@ -14,7 +14,7 @@ test('가져오기/저장 문자열은 통계·자동완성·모바일 카드에
       const page = await browser.newPage(); await page.route('**/*', route => route.abort());
       const html = fs.readFileSync('public/index.html', 'utf8');
       const dashboard = html.slice(html.indexOf('<div id="form-inventory-dashboard"'), html.indexOf('<!-- 목록 탭 -->'));
-      await page.setContent(`<datalist id="loc-datalist"></datalist>${dashboard}<div id="cards"></div>`);
+      await page.setContent(`<div id="wrap-auto-loc"></div>${dashboard}<div id="cards"></div>`);
       const result = await page.evaluate(({ code, value }) => {
         window.__securitySignal = 0; window.UserStore = { user: { uid: 'synthetic-security-user' }, inventorySyncStatus: 'ready' }; window.UIStore = { mode: 'move' };
         window.IllustrationImages = { label: () => value }; window.getLocalizedRarity = v => v; window.compareRarity = () => 0;
@@ -23,7 +23,7 @@ test('가져오기/저장 문자열은 통계·자동완성·모바일 카드에
         window.eval(code); refreshLocalLookups(); updateDashboardStats();
         const data = { name: value, cardNo: value, rarity: value, loc: value, to: value, illustration: value, qty: 1 };
         document.getElementById('cards').innerHTML = getMobileCardHtml(0, 1, data);
-        return { option: document.querySelector('option').value, location: document.querySelector('#inv-location-stats .stat-name').textContent,
+        return { option: JSON.parse(document.querySelector('#wrap-auto-loc').dataset.options)[0].val, location: document.querySelector('#inv-location-stats .stat-name').textContent,
           rarity: document.querySelector('#inv-rarity-stats .stat-name').textContent, name: document.querySelector('.card-title-text').textContent,
           fields: ['name', 'no', 'illust', 'rare', 'loc', 'to'].map(key => document.querySelector(`[data-field="${key}"]`).value),
           unexpectedElements: document.querySelectorAll('img, svg, script').length };

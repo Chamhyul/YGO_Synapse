@@ -203,14 +203,13 @@ test('수록 ID가 없는 기존 조회는 번호로 합치고 위치·레어도
     ];
     input[6][4] = undefined;
     const before = structuredClone(input);
-    const grouped = groupRows(input, (a, b) => ['UR', 'N'].indexOf(a) - ['UR', 'N'].indexOf(b));
+    const grouped = groupRows(input);
     assert.deepEqual(grouped.map(card => card.number), ['SAMPLE-A', 'SAMPLE-B']);
     const card = grouped[0];
     assert.equal(card.total, 16);
     assert.equal(card.name, '한국 이름');
     assert.equal(card.cid, 'sample-cid');
     assert.deepEqual(card.locations, ['상자 A', '상자 B', '']);
-    assert.deepEqual(card.rarities, ['UR', 'N']);
     assert.deepEqual(card.illustrations.map(group => group.illustration), ['기본', '일러스트 2', '일러스트 10']);
     const detailRows = card.illustrations.flatMap(group => group.locations);
     assert.equal(detailRows.reduce((sum, item) => sum + item.total, 0), 16);
@@ -241,8 +240,9 @@ test('보유 상세는 같은 수록의 원문 표기를 합치고 동번호 다
     assert.deepEqual(entries.map(entry => entry.quantity.textContent), ['3장', '4장']);
     assert.notEqual(entries[0].button.getAttribute('aria-controls'), entries[1].button.getAttribute('aria-controls'));
     entries.forEach(entry => {
-        assert.equal(entry.detail.querySelectorAll('.owned-card__illustration-group').length, 1);
+        assert.equal(entry.detail.children.length, 0);
         entry.button.click();
+        assert.equal(entry.detail.querySelectorAll('.owned-card__illustration-group').length, 1);
     });
     await settleImages();
     assert.deepEqual(requestedItems, ['item-1', 'item-3']);
@@ -266,6 +266,9 @@ test('요약 내부에 일러스트별·위치별 상세를 배치하고 실제 
     assert.equal(entry.item.contains(entry.detail), true, '상세는 요약과 같은 카드 표면 안에 배치');
     assert.equal(entry.item.querySelector('table'), null);
     assert.deepEqual(entry.locations.querySelectorAll('.ui-chip').map(chip => chip.textContent), ['상자 A', '상자 B']);
+    assert.equal(entry.detail.children.length, 0);
+    assert.equal(f.calls.illustrations.length, 0, '닫힌 상세는 일러스트를 요청하지 않음');
+    entry.button.click();
     const groups = entry.detail.querySelectorAll('.owned-card__illustration-group');
     assert.equal(groups.length, 2);
     assert.ok(groups.every(group => group.tagName === 'LI'));
@@ -282,7 +285,6 @@ test('요약 내부에 일러스트별·위치별 상세를 배치하고 실제 
     }), '상세 위치 칩은 승인된 회색 배경·글자 색상 조합을 직접 사용');
     assert.ok(entry.locations.querySelectorAll('.ui-chip').every(chip => chip.classList.contains('color-tint-theme')), '접힌 요약 위치 칩의 독립된 기존 색상 조합은 보존');
     assert.ok(described.every(({ card }) => card.number === 'SAMPLE-A' && card.cid === 'sample-cid'));
-    assert.equal(f.calls.illustrations.length, 0, '닫힌 상세는 일러스트를 요청하지 않음');
 });
 
 test('번호·위치·일러스트·번역 레어도의 HTML은 DOM 삽입 대신 텍스트로 표시한다', () => {
@@ -294,6 +296,7 @@ test('번호·위치·일러스트·번역 레어도의 HTML은 DOM 삽입 대�
     const entry = view.entries.get(value);
     assert.equal(entry.item.querySelector('h3').textContent, value);
     assert.equal(entry.locations.querySelector('.ui-chip').textContent, value);
+    entry.button.click();
     assert.equal(entry.detail.querySelector('.owned-card__location-chip').textContent, value);
     assert.equal(entry.detail.querySelector('.owned-card__rarity-chip').textContent, `${value} • 2장`);
     assert.ok(f.container.querySelectorAll('img').every(image => image.classList.contains('owned-card__image')));
@@ -681,6 +684,8 @@ test('표시 언어 갱신은 열린 상세와 닫힌 요약의 표시 상태를
     assert.equal(closed.detail.hidden, true);
     assert.equal(closed.button.getAttribute('aria-expanded'), 'false');
     assert.equal(open.detail.querySelector('.owned-card__rarity-chip').textContent, '시크릿 레어 • 2장');
+    assert.equal(closed.detail.children.length, 0);
+    closed.button.click();
     assert.equal(closed.detail.querySelector('.owned-card__rarity-chip').textContent, '시크릿 레어 • 3장');
     open.button.click();
     f.flush();

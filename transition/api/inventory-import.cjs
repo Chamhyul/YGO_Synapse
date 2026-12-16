@@ -108,9 +108,11 @@ async function ensureInventoryLocations(client,uid,locationNames,locationKinds =
 }
 
 async function storeImportRows(client, uid, parsed, fromRevision, readItems) {
-  const { rows: [{ quantity }] } = await client.query(
-    'select coalesce(sum(quantity),0)::text as quantity from app.inventory_items where user_id=$1', [uid]);
-  if (BigInt(quantity) + BigInt(parsed.totalQty) > BigInt(Number.MAX_SAFE_INTEGER)) throw fail('QUANTITY_LIMIT', 409);
+  if (parsed.rows.length) {
+    const { rows: [{ quantity }] } = await client.query(
+      'select coalesce(sum(quantity),0)::text as quantity from app.inventory_items where user_id=$1', [uid]);
+    if (BigInt(quantity) + BigInt(parsed.totalQty) > BigInt(Number.MAX_SAFE_INTEGER)) throw fail('QUANTITY_LIMIT', 409);
+  }
   const variants = await resolveImportVariants(client,parsed.rows);
   const groups = new Map();
   for (const [index,row] of parsed.rows.entries()) {
@@ -127,8 +129,7 @@ async function storeImportRows(client, uid, parsed, fromRevision, readItems) {
   const added = await ensureInventoryLocations(client,uid,[...names],parsed.locationKinds);
 
   const rows = [...groups.values()];
-  const input = JSON.stringify(rows);
-  const { rows: saved } = await client.query(`
+  const saved = rows.length ? (await client.query(`
     with located as (
       select i.*,s.id as location_id,
         jsonb_build_object('name',i.name,'number',i.number,'rarity',i.rarity,'illustration',i.illustration) as original
@@ -151,14 +152,15 @@ async function storeImportRows(client, uid, parsed, fromRevision, readItems) {
       returning id,location_id,import_key
     )
     select w.id,i.key,i.location
-    from written w join input i on i.location_id=w.location_id and i.write_key=w.import_key`, [uid,input]);
+    from written w join input i on i.location_id=w.location_id and i.write_key=w.import_key`, [uid,JSON.stringify(rows)])).rows : [];
   if (saved.length !== rows.length) throw fail('IMPORT_RETRY_UNAVAILABLE', 503);
   const { rows:[{ revision }] } = await client.query(`
     update app.inventory_heads set revision=revision+1,next_location_number=next_location_number+$2
     where user_id=$1 returning revision::text`, [uid,added.length]);
 
   const byKey = new Map(saved.map(row => [JSON.stringify([row.key,row.location]),row.id]));
-  const byId = new Map((await readItems(client,saved.map(row=>row.id))).map(item=>[item.id,item]));
+  const written = saved.length ? await readItems(client,saved.map(row=>row.id)) : [];
+  const byId = new Map(written.map(item=>[item.id,item]));
   const items = [], importedItems = [];
   for (const row of rows) {
     const current = byId.get(byKey.get(JSON.stringify([row.key,row.location])));

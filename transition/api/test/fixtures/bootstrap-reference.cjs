@@ -24,7 +24,7 @@ module.exports=async function referenceBootstrap(db,uid){
    from app.user_subjects s left join app.user_profiles p on p.user_id=s.user_id left join app.inventory_heads h on h.user_id=s.user_id where s.user_id=$1`,[uid]);
   if(!state?.registered)throw Object.assign(Error('REGISTRATION_REQUIRED'),{status:403});
   const {userId,nickname,createdAt,revision,generation,inventoryState,hasProfile}=state;
-  const locations=(await client.query('select id,name,position from app.storage_locations order by position,id')).rows;
+  const locations=(await client.query('select id,name,position,is_deck as "isDeck" from app.storage_locations order by position,id')).rows;
   const items=(await client.query(itemSelect+' order by i.id')).rows;
   const summary=(await client.query(`select coalesce(sum(quantity),0)::text as quantity,count(*)::int as entries,count(distinct v.printing_id)::int as printings
    from app.inventory_items i left join catalog.printing_variants v on v.id=i.variant_id left join catalog.artwork_sources src on src.id=v.artwork_source_id`)).rows[0];

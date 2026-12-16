@@ -74,6 +74,8 @@ services:
       - ./supabase/migrations/20261119022651_catalog_pack_name_search.sql:/docker-entrypoint-initdb.d/99zzzzzzzz-catalog-pack-name-search.sql:ro
       - ./supabase/migrations/20261209074203_catalog_pack_release_date.sql:/docker-entrypoint-initdb.d/99zzzzzzzzz-catalog-pack-release-date.sql:ro
       - ./supabase/migrations/20261214051000_location_kind.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzz-location-kind.sql:ro
+      - ./test/location-role.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzzz-01-location-role.sql:ro
+      - ./supabase/migrations/20261216054500_location_update_grants.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzzz-02-location-grants.sql:ro
     tmpfs: [/var/lib/postgresql/data]
     networks: [isolated]
     healthcheck:

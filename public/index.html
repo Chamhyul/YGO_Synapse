@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <script src="backend/inventory-state.js?v=20261211-artwork-v2" defer></script>
     <script id="card-autocomplete-matching" src="card-name-autocomplete.js?v=20261209-shared-priority" defer></script>
-    <script src="backend/supabase.js?v=20261216-location-csv" defer></script>
+    <script src="backend/supabase.js?v=20261216-management-cleanup" defer></script>
     <!-- 기존 OAuth 복귀 주소는 유지하고, 팝업만 일반 앱 부팅 전에 분리한다. -->
     <script>
         (function () {
@@ -76,7 +76,7 @@
             document.head.append(usageScript, controllerScript);
         })();
     </script>
-    <link rel="preload" as="script" href="script.js?v=20261216-location-csv" fetchpriority="high">
+    <link rel="preload" as="script" href="script.js?v=20261216-management-cleanup" fetchpriority="high">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
@@ -180,20 +180,20 @@
     <link rel="stylesheet" href="styles/components.css?v=20261209-candidate-reveal-shadow-levels-8">
     <link rel="stylesheet" href="/styles/feedback.css?v=20261214-location-skeleton">
     <link rel="stylesheet" href="/styles/field-controls.css?v=20261125-search-text-dropdown-navigation">
-    <link rel="stylesheet" href="/styles/management.css?v=20261215-stock-action">
-    <link rel="stylesheet" href="/styles/management-locations.css?v=20261216-location-csv">
+    <link rel="stylesheet" href="/styles/management.css?v=20261216-management-cleanup">
+    <link rel="stylesheet" href="/styles/management-locations.css?v=20261216-semantics">
     <link rel="stylesheet" href="/styles/inventory-list.css?v=20261125-unused-css">
     <link rel="stylesheet" href="/styles/photo-analysis.css?v=20261130-desktop-columns">
     <link rel="stylesheet" href="styles/management-auto-location.css?v=20261214-field-focus">
     <link rel="stylesheet" href="styles/desktop-card-fields.css?v=20261215-stock-filled">
     <link rel="stylesheet" href="styles/card-row-actions.css?v=20261125-form-actions">
-    <link rel="stylesheet" href="styles/settings.css?v=20261210-settings-mobile-avatar-gap">
-    <link rel="stylesheet" href="styles/dashboard.css?v=20261125-shared-css">
+    <link rel="stylesheet" href="styles/settings.css?v=20261216-semantics">
+    <link rel="stylesheet" href="styles/dashboard.css?v=20261216-semantics">
     <link rel="stylesheet" href="styles/search.css?v=20261215-shell-focus">
     <link rel="stylesheet" href="styles/photo-card-ui.css?v=20261130-candidate-strip">
     <link rel="stylesheet" href="styles/search-results.css?v=20261214-location-cleanup">
     <link rel="stylesheet" href="styles/home.css?v=20261125-shared-css">
-    <link rel="stylesheet" href="styles/layout.css?v=20261214-location-cleanup">
+    <link rel="stylesheet" href="styles/layout.css?v=20261216-semantics">
     <link rel="stylesheet" href="styles/overlays.css?v=20261215-shell-focus">
     <link rel="stylesheet" href="styles/card-info-sheet.css?v=20261215-stock-remove">
     <link rel="stylesheet" href="styles/quantity-sheet.css?v=20261215-qty-opacity">
@@ -222,7 +222,6 @@
         })();
     </script>
 
-    <datalist id="loc-datalist"></datalist>
 
     <aside class="app-sidebar">
         <button type="button" class="ui-button app-navi-item color-navi app-navi-item--sidebar" onclick="switchToMode('home')" data-mode="home">
@@ -1613,7 +1612,7 @@
 
             <div id="app-page-manage" class="content-section centered-content-area" inert>
                 <div class="page-transition-inner">
-                    <h5 class="content-title">카드 관리</h5>
+                    <h2 class="content-title">카드 관리</h2>
                     <p class="content-subtitle">사용자가 보유한 카드
                         정보를
                         관리합니다.</p>
@@ -1851,7 +1850,7 @@
 
             <div id="app-page-inventory" class="content-section centered-content-area" inert>
                 <div class="centered-content-inner page-transition-inner">
-                    <h5 class="content-title">보유 현황</h5>
+                    <h2 class="content-title">보유 현황</h2>
                     <p class="content-subtitle">보유 중인 모든 카드 목록을 확인하고 관리합니다.</p>
 
                     <!-- 보유 현황 페이지 상단 광고 -->
@@ -1892,7 +1891,7 @@
                                 <div class="dashboard-details">
                                     <section class="dash-section" aria-labelledby="inv-location-heading">
                                         <div class="manage-location-heading">
-                                            <h6 id="inv-location-heading">보관 위치별 수량</h6>
+                                            <h3 id="inv-location-heading">보관 위치별 수량</h3>
                                             <a class="ui-link color-text-theme" href="#location">위치 관리</a>
                                         </div>
                                         <div id="inv-location-stats" data-session-panel class="stat-list color-surface-001 shape-rounded-lg">
@@ -1901,7 +1900,7 @@
                                         </div>
                                     </section>
                                     <section class="dash-section" aria-labelledby="inv-rarity-heading">
-                                        <h6 id="inv-rarity-heading">레어도별 수량</h6>
+                                        <h3 id="inv-rarity-heading">레어도별 수량</h3>
                                         <div id="inv-rarity-stats" data-session-panel class="stat-list color-surface-001 shape-rounded-lg">
                                             <div class="loading-spinner-small color-theme-002" role="img" aria-label="레어도별 수량 불러오는 중"></div>
                                             <div data-stat-content hidden></div>
@@ -2016,7 +2015,7 @@
 
             <div id="app-page-settings" class="content-section centered-content-area" inert>
                 <div class="page-transition-inner">
-                    <h5 class="content-title">환경 설정</h5>
+                    <h2 class="content-title">환경 설정</h2>
                     <p class="settings-intro color-text-001">계정 연결 및 데이터를 관리합니다.</p>
 
                     <div class="settings-container">
@@ -2030,7 +2029,7 @@
                             <div class="account-card__details" data-account="signed-out">
                                 <div class="account-card__login">
                                     <div class="account-card__login-copy">
-                                        <h6 class="account-card__title">로그인이 필요합니다</h6>
+                                        <h3 class="account-card__title">로그인이 필요합니다</h3>
                                         <p class="account-card__guide color-text-001">계정 연결 및 데이터 관리는 로그인 후 이용할 수 있습니다.</p>
                                     </div>
                                     <div class="account-card__sign-in">
@@ -2086,8 +2085,8 @@
 
 
                         <div id="settings-provider-links" class="settings-provider-links" hidden>
-                            <h6 class="settings-provider-links__heading border-section-000">
-                                계정 연결</h6>
+                            <h3 class="settings-provider-links__heading border-section-000">
+                                계정 연결</h3>
 
                             <div class="settings-provider-links__row border-section-001">
                                 <div class="settings-provider-links__name">
@@ -2132,8 +2131,8 @@
 
                         <fieldset id="settings-data-controls" class="settings-data-controls" aria-label="데이터 관리 및 위험 구역" disabled hidden>
                             <div class="settings-data-actions">
-                                <h6 class="settings-data-actions__heading border-section-000">
-                                    데이터 관리</h6>
+                                <h3 class="settings-data-actions__heading border-section-000">
+                                    데이터 관리</h3>
 
                                 <div class="settings-data-actions__row">
                                     <span class="settings-data-actions__description color-text-001">외부 데이터를 가져옵니다.</span>
@@ -2149,8 +2148,8 @@
                             </div>
 
                             <div>
-                                <h6 class="settings-data-actions__heading border-section-danger color-text-red">
-                                    위험 구역</h6>
+                                <h3 class="settings-data-actions__heading border-section-danger color-text-red">
+                                    위험 구역</h3>
 
                                 <div class="settings-data-actions__row">
                                     <span class="settings-data-actions__description color-text-001">서버에 등록된 카드 정보를 삭제합니다.</span>
@@ -2627,7 +2626,7 @@
     <script src="feedback.js?v=20261125-ui-standardization" defer></script>
     <script src="onboarding.js?v=20261216-location-csv" defer></script>
     <script src="illustration-images.js?v=20261216-location-csv" defer></script>
-    <script src="illustration-picker.js?v=20261216-location-csv" defer></script>
+    <script src="illustration-picker.js?v=20261216-management-cleanup" defer></script>
     <script src="photo-card-geometry.js?v=1" defer></script>
     <script src="photo-card-ui.js?v=20261130-candidate-strip-shadow-levels" defer></script>
     <script src="photo-card-search.js?v=20261208-cleanup" defer></script>
@@ -2641,7 +2640,7 @@
     <script src="spreadsheet-loader.js?v=1" defer></script>
     <script src="overlays.js?v=20261215-qty-scroll" defer></script>
     <script src="catalog-search.js?v=20261212-search-prepare-recent-kinds-shadow-levels" defer></script>
-    <script src="owned-cards.js?v=20261215-search-stock" defer></script>
+    <script src="owned-cards.js?v=20261216-management-cleanup" defer></script>
     <script src="auth-session.js?v=2" defer></script>
     <script src="authentication-result.js?v=3" defer></script>
     <script src="admin-session.js?v=5" defer></script>
@@ -2649,8 +2648,8 @@
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
     <script src="registration-lookup.js?v=20261205-catalog-identity" defer></script>
-    <script src="script.js?v=20261216-location-csv" defer></script>
-    <script src="management-locations.js?v=20261216-location-csv" defer></script>
+    <script src="script.js?v=20261216-management-cleanup" defer></script>
+    <script src="management-locations.js?v=20261216-semantics" defer></script>
   <template id="manage-location-card">
       <li class="manage-location-card color-surface-001 shape-rounded003 shadow-medium">
           <span class="manage-location-card__icon color-surface-002 color-text-theme shape-rounded002" aria-hidden="true">
@@ -2683,7 +2682,7 @@
           <div class="sheet-form-field">
             <label class="color-text-001" for="stock-sheet-illust">일러스트</label>
             <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000" data-field-wrap="illust">
-              <input class="custom-input browser-default" id="stock-sheet-illust" type="text" readonly role="button" aria-haspopup="dialog" aria-expanded="false">
+              <input class="custom-input browser-default" id="stock-sheet-illust" type="button" value="일러스트" aria-haspopup="dialog" aria-expanded="false">
               <span class="card-info-field-value" aria-hidden="true"></span>
               <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
             </div>
@@ -2691,7 +2690,7 @@
           <div class="sheet-form-field">
             <label class="color-text-001" for="stock-sheet-to">이동 위치</label>
             <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000" data-field-wrap="to">
-              <input class="custom-input browser-default move-card-to" id="stock-sheet-to" type="text" readonly role="button" aria-haspopup="dialog" placeholder="이동 위치">
+              <input class="custom-input browser-default move-card-to" id="stock-sheet-to" type="button" value="이동 위치" aria-haspopup="dialog" aria-controls="location-input-overlay">
               <span class="card-info-field-value" aria-hidden="true"></span>
               <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
             </div>
@@ -2761,7 +2760,7 @@
   <dl id="location-move-preview" class="location-summary location-stats color-surface-000 shape-rounded002" aria-label="일괄 이동 후 예상 결과" aria-live="polite" hidden>
       <div>
           <dt class="visually-hidden">위치 유형</dt>
-          <dd class="color-text-000"><span id="move-from-kind"></span><span class="location-move-arrow color-text-theme" aria-label="에서"></span><span id="move-to-kind"></span></dd>
+          <dd class="color-text-000"><span id="move-from-kind"></span><span class="location-move-arrow color-text-theme" role="img" aria-label="에서"></span><span id="move-to-kind"></span></dd>
       </div>
       <div><dt class="color-text-001">카드 종류</dt><dd class="color-text-000" id="move-types"></dd></div>
       <div><dt class="color-text-001">총 매수</dt><dd class="color-text-000" id="move-amount"></dd></div>

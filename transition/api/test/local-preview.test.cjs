@@ -34,6 +34,48 @@ test('로컬 자산을 그대로 제공하고 DB 연결·원격 요청 없이 �
   assert.equal(f.requests.length, 0);
 });
 
+test('정적 응답은 압축 선호도와 HEAD를 처리하고 같은 경로의 편집도 즉시 반영한다', async t => {
+  const f = await fixture(t);
+  const file = path.join(f.webRoot, 'example.js');
+  const original = 'const example = "한글";';
+  await fs.writeFile(file, original);
+  const get = (accept, method = 'GET') => fetch(f.origin + '/example.js', {
+    method, headers: { 'Accept-Encoding': accept }
+  });
+  for (const [accept, encoding] of [['gzip, br','br'], ['br;q=0.3, gzip','gzip'],
+    ['br;q=0, *;q=1','gzip'], ['identity',null], ['br;q=0, gzip;q=0',null]]) {
+    const response = await get(accept);
+    assert.equal(response.headers.get('content-encoding'), encoding);
+    assert.equal(response.headers.get('vary'), 'Accept-Encoding');
+    assert.equal(await response.text(), original);
+    const head = await get(accept, 'HEAD');
+    assert.equal(head.headers.get('content-encoding'), encoding);
+    assert.equal(head.headers.get('content-length'), response.headers.get('content-length'));
+    assert.equal(await head.text(), '');
+  }
+  const edited = original.replace('한글', '수정');
+  await fs.writeFile(file, edited);
+  assert.equal(await (await get('br')).text(), edited);
+  for (const ext of ['ttf','svg','wasm','woff2','png']) {
+    await fs.writeFile(path.join(f.webRoot, 'sample.' + ext), 'sample');
+    const response = await fetch(f.origin + '/sample.' + ext, { headers: {'Accept-Encoding':'br'} });
+    assert.equal(response.headers.get('content-encoding'), ['woff2','png'].includes(ext) ? null : 'br');
+    assert.equal(await response.text(), 'sample');
+  }
+});
+
+test('공개 Firebase SDK는 상류의 압축 바이트와 헤더를 보존한다', async t => {
+  const data = gzipSync('sdk');
+  const f = await fixture(t, () => assert.fail('자동 해제 경로'), (_, {headers}) => {
+    assert.equal(headers['Accept-Encoding'], 'gzip');
+    return new Response(data, {headers:{'Content-Encoding':'gzip','Content-Length':String(data.length)}});
+  });
+  const response = await fetch(f.origin + '/__/firebase/13.0.0/firebase-auth-compat.js', {headers:{'Accept-Encoding':'gzip'}});
+  assert.equal(response.headers.get('content-encoding'), 'gzip');
+  assert.equal(response.headers.get('content-length'), String(data.length));
+  assert.equal(await response.text(), 'sdk');
+});
+
 test('앱 초기 스타일은 적용 순서와 편집 내용을 보존하며 묶어서 전송한다', async t => {
   const f = await fixture(t, () => { throw Error('원격 자산 요청 금지'); });
   const markup = '<!-- local-preview:styles -->\n'
@@ -47,6 +89,9 @@ test('앱 초기 스타일은 적용 순서와 편집 내용을 보존하며 묶
   assert.match(first, /^\/styles\/local-preview-[a-f0-9]{20}\.css$/);
   const stylesheet = await fetch(f.origin + first, { headers: { 'accept-encoding': 'gzip' } });
   assert.equal(stylesheet.headers.get('content-encoding'), 'gzip');
+  const br = await fetch(f.origin + first, { headers: { 'accept-encoding': 'br, gzip' } });
+  assert.equal(br.headers.get('content-encoding'), 'br');
+  assert.equal(await br.text(), 'body { color: red; }\nbody { color: blue; }');
   assert.equal(await stylesheet.text(), 'body { color: red; }\nbody { color: blue; }');
   await fs.writeFile(second, 'body { color: green; }');
   const changed = extract(await (await fetch(f.origin + '/index.html')).text());

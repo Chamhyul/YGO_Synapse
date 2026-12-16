@@ -622,7 +622,7 @@ function inventoryFixture(mobile=false) {
 test('보유 이름 체크박스는 닫기에 미반영하고 빈 선택과 전체 선택을 구분한다',()=>{
  const {c,body}=inventoryFixture();c.openGridFilter(null,0);
  let root=body.querySelector('#inventory-filter-popup');let inputs=root.querySelectorAll('input');
- inputs.forEach(input=>{input.checked=false;input.onchange?.();});c.closeGridFilter();assert.deepEqual(c.inventoryGridState.filters,{});
+ inputs.forEach(input=>{input.checked=false;input.onchange?.();});c.closeInventoryFilter();assert.deepEqual(c.inventoryGridState.filters,{});
  c.openGridFilter(null,0);root=body.querySelector('#inventory-filter-popup');inputs=root.querySelectorAll('input');
  inputs.filter(input=>input.type==='checkbox').forEach(input=>{input.checked=false;input.onchange();});
  root.querySelector('#inventory-filter-apply').click();assert.equal(c.inventoryGridState.filters[0].size,0);

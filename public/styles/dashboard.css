@@ -15,7 +15,12 @@
   text-align: left;
 }
 
-.dash-section h6 {
+.dash-section > h3 {
+  margin-top: .7666666667rem;
+}
+
+.dash-section h3 {
+  line-height: 1.1;
   font-size: 1rem;
   font-weight: 700;
   margin-bottom: 12px;

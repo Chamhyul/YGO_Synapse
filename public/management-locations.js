@@ -114,11 +114,14 @@
         closeManagedSheet(locationOverlay);
     }
     function showValue(input, value) {
-        input.value = value;
-        input.nextElementSibling.textContent = value || input.placeholder;
+        const label = input.labels[0].textContent;
+        input.value = value || label;
+        input.nextElementSibling.textContent = input.value;
+        input.setAttribute('aria-label', value ? `${label} ${value}` : label);
     }
     function bindField(input, open) {
         input.parentElement.onclick = open;
+        if (input.type === 'button') return;
         input.onkeydown = event => {
             if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();
@@ -131,8 +134,12 @@
     const nameList = element('location-name-list');
     const editingName = () => fieldTrigger === name;
 
+    const suggestedNames = new WeakMap();
     // 같은 유형과 접두어의 끝 두 번호가 연속일 때만 다음 이름을 제안한다.
     function nextNames(isDeck, source = locations) {
+        // 인벤토리가 변경되면 새 위치 배열이 전달되므로 이전 추천도 함께 만료된다.
+        const cached = suggestedNames.get(source);
+        if (cached?.has(isDeck)) return cached.get(isDeck);
         const groups = new Map();
         const taken = new Set(source.map(place => normalize(place.name).toLowerCase()));
         for (const place of source) {
@@ -154,6 +161,9 @@
             if (candidate.length > name.maxLength || taken.has(candidate.toLowerCase())) continue;
             taken.add(candidate.toLowerCase());
             suggestions.push({name: candidate, isDeck, suggested: true});
+        }
+        if (Object.isFrozen(source)) {
+            suggestedNames.set(source, (cached || new Map()).set(isDeck, suggestions));
         }
         return suggestions;
     }
@@ -281,7 +291,7 @@
         locationInput.setAttribute('aria-label', label);
         locationOverlay.setAttribute('aria-label', label);
         locationInput.maxLength = editing ? name.maxLength : 80;
-        locationInput.value = trigger.value;
+        locationInput.value = trigger === mobileTarget && !stockTarget.value ? '' : trigger.value;
         nameList.hidden = !editing;
         targetList.hidden = editing;
         fieldTrigger = trigger;
@@ -568,11 +578,18 @@
         closeOptions();
         if (fieldTrigger) dismissInput();
         if (stockSheet) closeQtyOverlay();
-        hidePanel(stockPopup, stockBackdrop);
-        stockAnchor.setAttribute('aria-expanded', 'false');
-        if (restoreFocus) stockAnchor.focus({preventScroll: true});
-        else if (document.activeElement === stockAnchor) stockAnchor.blur();
+        const anchor = stockAnchor;
         stockAnchor = null;
+        hidePanel(stockPopup, stockBackdrop, () => {
+            if (stockAnchor) return;
+            stockForm.onsubmit = artChoice.onchange = null;
+            mobileArt.parentElement.onclick = mobileArt.onkeydown = null;
+            for (const id of ['stock-list', 'stock-move', 'stock-delete']) element(id).onclick = null;
+            for (const node of [gallery, artChoice, stockTarget, stockOptions, artOptions, targetList]) node.replaceChildren();
+        });
+        anchor.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) anchor.focus({preventScroll: true});
+        else if (document.activeElement === anchor) anchor.blur();
     }
     const stockPlacement = { fitBelow: true };
     document.addEventListener('pointerdown', event => {
@@ -631,17 +648,7 @@
             const item = document.createElement('li');
             const info = AppBackend.inventoryArtworkInfo(printing.cid, itemId) || {status:'error'};
             const label = IllustrationImages.editionLabel(info, art);
-            const preview = document.createElement('span');
-            preview.className = 'illustration-picker-preview shape-rounded002 color-text-001';
-            if (info.url) {
-                const image = new Image();
-                image.alt = '';
-                image.onerror = () => image.replaceWith('이미지 없음');
-                image.src = info.url;
-                preview.append(image);
-            } else preview.textContent = '이미지 없음';
-            if (info.overframe) preview.append(IllustrationImages.createOverframeChip(document));
-            item.append(preview, IllustrationPicker.createCaption(label, qty));
+            IllustrationPicker.appendArtwork(item, label, qty, info);
             gallery.append(item);
             artChoice.add(new Option(label, key));
             return {index, val:art, editionLabel:label, qty, info};
@@ -745,7 +752,6 @@
                 closeStock(false);
                 applyUserData(data, {includeSettings:false});
                 syncCounter++;
-                render();
                 if (data.operationResults?.length === requests.length && data.operationResults.every(r => r.status === 'success'))
                     showToast(moving ? '카드를 이동했습니다.' : '카드를 제거했습니다.', '');
                 else showToast('처리되지 않은 카드가 있습니다. 보유 수량을 다시 확인해 주세요.', 'toast-warn');
@@ -920,7 +926,10 @@
     }
     function handleRoute() {
         if (UIStore.mode !== 'location' || !/^#location(?:\/|$)/.test(window.location.hash)) return false;
-        if (UserStore.user && UserStore.inventorySyncStatus === 'ready') render(true);
+        if (UserStore.user && UserStore.inventorySyncStatus === 'ready') {
+            if (lastOwner === UserStore.user && revision != null && revision === AppBackend.inventoryState.revision) syncRoute(true);
+            else render(true);
+        }
         return true;
     }
     back.onclick = () => {
@@ -1023,18 +1032,29 @@
             if (!next) close();
             else { current = next; closeStock(false); renderDetail(next); }
         }
-        const cards = document.createDocumentFragment();
-        for (const location of locations) {
-            const card = template.content.firstElementChild.cloneNode(true);
-            card.dataset.locationId = location.id;
-            paintSymbol(card.querySelector('.manage-location-card__icon i'), location);
-            card.querySelector('h3').textContent = location.name;
-            card.querySelector('strong').textContent = count(location.amount);
-            card.querySelector('.location-kind').textContent = location.isDeck ? '덱' : '보관함';
-            card.querySelector('.location-open').setAttribute('aria-label', location.name + ' 상세 보기');
-            cards.append(card);
-        }
-        list.replaceChildren(cards);
+        const existing = new Map([...list.children].map(card => [card.dataset.locationId, card]));
+        locations.forEach((location, index) => {
+            const id = String(location.id);
+            const card = existing.get(id) || template.content.firstElementChild.cloneNode(true);
+            existing.delete(id);
+            if (card.dataset.locationId !== id) card.dataset.locationId = id;
+            const kind = kindLabel(location);
+            const label = card.querySelector('.location-kind');
+            if (label.textContent !== kind) {
+                paintSymbol(card.querySelector('.manage-location-card__icon i'), location);
+                label.textContent = kind;
+            }
+            const heading = card.querySelector('h3');
+            if (heading.textContent !== location.name) {
+                heading.textContent = location.name;
+                card.querySelector('.location-open').setAttribute('aria-label', location.name + ' 상세 보기');
+            }
+            const amount = card.querySelector('strong');
+            const value = count(location.amount);
+            if (amount.textContent !== value) amount.textContent = value;
+            if (list.children[index] !== card) list.insertBefore(card, list.children[index] || null);
+        });
+        for (const card of existing.values()) card.remove();
         if (ready) syncRoute(animate);
     }
 
@@ -1281,7 +1301,6 @@
             }
             applyUserData(inventory, {includeSettings:false});
             syncCounter++;
-            render();
             if (UIStore.mode === 'location') {
                 (current ? more : add).focus({preventScroll:true});
                 showToast(mergeTarget ? '보관 위치를 통합했습니다.' : successMessages[operation], '');

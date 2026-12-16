@@ -45,6 +45,26 @@
         return caption;
     }
 
+    function showPreview(preview, result) {
+        if (result.status === 'loaded' && result.url) {
+            const image = document.createElement('img');
+            image.alt = '';
+            image.onerror = () => image.replaceWith(document.createTextNode('이미지 없음'));
+            image.src = result.url;
+            preview.replaceChildren(image);
+        } else preview.textContent = '이미지 없음';
+        if (result.overframe) preview.append(IllustrationImages.createOverframeChip(document));
+    }
+
+    function appendArtwork(container, label, qty, result) {
+        const preview = document.createElement('span');
+        preview.className = 'illustration-picker-preview shape-rounded002 color-text-001';
+        if (result) showPreview(preview, result);
+        else preview.textContent = '불러오는 중…';
+        container.append(preview, createCaption(label, qty));
+        return preview;
+    }
+
     function open({ anchor, cid, options, value, onSelect, mobile = false, loadPreview = opt => IllustrationImages.preload(cid, opt.val) }) {
         if (options.length < 2 || returningHistory) return;
         if (active?.anchor === anchor) return;
@@ -99,10 +119,7 @@
             const accessibleLabel = opt.qty == null ? label : label + ' · ' + opt.qty + '장';
             button.setAttribute('aria-label', accessibleLabel);
             button.setAttribute('aria-pressed', String(selected));
-            const preview = document.createElement('span');
-            preview.className = 'illustration-picker-preview shape-rounded002 color-text-001';
-            preview.textContent = '불러오는 중…';
-            button.append(preview, createCaption(label, opt.qty));
+            const preview = appendArtwork(button, label, opt.qty);
             button.onclick = () => {
                 close();
                 onSelect(opt);
@@ -110,17 +127,8 @@
             grid.append(button);
             Promise.resolve(loadPreview(opt)).then(result => {
                 if (active !== state) return;
-                if (result.status !== 'loaded') {
-                    preview.textContent = '이미지 없음';
-                } else {
-                    const image = document.createElement('img');
-                    image.alt = '';
-                    image.src = result.url;
-                    image.onerror = () => { image.replaceWith(document.createTextNode('이미지 없음')); };
-                    preview.replaceChildren(image);
-                }
+                showPreview(preview, result);
                 if (result.overframe) {
-                    preview.append(IllustrationImages.createOverframeChip(document));
                     button.setAttribute('aria-label', `${accessibleLabel} 오버프레임`);
                 }
             });
@@ -178,5 +186,5 @@
     document.addEventListener('pointerdown', event => {
         if (active && !active.mobile && !active.root.contains(event.target) && !active.anchor.closest('.custom-select-wrapper')?.contains(event.target)) close(false, false);
     }, true);
-    window.IllustrationPicker = { open, close, createCaption };
+    window.IllustrationPicker = { open, close, appendArtwork };
 })();

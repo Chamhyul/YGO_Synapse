@@ -80,7 +80,8 @@ function fixture() {
       },
       focus() { if (this.isConnected && !this.disabled && !this.closest('[inert], [hidden]') && this.getClientRects().length) document.activeElement = this; },
       blur() { if (document.activeElement === this) document.activeElement = document.body; this.onblur?.(); },
-      click() { this.onclick?.(); }, select() {}, addEventListener() {},
+      remove() { const rows = this.parentNode.children; rows.splice(rows.indexOf(this), 1); this.parentNode = null; },
+      click() { this.onclick?.({target:this}); this.parentNode?.onclick?.({target:this}); }, select() {}, addEventListener() {},
     };
     if (id) node.id = id;
     parent?.appendChild(node);
@@ -122,14 +123,14 @@ function fixture() {
 
   let frameId = 0, timerId = 0;
   const frames = new Map(), timers = new Map(), cancelledFrames = new Set(), cancelledTimers = new Set();
-  const calls = { displays: [], recalcs: [], suggestions: [], renders: 0, illustrationClose: 0 };
+  const calls = { displays: [], suggestions: [], renders: 0, illustrationClose: 0 };
   const c = vm.createContext({
     document, console, UIStore: { mode: 'add' },
     IllustrationPicker: { close() { calls.illustrationClose++; } },
     getDesktopCardData: row => ({ name: '카드', qty: '2' }), restoreDesktopDropdownOptions() {},
     updateBottomSheetClearButtons() {}, updateSheetDropdownState() {}, showOverlaySuggestions: query => calls.suggestions.push(query),
     updateMobileCardDisplay: row => calls.displays.push(row),
-    recalcSiblingRowQtys: row => calls.recalcs.push(row), renderMobileCards: () => calls.renders++,
+    renderMobileCards: () => calls.renders++,
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },
     cancelAnimationFrame: id => cancelledFrames.add(id),
     setTimeout(fn, delay) { timers.set(++timerId, { fn, delay }); return timerId; },
@@ -148,7 +149,7 @@ function fixture() {
     'isManagedSheetOpen', 'resetSheetAnimation', 'openManagedSheet', 'closeManagedSheet', 'getActiveMobileListContainer', 'returnEditingFields',
     'closeEntrySheetChildren', 'handleManagedSheetKeydown', 'getQueryTarget',
     'openEditBottomSheet', 'closeEntryBottomSheet', 'openSheetOverlay', 'openSheetInputOverlay', 'closeSheetOverlay', 'closeSheetDropdownSelect',
-    'activeQtyInput', 'getCurrentMaxQty', 'setQtyPickerItemSelected', 'openQtyOverlay', 'closeQtyOverlay', 'renderQtyWheel', 'handleQtyPickerScroll', 'selectQtyFromPicker',
+    'activeQtyInput', 'getCurrentMaxQty', 'setQtyPickerItemSelected', 'updateQtySelection', 'openQtyOverlay', 'closeQtyOverlay', 'renderQtyWheel', 'handleQtyPickerScroll', 'selectQtyFromPicker',
     'startQtyInlineInput', 'finishQtyInlineInput',
   ].map(functionSource).join('\n'), c);
   const flushFrames = () => { for (const [id, fn] of [...frames]) { frames.delete(id); if (!cancelledFrames.has(id)) fn(); } };
@@ -292,13 +293,13 @@ test('수량 시트는 처음 닫을 때만 값을 확정하고 중복 닫기로
   f.c.selectQtyFromPicker(5);
   f.c.closeQtyOverlay();
   assert.equal(inputs.qty.value, '5');
-  const mutations = f.calls.displays.length + f.calls.recalcs.length + f.calls.renders;
+  const mutations = f.calls.displays.length + f.calls.renders;
   f.c.selectQtyFromPicker(6);
   f.c.closeQtyOverlay();
   f.flushTimers();
   f.c.closeQtyOverlay();
   assert.equal(inputs.qty.value, '5');
-  assert.equal(f.calls.displays.length + f.calls.recalcs.length + f.calls.renders, mutations);
+  assert.equal(f.calls.displays.length + f.calls.renders, mutations);
 });
 
 test('편집 중 모드가 바뀌어도 입력 노드는 새 목록의 같은 인덱스가 아닌 원래 소유 행으로 돌아간다', () => {
@@ -314,7 +315,7 @@ test('편집 중 모드가 바뀌어도 입력 노드는 새 목록의 같은 �
   assert.equal(other.fields.parentNode, other.row);
   assert.equal(original.inputs.qty.value, '4');
   assert.equal(other.inputs.qty.value, '2');
-  assert.equal(f.calls.recalcs.at(-1), original.row);
+  assert.ok(f.calls.displays.includes(original.row));
   assert.equal(original.row.querySelector('[data-field="name"]'), original.inputs.name);
 });
 
@@ -547,7 +548,7 @@ test('수량 휠의 방향키·Home·End와 Enter 인라인 편집 후 Escape �
   f.flushFrames();
   for (const [key, expected] of [['End', 7], ['ArrowUp', 6], ['Home', 1]]) {
     const selected = f.picker.querySelector('.qty-picker-selected');
-    selected.onkeydown(keyEvent(key, selected));
+    f.picker.onkeydown(keyEvent(key, selected));
     const current = f.picker.querySelector('.qty-picker-selected');
     assert.equal(Number(current.dataset.val), expected);
     assert.equal(f.document.activeElement, current);
@@ -599,4 +600,23 @@ test('빠르게 다시 연 동적 시트는 이전 종료 콜백으로 제거되
   assert.equal(f.c.isManagedSheetOpen(sheet), true);
   f.c.closeManagedSheet(sheet, { onClose() { removed++; } }); f.flushTimers();
   assert.equal(removed, 1);
+});
+
+test('수량 시트를 다시 열면 같은 행을 재사용하고 범위가 좁아져도 선택과 탭 순서를 일치시킨다', () => {
+  const f = fixture(), {inputs} = f.makeRow('general', '99');
+  f.c.openEditBottomSheet(0);
+  f.flushFrames();
+  f.c.openQtyOverlay('97');
+  f.flushFrames();
+  const first = f.picker.children[0];
+  f.c.closeQtyOverlay();
+  f.flushTimers();
+  inputs.qty.setAttribute('max', '5');
+  f.c.openQtyOverlay('97');
+  f.flushFrames();
+  assert.equal(f.picker.children[0], first);
+  assert.equal(f.picker.children.length, 5);
+  assert.deepEqual(f.picker.children.filter(item => item.tabIndex === 0).map(item => Number(item.dataset.val)), [5]);
+  f.picker.children[1].click();
+  assert.equal(Number(f.picker.querySelector('.qty-picker-selected').dataset.val), 2);
 });
