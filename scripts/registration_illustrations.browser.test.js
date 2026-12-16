@@ -480,8 +480,9 @@ async function managementFixture(browser, mode) {
     assert.deepEqual(errors, []);
     await page.evaluate(mode => {
         UIStore.mode = mode;
+        // 화면 너비가 바뀌면 공지 접근성 처리기도 실행되므로 실제 모달을 유지한다.
         document.body.replaceChildren(document.getElementById(`desktop-cards-list-${mode}`),
-            document.getElementById(`mobile-cards-list-${mode}`));
+            document.getElementById(`mobile-cards-list-${mode}`), document.getElementById('notice-modal'));
         window.callApi = async () => ({ success: true });
         window.AppOverlays = { openPopup() {}, placePopup() {}, closePopup(panel, done) { done(); } };
         IllustrationImages.preloadCard = () => {};
@@ -528,8 +529,10 @@ for (const mode of ['move', 'discard']) {
                     data.managementSelection?.variantId, row.querySelector('[data-field="qty"]').max];
             }, mobile);
             assert.deepEqual(restored, ['TEST-KR002', '3', 'UR', 'B', 2, 'v4', '4']);
+            // 미디어 쿼리 변경 이벤트가 처리된 뒤 페이지 오류를 검사한다.
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
+            assert.deepEqual(errors, []);
         }
-        assert.deepEqual(errors, []);
     });
 
     test(`데스크톱 ${mode} 번호 표기별 단일 일러스트 자동 선택과 수량`, async browser => {
@@ -562,10 +565,11 @@ for (const mode of ['move', 'discard']) {
             return row;
         }
         const row = await selectVariant(' TeSt-kr002 ');
-        assert.deepEqual(await optionValues(row, 'loc'), ['A', 'B']);
         await row.locator('[data-field="loc"]').click();
-        assert.deepEqual(await optionValues(row, 'loc'), ['A', 'B']);
-        await page.locator('.custom-options.active [data-val="B"]').click();
+        const locations = page.locator('.custom-options.active [data-val]:visible');
+        const quantityLabel = mode === 'move' ? '잔여' : '보유';
+        assert.deepEqual(await locations.allTextContents(), [`A (${quantityLabel}: 3)`, `B (${quantityLabel}: 4)`]);
+        await locations.filter({ hasText: /^B / }).click();
         assert.equal(await row.locator('[data-field="qty"]').getAttribute('max'), '4');
         assert.deepEqual(await row.evaluate(el => getDesktopCardData(el).managementSelection),
             { loc: 'B', variantId: 'v4', locationId: 'b' });
