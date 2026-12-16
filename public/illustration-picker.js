@@ -32,6 +32,19 @@
         }
     }, true);
 
+    function createCaption(label, qty) {
+        const caption = document.createElement('span');
+        caption.className = 'illustration-picker-caption';
+        caption.textContent = label;
+        if (qty != null) {
+            const count = document.createElement('span');
+            count.className = 'illustration-picker-count';
+            count.textContent = qty + '장';
+            caption.append(count);
+        }
+        return caption;
+    }
+
     function open({ anchor, cid, options, value, onSelect, mobile = false, loadPreview = opt => IllustrationImages.preload(cid, opt.val) }) {
         if (options.length < 2 || returningHistory) return;
         if (active?.anchor === anchor) return;
@@ -46,7 +59,7 @@
             root.hidden = true;
         }
         const panel = document.createElement('section');
-        panel.className = 'illustration-picker-panel ui-overlay__panel color-surface-001 color-text-001 ' + (mobile ? 'ui-overlay--sheet shape-rounded-lg shadow-mobile-sheet' : 'ui-overlay--popup shape-rounded003 shadow-medium');
+        panel.className = 'illustration-picker-panel ui-overlay__panel color-surface-001 color-text-001 ' + (mobile ? 'ui-overlay--sheet shape-rounded-lg shadow-mobile-sheet' : 'ui-overlay--popup shape-rounded003 shadow-large');
         panel.setAttribute('role', 'dialog');
         panel.setAttribute('aria-label', '일러스트 선택');
         if (mobile) panel.setAttribute('aria-modal', 'true');
@@ -80,18 +93,16 @@
         const buttons = options.map(opt => {
             const button = document.createElement('button');
             button.type = 'button';
-            const selected = IllustrationImages.ciidValue(opt.val) === IllustrationImages.ciidValue(value);
+            const selected = opt.selected ?? (IllustrationImages.ciidValue(opt.val) === IllustrationImages.ciidValue(value));
             button.className = 'illustration-picker-option ui-button shape-rounded003 ' + (selected ? 'color-tint-theme' : 'color-type001');
-            const label = IllustrationImages.label(opt.val) || opt.text;
-            button.setAttribute('aria-label', label);
+            const label = opt.editionLabel || IllustrationImages.label(opt.val) || opt.text;
+            const accessibleLabel = opt.qty == null ? label : label + ' · ' + opt.qty + '장';
+            button.setAttribute('aria-label', accessibleLabel);
             button.setAttribute('aria-pressed', String(selected));
             const preview = document.createElement('span');
             preview.className = 'illustration-picker-preview shape-rounded002 color-text-001';
             preview.textContent = '불러오는 중…';
-            const caption = document.createElement('span');
-            caption.className = 'illustration-picker-caption';
-            caption.textContent = label;
-            button.append(preview, caption);
+            button.append(preview, createCaption(label, opt.qty));
             button.onclick = () => {
                 close();
                 onSelect(opt);
@@ -101,16 +112,16 @@
                 if (active !== state) return;
                 if (result.status !== 'loaded') {
                     preview.textContent = '이미지 없음';
-                    return;
+                } else {
+                    const image = document.createElement('img');
+                    image.alt = '';
+                    image.src = result.url;
+                    image.onerror = () => { image.replaceWith(document.createTextNode('이미지 없음')); };
+                    preview.replaceChildren(image);
                 }
-                const image = document.createElement('img');
-                image.alt = '';
-                image.src = result.url;
-                image.onerror = () => { preview.textContent = '이미지 없음'; };
-                preview.replaceChildren(image);
                 if (result.overframe) {
                     preview.append(IllustrationImages.createOverframeChip(document));
-                    button.setAttribute('aria-label', `${label} 오버프레임`);
+                    button.setAttribute('aria-label', `${accessibleLabel} 오버프레임`);
                 }
             });
             return button;
@@ -131,7 +142,6 @@
         document.body.append(root);
         if (mobile) history.pushState({ ...history.state, illustrationPicker: true }, '');
         anchor.setAttribute('aria-expanded', 'true');
-        state.position();
         window.addEventListener('resize', state.position);
         window.addEventListener('scroll', state.position, true);
         window.visualViewport?.addEventListener('resize', state.position);
@@ -155,8 +165,12 @@
             }
         });
         const initialFocus = buttons.find(button => button.getAttribute('aria-pressed') === 'true') || buttons[0];
-        if (mobile) window.openManagedSheet(root, { backdrop, trigger: anchor, initialFocus, onDismiss: close });
-        else {
+        if (mobile) {
+            window.openManagedSheet(root, { backdrop, trigger: anchor, initialFocus, onDismiss: close });
+        }
+        // 시트가 hidden 상태에서 벗어난 직후 실제 너비로 열 수를 정한다.
+        state.position();
+        if (!mobile) {
             window.AppOverlays.openPopup(panel, anchor);
             initialFocus.focus({ preventScroll: true });
         }
@@ -164,5 +178,5 @@
     document.addEventListener('pointerdown', event => {
         if (active && !active.mobile && !active.root.contains(event.target) && !active.anchor.closest('.custom-select-wrapper')?.contains(event.target)) close(false, false);
     }, true);
-    window.IllustrationPicker = { open, close };
+    window.IllustrationPicker = { open, close, createCaption };
 })();

@@ -109,7 +109,7 @@ for(const [problem,initialData] of [
  }finally{await f.close();}
 });
 
-test('기존 세션은 새로고침 시 로딩을 표시하고 로그아웃하면 표시값을 지운다', async () => {
+test('기존 세션은 새로고침 시 화면을 가리지 않고 복원한 뒤 로그아웃하면 표시값을 지운다', async () => {
  const f = await fixture({restore:true, realInitialLoading:true, openModal:false});
  try {
   await ready(f);
@@ -119,12 +119,13 @@ test('기존 세션은 새로고침 시 로딩을 표시하고 로그아웃하�
    UserStore.isInitialSyncDone = true;
    checkAndHideInitialLoading();
   });
-  assert.equal(await f.page.locator('#loading-overlay').isVisible(), true);
-  assert.equal(await f.page.locator('#loading-text').innerText(), '로그인 상태 확인 중...');
+  assert.equal(await f.page.locator('#loading-overlay').isVisible(), false);
+  assert.equal(await f.page.evaluate(() => AppBackend.restoringSession), true);
   f.releaseServerPrepare();
   await ready(f);
   await f.page.evaluate(() => fixture.signOut());
-  assert.equal(await f.page.evaluate(() => AppBackend.showSessionLoading), false);
+  assert.equal(await f.page.evaluate(() => AppBackend.restoringSession), false);
+  assert.equal(await f.page.evaluate(() => localStorage.getItem('ygo_synapse_session_hint')), null);
  } finally { await f.close(); }
 });
 

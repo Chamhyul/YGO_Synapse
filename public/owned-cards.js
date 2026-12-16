@@ -27,8 +27,9 @@
             card.locations.add(location);
             if (rarity) card.rarities.add(rarity);
             if (!card.illustrations.has(artworkKey)) {
-                card.illustrations.set(artworkKey, { illustration, itemId: identity?.itemId, locations: new Map() });
+                card.illustrations.set(artworkKey, { rows: [], illustration, itemId: identity?.itemId, locations: new Map() });
             }
+            card.illustrations.get(artworkKey).rows.push(row);
             const { locations } = card.illustrations.get(artworkKey);
             if (!locations.has(location)) locations.set(location, { location, total: 0, quantities: new Map() });
             const item = locations.get(location);
@@ -55,6 +56,62 @@
         return el;
     }
 
+    // 위치 하나로 한정한 수록판들을 카드별로 묶는다. 같은 그림도 수록번호별로 따로 집계한다.
+    function groupByCard(printings) {
+        const cards = new Map();
+        for (const printing of printings) {
+            if (!cards.has((printing.cid || printing.name))) cards.set((printing.cid || printing.name), {
+                key: (printing.cid || printing.name), cid: (printing.cid || printing.name), name: printing.name,
+                number: printing.name, total: 0, printings: []
+            });
+            const card = cards.get((printing.cid || printing.name));
+            card.total += printing.total;
+            card.printings.push(printing);
+        }
+        return [...cards.values()];
+    }
+
+    function bindStockChip(button, open) {
+        button.type = 'button';
+        button.setAttribute('aria-haspopup', 'dialog');
+        button.setAttribute('aria-controls', 'stock-popup');
+        button.setAttribute('aria-expanded', 'false');
+        button.addEventListener('click', open);
+    }
+
+    function createPrintingContent(document, card, options) {
+        const list = element(document, 'ul', 'owned-card__details');
+        list.setAttribute('aria-label', card.name + ' 수록번호별 보유 상세');
+        for (const printing of card.printings) {
+            const section = element(document, 'li', 'stock-printing');
+            const heading = element(document, 'h4', 'color-text-000', printing.number);
+            heading.append(element(document, 'small', 'color-text-001', `일러스트 ${printing.illustrations.length}종`),
+                element(document, 'span', 'color-text-001', printing.total + '장'));
+            const chips = element(document, 'div', 'ui-chip-list');
+            section.append(heading, chips);
+            list.append(section);
+            const rarities = new Map();
+            for (const group of printing.illustrations) {
+                for (const location of group.locations) {
+                    for (const [rarity, quantity] of location.quantities) {
+                        if (!rarities.has(rarity)) rarities.set(rarity, new Map());
+                        const counts = rarities.get(rarity);
+                        counts.set(group, (counts.get(group) || 0) + quantity);
+                    }
+                }
+            }
+            for (const rarity of [...rarities.keys()].sort(options.compareRarity || ((a,b) => a.localeCompare(b)))) {
+                const counts = rarities.get(rarity);
+                const total = [...counts.values()].reduce((a,b) => a + b, 0);
+                const label = options.describeRarity?.(rarity)?.label || rarity || '레어도 미지정';
+                const button = element(document, 'button', 'ui-chip ui-chip--compact color-tint-theme shape-capsule', `${label} • ${total}장`);
+                bindStockChip(button, () => options.openStock(button, printing, rarity, counts));
+                chips.append(button);
+            }
+        }
+        return list;
+    }
+
     function createDetailContent(document, card, options) {
         const list = element(document, 'ul', 'owned-card__details');
         list.setAttribute('aria-label', `${card.number || '번호 미지정'} 일러스트별 보유 상세`);
@@ -75,16 +132,24 @@
             locations.setAttribute('aria-label', '보관 위치별 레어도·수량');
             for (const location of group.locations) {
                 const locationRow = element(document, 'li', 'owned-card__location-row');
-                const locationChip = element(document, 'span', 'owned-card__location-chip ui-chip ui-chip--compact color-type003 shape-capsule', locationLabel(location.location));
+                const locationChip = element(document, 'span', 'owned-card__location-chip ui-chip ui-chip--compact color-card-even shape-capsule', locationLabel(location.location));
                 const rarities = element(document, 'ul', 'owned-card__rarities ui-chip-list');
                 const keys = [...location.quantities.keys()].sort(options.compareRarity || ((a, b) => a.localeCompare(b)));
                 for (const key of keys) {
                     const quantity = location.quantities.get(key);
                     const label = options.describeRarity?.(key, card)?.label || key || '레어도 미지정';
                     const rarityItem = element(document, 'li');
-                    const chip = element(document, 'span', 'owned-card__rarity-chip ui-chip ui-chip--compact color-tint-theme shape-capsule', `${label} • ${quantity}장`);
+                    const rows = options.openOwnedStock && group.rows.filter(row =>
+                        locationKey(row[4]) === location.location && String(row[2] ?? '').trim() === key);
+                    const actionable = quantity > 0 && rows?.length && rows.every(row =>
+                        row[7] && row[10] && row[10] === rows[0][10]);
+                    const chip = element(document, actionable ? 'button' : 'span', 'owned-card__rarity-chip ui-chip ui-chip--compact color-tint-theme shape-capsule', `${label} • ${quantity}장`);
                     chip.dataset.rarity = key;
                     chip.dataset.quantity = String(quantity);
+                    if (actionable) {
+                        chip.setAttribute('aria-label', [card.number, group.illustration, locationLabel(location.location), chip.textContent].join(' · '));
+                        bindStockChip(chip, () => options.openOwnedStock(chip, card, key, rows, quantity));
+                    }
                     rarityItem.appendChild(chip);
                     rarities.appendChild(rarityItem);
                 }
@@ -144,8 +209,10 @@
     const foldedPanel = { opacity: '0', transform: 'translateY(-4px)', clipPath: 'inset(0 0 100% 0)' };
     const visiblePanel = { opacity: '1', transform: 'translateY(0px)', clipPath: 'inset(0 0 0% 0)' };
 
+    const fadedPanel = { ...visiblePanel, opacity: '0' };
+
     function syncPanels(entry) {
-        for (const [panel, visible] of [[entry.locations, !entry.open], [entry.detail, entry.open]]) {
+        for (const [panel, visible] of [[entry.locations, !entry.open], [entry.summary, entry.open], [entry.detail, entry.open]]) {
             panel.classList.toggle('is-leaving', false);
             panel.hidden = !visible;
             panel.inert = !visible;
@@ -164,8 +231,8 @@
         syncPanels(entry);
     }
 
-    function panelFrame(view, panel) {
-        if (panel.hidden) return foldedPanel;
+    function panelFrame(view, panel, hiddenFrame) {
+        if (panel.hidden) return hiddenFrame;
         const style = view.document.defaultView?.getComputedStyle?.(panel);
         return style ? {
             opacity: style.opacity,
@@ -177,12 +244,15 @@
     function setExpanded(view, entry, open) {
         // 표시를 교체하기 전의 높이(전환 중이면 현재 프레임)를 시작점으로 사용합니다.
         const fromHeight = entry.content.getBoundingClientRect().height;
-        const frames = new Map([entry.locations, entry.detail].map(panel => [panel, panelFrame(view, panel)]));
+        // 같은 행의 칩과 요약은 투명도만 교차하고 상세 행만 접는다.
+        const panels = [entry.locations, entry.summary, entry.detail];
+        const hiddenFrames = panels.map(panel => panel === entry.detail ? foldedPanel : fadedPanel);
+        const frames = panels.map((panel, i) => panelFrame(view, panel, hiddenFrames[i]));
         cancelTransition(entry);
         entry.open = open;
         entry.button.setAttribute('aria-expanded', String(open));
-        entry.button.setAttribute('aria-label', `${entry.number || '번호 미지정'} 보유 상세 ${open ? '닫기' : '펼치기'}`);
-        entry.label.textContent = open ? '닫기' : '펼치기';
+        entry.button.setAttribute('aria-label', `${entry.number || '번호 미지정'} 보유 상세 ${open ? '닫기' : '자세히'}`);
+        entry.label.textContent = open ? '닫기' : '자세히';
         const detail = entry.detail;
         if (!open && detail.contains(view.document.activeElement)) entry.button.focus({ preventScroll: true });
         syncPanels(entry);
@@ -193,14 +263,15 @@
         const toHeight = targetSize.height;
         if (typeof entry.content.animate === 'function'
             && !view.document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            const incoming = open ? detail : entry.locations;
-            const outgoing = open ? entry.locations : detail;
-            // 퇴장 내용은 같은 칸에 겹쳐 두어 목표 높이를 늘리지 않고 접습니다.
-            outgoing.classList.toggle('is-leaving', true);
-            outgoing.hidden = false;
-            entry.panelAnimations = [incoming, outgoing].map(panel => panel.animate([
-                frames.get(panel), panel === incoming ? visiblePanel : foldedPanel,
-            ], { duration, easing: 'ease', fill: 'both' }));
+            entry.panelAnimations = panels.map((panel, i) => {
+                const leaving = panel.hidden;
+                if (leaving) {
+                    panel.classList.toggle('is-leaving', true);
+                    panel.hidden = false;
+                }
+                return panel.animate([frames[i], leaving ? hiddenFrames[i] : visiblePanel],
+                    { duration, easing: 'ease', fill: 'both' });
+            });
             const animation = entry.content.animate([
                 { height: `${fromHeight}px` }, { height: `${toHeight}px` },
             ], { duration, easing: 'ease' });
@@ -224,18 +295,18 @@
 
     function createEntry(view, card) {
         const { document } = view;
-        const item = element(document, 'li', 'owned-card ui-stack-card color-text-000 shape-rounded003');
+        const item = element(document, 'li', 'owned-card ui-stack-card shadow-medium color-text-000 shape-rounded003');
         item.dataset.number = card.number;
         item.dataset.entryKey = card.key;
         const heading = element(document, 'div', 'owned-card__heading');
         const number = element(document, 'h3', 'owned-card__number', card.number || '번호 미지정');
         const locations = element(document, 'ul', 'owned-card__locations ui-chip-list');
-        locations.setAttribute('aria-label', '보관 위치');
+        locations.setAttribute('aria-label', card.printings ? '수록번호별 매수' : '보관 위치');
         const content = element(document, 'div', 'owned-card__content');
         const quantity = element(document, 'span', 'owned-card__quantity');
         const button = element(document, 'button', 'owned-card__toggle ui-button ui-button--text color-text-002');
         button.type = 'button';
-        const label = element(document, 'span', 'owned-card__toggle-label', '펼치기');
+        const label = element(document, 'span', 'owned-card__toggle-label', '자세히');
         const icon = element(document, 'i', 'owned-card__chevron material-icons', 'keyboard_arrow_down');
         icon.setAttribute('aria-hidden', 'true');
         button.append(label, icon);
@@ -243,14 +314,13 @@
         item.append(heading, content);
         const detail = element(document, 'div', 'owned-card__detail');
         detail.id = `owned-detail-${view.id}-${++view.serial}`;
-        detail.hidden = true;
-        detail.inert = true;
-        detail.setAttribute('aria-hidden', 'true');
         button.setAttribute('aria-controls', detail.id);
         button.setAttribute('aria-expanded', 'false');
-        button.setAttribute('aria-label', `${card.number || '번호 미지정'} 보유 상세 펼치기`);
-        content.append(locations, detail, button);
-        const entry = { key: card.key, number: card.number, numberLabel: number, item, content, locations, quantity, button, label, detail, open: false, heightAnimation: null, panelAnimations: [], imageVersion: 0, imagesStarted: false, images: [] };
+        button.setAttribute('aria-label', `${card.number || '번호 미지정'} 보유 상세 자세히`);
+        const summary = element(document, 'span', 'owned-card__summary color-text-001');
+        content.append(locations, summary, detail, button);
+        const entry = { key: card.key, number: card.number, numberLabel: number, item, content, locations, summary, quantity, button, label, detail, open: false, heightAnimation: null, panelAnimations: [], imageVersion: 0, imagesStarted: false, images: [] };
+        syncPanels(entry);
         button.addEventListener('click', () => setExpanded(view, entry, !entry.open));
         item.addEventListener('click', event => {
             // 버튼의 기본 동작은 그대로 두고 카드 표면의 클릭 영역만 확장합니다.
@@ -298,7 +368,8 @@
             views.set(container, view);
         }
         view.options = options;
-        const cards = groupRows(rows, options.compareRarity, options.identifyRow);
+        const groups = groupRows(rows, options.compareRarity, options.identifyRow);
+        const cards = options.openStock ? groupByCard(groups) : groups;
         const keys = new Set(cards.map(card => card.key));
         view.entries.forEach((entry, key) => {
             if (!keys.has(key)) { disposeEntry(view, entry); view.entries.delete(key); }
@@ -311,13 +382,14 @@
                 entry.number = card.number;
                 entry.item.dataset.number = card.number;
                 entry.numberLabel.textContent = card.number || '번호 미지정';
-                entry.button.setAttribute('aria-label', `${card.number || '번호 미지정'} 보유 상세 ${entry.open ? '닫기' : '펼치기'}`);
+                entry.button.setAttribute('aria-label', `${card.number || '번호 미지정'} 보유 상세 ${entry.open ? '닫기' : '자세히'}`);
             }
             entry.item.classList.toggle('color-surface-001', i % 2 === 0);
             entry.item.classList.toggle('color-surface-002', i % 2 === 1);
             entry.quantity.textContent = `${card.total}장`;
             entry.quantity.setAttribute('aria-label', `총 ${card.total}장`);
-            entry.locations.replaceChildren(...card.locations.map(location => {
+            const labels = card.printings ? card.printings.map(p => p.number + ' • ' + p.total + '장') : card.locations;
+            entry.locations.replaceChildren(...labels.map(location => {
                 const li = element(document, 'li');
                 li.appendChild(element(document, 'span', 'ui-chip ui-chip--compact color-tint-theme shape-capsule', locationLabel(location)));
                 return li;
@@ -325,10 +397,18 @@
             entry.imageVersion++;
             entry.imagesStarted = false;
             entry.card = card;
-            const content = createDetailContent(document, card, options);
-            entry.images = content.images;
-            entry.detail.replaceChildren(content.list);
+            if (card.printings) {
+                entry.summary.textContent = '수록번호 ' + card.printings.length + '종';
+                entry.detail.replaceChildren(createPrintingContent(document, card, options));
+                entry.images = [];
+            } else {
+                const count = card.locations.filter(Boolean).length;
+                entry.summary.textContent = '일러스트 ' + card.illustrations.length + '종 · ' + (count ? '보관 위치 ' + count + '곳' : '위치 미지정');
+                const content = createDetailContent(document, card, options);
+                entry.images = content.images;
+                entry.detail.replaceChildren(content.list);
             if (entry.open) loadDetailImages(view, entry);
+            }
             if (view.list.children[i] !== entry.item) view.list.insertBefore(entry.item, view.list.children[i] || null);
         });
         updateConnections(view);

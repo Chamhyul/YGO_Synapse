@@ -49,7 +49,12 @@ test('현재 팔레트의 토큰·모바일 견본·결과 표시와 기존 간�
                         if (artifacts && width === 1200 && theme === 'light') await page.locator('[data-palette-group]').filter({ has: page.getByRole('heading', { name: '글자', exact: true }) }).screenshot({ path: path.join(artifacts, 'palette-tokens.png') });
                     }
                     if (category === 'combinations') {
-                        assert.equal(await page.locator('[data-palette-backdrop-sample]').count(), 5);
+                        const surfaces = await page.locator('[data-palette-backdrop-sample]').evaluateAll(nodes =>
+                            nodes.map(node => [...node.classList].find(name => /^color-(surface|backdrop)-/.test(name))));
+                        assert.deepEqual(surfaces, [
+                            'color-surface-000', 'color-surface-001', 'color-surface-002',
+                            'color-surface-003', 'color-surface-black', 'color-backdrop-navi',
+                        ]);
                         assert.equal(await page.locator('[data-palette-inspection]').evaluateAll(nodes => nodes.every(n => getComputedStyle(n).display === 'block')), true);
                         assert.match(await page.locator('[data-palette-card]').filter({ has: page.locator('.color-backdrop-navi') }).innerText(), /color-mix/);
                     }

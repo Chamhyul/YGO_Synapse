@@ -155,7 +155,7 @@ test('이관·가져오기·등록의 매칭 레어도는 한 번 표시하고 �
         const functions = ['getLocalizedRarity', 'compareRarity', 'applyGridFiltersAndSort', 'openInventoryFilter', 'closeInventoryFilter',
             'renderDashboardStatList', 'updateDashboardStats', 'getAvailableQty', 'updateMoveLocations', 'handleMoveLocChange',
             'managementLocationOptions', 'rememberManagementLocation', 'getManagementLocation',
-            'setupDropdownForField', 'setupCustomDropdown', 'decomposeHangul'];
+            'setupDropdownForField', 'setupCustomDropdown', 'decomposeHangul', 'updateHighlight'];
         await f.page.addScriptTag({ content: `
             ${fs.readFileSync('public/filter-editor.js', 'utf8')}
             ${functions.map(name => { const declaration = appFunction(name); assert.ok(declaration, name); return declaration; }).join('\n')}
@@ -170,7 +170,7 @@ test('이관·가져오기·등록의 매칭 레어도는 한 번 표시하고 �
             const getRowFromInput = input => input.closest('.desktop-info-card');
             const getQueryTarget = row => row;
             const getIllustrationValue = field => field.dataset.raw;
-            function handleAutoLocInput() {} function updateDropdownArrowState() {} function updateInputAutoWidth() {} function positionDropdown() {}
+            function handleAutoLocInput() {} function updateDropdownArrowState() {} function updateInputAutoWidth() {} function positionDropdown(list) { list.classList.add('desktop-card-dropdown'); }
             rarityColMap.ko = 0;
             rarityRows = [['울트라 레어']];
             rarityReverseMap['1'] = 0;
@@ -208,6 +208,23 @@ test('이관·가져오기·등록의 매칭 레어도는 한 번 표시하고 �
         assert.deepEqual(JSON.parse(await from.getAttribute('data-management-selection')),
             { loc: '신규 보관함', locationId: 'b', variantId: 'v4007' });
         assert.equal(await f.page.getByRole('spinbutton', { name: '이동 수량' }).getAttribute('max'), '4');
+        // 탐색 중에는 저장된 출발 위치를 유지하고 탐색 행 하나만 강조한다.
+        for (const file of ['tokens', 'desktop-card-fields', 'keyboard-focus']) {
+            await f.page.addStyleTag({ path: `public/styles/${file}.css` });
+        }
+        const highlights = () => menu.locator('li').evaluateAll(items => items.map(item => {
+            const style = getComputedStyle(item);
+            return [style.outlineStyle, style.backgroundColor !== 'rgba(0, 0, 0, 0)'];
+        }));
+        await from.click();
+        assert.deepEqual(await highlights(), [['none', false], ['none', true]]);
+        await from.press('ArrowDown');
+        assert.deepEqual(await highlights(), [['none', true], ['none', false]]);
+        assert.equal(await menu.locator('.is-current').getAttribute('data-val'), '신규 보관함');
+        await from.click();
+        assert.deepEqual(await highlights(), [['none', false], ['none', true]]);
+        await from.press('Tab');
+        assert.equal(await from.inputValue(), '신규 보관함');
         assert.deepEqual(f.errors, []);
     } finally { await f.close(); }
 });

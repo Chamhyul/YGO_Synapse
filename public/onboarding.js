@@ -106,7 +106,13 @@ const ONBOARDING_STEPS = {
         {
             target: '#manage-top-segment',
             title: '모드 선택',
-            content: '등록, 이동, 제거에서 카드 정보를 관리할 수 있습니다.',
+            content: '등록, 이동, 제거 탭에서 보유 카드를 관리하세요. 위치 탭에서는 보관함과 덱을 만들고 위치별로 카드를 확인할 수 있습니다.',
+            position: 'bottom',
+        },
+        {
+            target: '#manage-auto-loc-container',
+            title: '보관 위치 자동 입력',
+            content: '보관 위치를 설정하면 새 등록 카드에 자동으로 입력됩니다. 모바일에서는 반짝이 아이콘을 눌러 설정하세요. 입력한 위치를 지우면 해제됩니다.',
             position: 'bottom',
         },
         {
@@ -160,9 +166,9 @@ const ONBOARDING_STEPS = {
             position: 'top',
         },
         {
-            target: '#manage-footer-left',
+            target: 'label[for="tab-mode-location"]',
             title: '일괄 이동 기능 안내',
-            content: '선택한 보관위치의 카드들을 지정한 보관위치로 한 번에 이동하고 싶을 때는 하단의 일괄 이동 기능을 활용합니다.',
+            content: '위치 탭에서 카드를 누르고 상세 화면의 더보기 메뉴를 열면 그 위치의 카드 전체를 옮길 수 있습니다.',
             position: 'top',
         },
         {
@@ -181,16 +187,10 @@ const ONBOARDING_STEPS = {
             position: 'top',
         },
         {
-            target: '#manage-footer-left',
+            target: 'label[for="tab-mode-location"]',
             title: '위치 삭제 기능 안내',
-            content: '특정 보관 위치와 그 위치에 등록된 모든 카드 정보를 한 번에 통째로 삭제하고 싶을 때는 하단의 위치 삭제 기능을 활용합니다.',
+            content: '위치 탭에서 카드를 누르고 상세 화면의 더보기 메뉴를 열면 위치와 그 안의 보유 기록을 삭제할 수 있습니다.',
             position: 'top',
-        },
-        {
-            target: '#manage-footer-left',
-            title: '일괄 실행 및 재확인',
-            content: '입력 완료 후 일괄 삭제 버튼을 누르면, 실수로 카드가 지워지는 것을 방지하기 위해 경고 모달창을 통한 최종 재확인 단계를 거치게 됩니다.',
-            position: 'top'
         },
         {
             target: () => document.getElementById('manage-primary-btn') || getOnboardingTarget('container'),

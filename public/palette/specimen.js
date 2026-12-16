@@ -110,7 +110,7 @@ function renderCombinations() {
     const sample = el('button', '텍스트 버튼', { class: `ui-button ui-button--text ${name}`, type: 'button' }); item.append(sample); caption(item, name); inspect(sample, item); texts.append(item);
   }
   const surfaces = grid(group('표면·배경막 조합', '실제 표면과 전역 로딩 배경막의 색상 연결입니다. 고정 위치·전체 화면 차단은 재현하지 않습니다.'));
-  for (const name of ['color-surface-000', 'color-surface-001', 'color-surface-002', 'color-surface-black', 'color-backdrop-navi']) {
+  for (const name of ['color-surface-000', 'color-surface-001', 'color-surface-002', 'color-surface-003', 'color-surface-black', 'color-backdrop-navi']) {
     const item = el('div', undefined, { 'data-palette-card': '' });
     const sample = el('div', '표면·배경막', { class: `${name} ${name === 'color-surface-black' ? 'color-text-theme' : 'color-text-001'} shape-rounded003`, 'data-palette-backdrop-sample': '' });
     item.append(sample); caption(item, name); inspect(sample, item); surfaces.append(item);
@@ -135,7 +135,7 @@ function renderGeometry() {
   }
   const shadows = group('그림자', '넓은 전시 여백을 확보했습니다. 모바일 하단 그림자는 고정 위치를 제외한 단독 외형 견본입니다.');
   const shadowGrid = grid(shadows);
-  for (const name of ['shadow-none', 'shadow-small', 'shadow-medium', 'shadow-modal', 'shadow-mobile-sheet', 'shadow-mobile-nav']) {
+  for (const name of ['shadow-none', 'shadow-small', 'shadow-medium', 'shadow-large', 'shadow-modal', 'shadow-mobile-sheet', 'shadow-mobile-nav']) {
     const item = el('div', undefined, { 'data-palette-shadow-stage': '' }); item.append(el('div', name, { class: `color-surface-001 shape-rounded003 ${name}`, 'data-palette-geometry-sample': '' })); caption(item, name); shadowGrid.append(item);
   }
   const stackGroup = group('관리 교차색·접합·윤곽 그림자', '관리 행의 입력 구조는 제외한 승인 외형 견본입니다. 그림자는 투명한 목록 부모에 한 번만 적용합니다.');

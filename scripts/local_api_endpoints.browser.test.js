@@ -25,14 +25,15 @@ const appCheckSdk = `(() => {
 })();`;
 
 test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요청을 각각 시험 서버로 전달한다', async t => {
-    const { api } = readCompose('transition/compose.yaml').services;
+    const { api, 'inventory-db': inventoryDb } = readCompose('transition/compose.yaml').services;
     assert.deepEqual(api.command, ['node', 'local-preview.cjs']);
     assert.ok(api.volumes.includes('../public:/app/web:ro'));
-    assert.deepEqual(api.ports, ['127.0.0.1:5005:8080']);
+    assert.equal(api.network_mode, 'service:inventory-db');
+    assert.deepEqual(inventoryDb.ports, ['127.0.0.1:${LOCAL_PREVIEW_PORT:-5005}:8080']);
     const mdnsHost = 'preview.local';
-    const mdnsOrigin = `http://${mdnsHost}:5005`;
+    const mdnsOrigin = `https://${mdnsHost}:5005`;
     const mdnsApi = readCompose('transition/compose.mdns.yaml').services.api;
-    assert.deepEqual(mdnsApi.ports, ['${TRANSITION_PREVIEW_LAN_IP:?Set the host Wi-Fi IPv4 address}:5005:8080']);
+    assert.equal(mdnsApi.ports, undefined, 'Bonjour 설정은 Docker의 루프백 외에 포트를 추가하지 않는다.');
     const allowedOrigins = mdnsApi.environment.TRANSITION_ALLOWED_ORIGINS
         .replace('${TRANSITION_MDNS_ORIGIN:?Set the host Bonjour origin}', mdnsOrigin).split(',');
     assert.ok(!readCompose('compose.yaml').services.dev.ports.some(port => String(port).split(':').at(-2) === '5005'));
@@ -62,7 +63,15 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
                 return Response.json({ code: 'UNEXPECTED_TEST_REQUEST' }, { status: 404 });
         }
     };
+    assert.equal(mdnsApi.environment.TRANSITION_LOCAL_HTTPS, '1');
+    // 격리 컨테이너에서만 쓰는 임시 인증서. 개발용 개인키는 읽지 않는다.
+    const pem = require('node:child_process').execFileSync('openssl', [
+        'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes',
+        '-subj', '/CN=preview.local', '-addext', 'subjectAltName=DNS:preview.local,DNS:localhost,IP:127.0.0.1',
+        '-days', '1', '-keyout', '-', '-out', '-',
+    ], { stdio: ['ignore', 'pipe', 'ignore'] });
     const preview = createLocalPreview({
+        tlsOptions: { key: pem, cert: pem },
         webRoot: path.join(root, 'public'), upstreamOrigin, allowedOrigins,
         fetchImpl: upstreamFetch, fetchEncodedImpl: upstreamFetch,
     });
@@ -76,10 +85,10 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
 
     for (const host of ['127.0.0.1', 'localhost', mdnsHost]) {
         await t.test(host, async t => {
-            const context = await browser.newContext({ serviceWorkers: 'block' });
+            const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block' });
             t.after(() => context.close());
             const page = await context.newPage();
-            const origin = 'http://' + host + ':5005';
+            const origin = 'https://' + host + ':5005';
             const browserRequests = [];
             const suggestionRequests = [];
             const errors = [];
@@ -106,6 +115,7 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
             });
             const response = await page.goto(origin);
             assert.equal(response.status(), 200);
+            assert.equal(await page.evaluate(() => isSecureContext && typeof crypto.randomUUID === 'function'), true);
             assert.equal(await page.locator('html').getAttribute('data-backend'), 'supabase');
             assert.deepEqual(suggestionRequests.sort(), [
                 '/_local-card-suggestions/manifest.json', '/_local-card-suggestions/priority-gzip.txt',
@@ -126,6 +136,9 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
                     .catch(error => ({ status: error.status, code: error.code }));
                 return { pack, deck, preferences, unavailable };
             });
+            assert.deepEqual(await page.evaluate(() => ({
+                local: IS_LOCAL_DEV, debug: window.FIREBASE_APPCHECK_DEBUG_TOKEN === true,
+            })), { local: true, debug: true });
             assert.equal(results.pack.packId, 'sample');
             assert.deepEqual(results.deck, { success: true });
             assert.deepEqual(results.preferences, { success: true });
@@ -155,11 +168,13 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
         });
     }
 
-    const otherOrigin = await fetch('http://127.0.0.1:5005/api/v2/preferences', {
-        method: 'OPTIONS', headers: { Origin: 'http://other.local:5005' },
+    const otherOrigin = await new Promise((resolve, reject) => {
+        require('node:https').request('https://127.0.0.1:5005/api/v2/preferences', {
+            ca: pem, method: 'OPTIONS', headers: { Origin: 'https://other.local:5005' },
+        }, response => { response.resume(); resolve(response); }).on('error', reject).end();
     });
-    assert.equal(otherOrigin.status, 403);
-    assert.equal(otherOrigin.headers.get('access-control-allow-origin'), null);
+    assert.equal(otherOrigin.statusCode, 403);
+    assert.equal(otherOrigin.headers['access-control-allow-origin'], undefined);
 });
 
 test('비로그인 첫 덱코드 조회가 App Check를 준비하고 덱 카드를 등록 초안에 추가한다', async t => {

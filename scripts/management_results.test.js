@@ -37,7 +37,7 @@ function fixture(operation, callApi) {
     assert.ok(stop > start, begin);
     vm.runInContext(source.slice(start, stop), context);
   }
-  section('let managementRequestPending = false;', 'function showManagementResult(');
+  section('const managementSaves = new Set();', 'function showManagementResult(');
   section('async function submitPageEntries()', 'async function submitDiscardEntries()');
   section('async function submitDiscardEntries()', 'function decomposeHangul(');
   section('async function submitMoveEntries()');
@@ -74,6 +74,44 @@ test('응답 지연 중 중복 실행·계정 전환 뒤 이전 응답의 화면
   f.context.UserStore.user = { uid: 'synthetic-b' };
   resolve({ success: true, updatedItems: [], operationResults: [{ requestIndex: 0, status: 'success', qty: 2 }] }); await pending;
   assert.equal(f.calls.length, 0); assert.equal(row.removed, false);
+});
+test('카드·위치 저장은 같은 작업을 한 번만 실행하고 오류가 나도 다음 작업을 순서대로 실행한다', async () => {
+  const { context } = fixture('add', () => {});
+  const save = context.runManagementSave;
+  const calls = [];
+  let finish;
+  const first = save('moveCards', () => new Promise(resolve => { calls.push('이동'); finish = resolve; }));
+  const rename = save('renameLocation', waited => { assert.ok(waited); calls.push('수정'); throw Error('실패'); });
+  const last = save('discardCards', () => calls.push('제거'));
+  for (const key of ['moveCards', 'renameLocation', 'discardCards'])
+    assert.equal(await save(key, () => calls.push('중복')), null);
+  assert.deepEqual(calls, ['이동']);
+  finish();
+  await first;
+  await assert.rejects(rename, /실패/);
+  await last;
+  await save('moveCards', () => calls.push('다시 이동'));
+  assert.deepEqual(calls, ['이동', '수정', '제거', '다시 이동']);
+});
+test('이름 변경 뒤 대기 중인 등록은 같은 위치 ID의 새 이름을 쓰며 계정이 바뀌면 대기 요청을 버린다', async () => {
+  let place = { id:'one', name:'서랍' }, finish;
+  const submitted = [];
+  const f = fixture('add', async (_, params, data) => { submitted.push(data.rows[0][4]); return {success:false}; });
+  f.context.AppBackend = { getInventoryLocations: () => [place] };
+  f.card();
+  const rename = f.context.runManagementSave('renameLocation', () => new Promise(resolve => { finish = resolve; }));
+  const add = f.run();
+  assert.deepEqual(submitted, []);
+  place = { ...place, name:'새 서랍', isDeck:true };
+  finish();
+  await Promise.all([rename, add]);
+  assert.deepEqual(submitted, ['새 서랍']);
+  const move = f.context.runManagementSave('moveCards', () => new Promise(resolve => { finish = resolve; }));
+  const stale = f.context.runManagementSave('renameLocation', () => submitted.push('오류'));
+  f.context.UserStore.user = { uid:'other' };
+  finish();
+  await Promise.all([move, stale]);
+  assert.deepEqual(submitted, ['새 서랍']);
 });
 test('구형·중복·수량 불일치 응답을 저장 성공으로 추정하지 않는다', () => {
   const request = [{ name: '가상 카드', qty: 2 }];
@@ -120,44 +158,58 @@ test('저장 후 캐시 갱신 실패를 저장 실패로 바꾸지 않는다', 
   f.context.updateLocalInventory = () => { throw Error('합성 표시 오류'); };
   const row = f.card(); await f.run(); await f.close(); assert.equal(row.removed, true);
 });
-test('일괄 이동과 위치 삭제는 비활성 텍스트 버튼이고 기본 이동·제거 버튼만 제출에 연결된다', () => {
-  let locationAction;
-  const right = {};
-  const footer = { classList: { add() {}, remove() {} } };
-  const elements = {
-    'manage-common-footer': footer,
-    'manage-footer-left': {
-      append: button => { locationAction = button; },
-      querySelector: () => locationAction,
-    },
-    'manage-footer-right': right,
+test('일괄 이동 예상치는 대상에 없는 카드 종류만 늘리고 매수는 모두 더한다', () => {
+  const code = fs.readFileSync(require.resolve('../public/management-locations.js'), 'utf8');
+  const totals = vm.runInNewContext(code.slice(code.indexOf('const cardType ='), code.indexOf('function renderMovePreview()')) + '\nmoveTotals');
+  const row = (place, cid, name, number) => {
+    const fields = [name, number];
+    fields[6] = cid;
+    fields[10] = place;
+    return fields;
   };
+  const rows = [
+    row('from', 1, '가', 'A'), row('from', 1, '가', 'B'),
+    row('from', 2, '나', 'C'), row('from', '', '다', 'D'),
+    row('to', 1, 'A', 'E'), row('to', '', '다', 'F'),
+    row('to', 4, '라', 'G'), row('to', 5, '마', 'H'), row('other', 6, '바', 'I'),
+  ];
+  const from = { id: 'from', amount: 15n };
+  const to = { id: 'to', amount: 15n };
+  assert.deepEqual({ ...totals(rows, from, to) }, { types: 5, addedTypes: 1, amount: 30n });
+  rows.push(row('to', 2, '나', 'J'));
+  assert.equal(totals(rows, from, to).addedTypes, 0);
+  assert.deepEqual({ ...totals(rows, from, { id: 'empty', amount: 0n }) }, { types: 3, addedTypes: 3, amount: 15n });
+});
+
+test('공통 푸터에서 카드 작업 버튼과 위치 추가 버튼을 교대로 표시한다', () => {
+  const footer = { classList: { add() {}, remove() {} } };
+  const right = {};
+  const addLocation = {};
+  const elements = { 'manage-common-footer': footer, 'manage-entry-actions': right, 'add-location': addLocation };
   const context = vm.createContext({
-    isRenameMode: true, isDeleteLocationMode: true, isDeleteLocationConfirmPending: true,
-    document: {
-      getElementById: id => elements[id],
-      createElement: tag => ({ tag, remove() { locationAction = undefined; } }),
-    },
+    document: { getElementById: id => elements[id] },
     requestAnimationFrame: render => render(),
   });
   const start = source.indexOf('function updateManageFooter(');
-  vm.runInContext(source.slice(start, source.indexOf('function toggleRenameMode(', start)), context);
-  for (const [mode, label, handler] of [
-    ['move', '일괄 이동', 'submitMoveEntries()'],
-    ['discard', '위치 삭제', 'submitDiscardEntries()'],
+  vm.runInContext(source.slice(start, source.indexOf('// 행을 다시 만들지', start)), context);
+  for (const [mode, handler] of [
+    ['move', 'submitMoveEntries()'],
+    ['discard', 'submitDiscardEntries()'],
+    ['add', 'submitPageEntries()'],
   ]) {
     context.updateManageFooter(mode);
-    assert.equal(locationAction.tag, 'button');
-    assert.equal(locationAction.disabled, true);
-    assert.equal(locationAction.textContent, label);
-    const classes = locationAction.className.split(' ');
-    assert.ok(classes.includes('ui-button--text'));
-    assert.ok(classes.includes('color-disabled'));
-    assert.equal(locationAction.onclick, undefined);
+    assert.equal(footer.hidden, false);
+    assert.equal(addLocation.hidden, true);
     assert.ok(right.innerHTML.includes(`onclick="${handler}"`));
+    assert.match(right.innerHTML, /\bshape-capsule\b/);
   }
+  context.updateManageFooter('location');
+  assert.equal(footer.hidden, false);
+  assert.equal(addLocation.hidden, false);
+  assert.equal(right.innerHTML, '');
+  footer.hidden = true;
   context.updateManageFooter('add');
-  assert.equal(locationAction, undefined);
+  assert.equal(footer.hidden, false);
 });
 test('현재 결과 렌더러는 새 오류 식별자를 표시하고 입력 로그를 덮어쓰지 않는다', () => {
   const nodes = new Map();

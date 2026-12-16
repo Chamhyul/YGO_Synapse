@@ -88,7 +88,7 @@ const assets = { '/':['index.html','text/html; charset=utf-8'], '/index.html':['
   '/tokens.css':['tokens.css','text/css; charset=utf-8'], '/favicon.png':['favicon.png','image/png'] };
 const errors = new Set(['UNAUTHORIZED','ACCOUNT_UNAVAILABLE','NOT_FOUND','INVALID_QUERY','INVALID_COMMAND','INVALID_LOCATION','REGISTRATION_REQUIRED',
   'PREVIEW_PRODUCTION_ACCOUNT_REQUIRED','PREVIEW_PRODUCTION_REGISTRATION_UNAVAILABLE',
-  'IDEMPOTENCY_CONFLICT','INSUFFICIENT_QUANTITY','SAME_LOCATION','LOCATION_NOT_FOUND','VARIANT_UNAVAILABLE','UNRESOLVED_ITEM','DEMO_BUSY',
+  'IDEMPOTENCY_CONFLICT','INSUFFICIENT_QUANTITY','SAME_LOCATION','LOCATION_NOT_FOUND','LOCATION_NAME_EXISTS','VARIANT_UNAVAILABLE','UNRESOLVED_ITEM','DEMO_BUSY',
   'CONSENT_VERSION_CHANGED','IMPORT_REQUEST_INVALID','IMPORT_REQUEST_CONFLICT','IMPORT_RETRY_UNAVAILABLE',
   'IMPORT_REQUEST_CANCELLED','IMPORT_REQUEST_PENDING','INVENTORY_GENERATION_CHANGED','INVENTORY_REVISION_CHANGED','SHEET_CHANGED','QUANTITY_LIMIT',
   'APPCHECK_REQUIRED','APPCHECK_INVALID','INVALID_IMPORT','PACK_UNAVAILABLE','DECK_UNAVAILABLE','INVALID_PHOTO',
@@ -266,7 +266,7 @@ function createServer({ config, database, authentication, repository, loadNotice
         res.writeHead(204,{'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Content-Type,Authorization,X-Firebase-AppCheck'});return res.end();
       }
       // 공개 준비 요청에도 기존 허용 Origin 정책을 적용한다. 응답은 인증·DB 접근 권한이 아니다.
-      if (req.method === 'GET' && endpoint === '/api/v2/environment') return json(200,{success:true,environment:config.environment,authMode:config.mode,nameAutocompleteContinuation:true,cardSuggestionVersion:1,inventoryCsvReferenceVersion:1,
+      if (req.method === 'GET' && endpoint === '/api/v2/environment') return json(200,{success:true,environment:config.environment,authMode:config.mode,nameAutocompleteContinuation:true,cardSuggestionVersion:1,inventoryCsvReferenceVersion:1,inventoryCsvLocationVersion:1,
         ...(config.environment==='production'&&config.mode==='firebase'?{loginReadDirectVersion:1}:{}),
         membershipProviders:Object.keys(membershipWriter?.providers || {})});
       if (endpoint === '/api/v2/notices') return req.method === 'GET' ? json(200, await loadNotices()) : json(405, {success:false,code:'METHOD_NOT_ALLOWED'});
@@ -359,7 +359,8 @@ function createServer({ config, database, authentication, repository, loadNotice
         }
       }
       const membershipAction=/^\/api\/v2\/membership\/(discord|youtube)\/(start|verify)$/.exec(endpoint);
-      const protectedPath = ['/api/v2/bootstrap','/api/v2/locations','/api/v2/locations/delete','/api/v2/inventory/commands','/api/v2/preferences',
+      const locationEdit = /^\/api\/v2\/locations\/(rename|move|merge)$/.exec(endpoint);
+      const protectedPath = locationEdit || ['/api/v2/bootstrap','/api/v2/locations','/api/v2/locations/delete','/api/v2/inventory/commands','/api/v2/preferences',
         '/api/v2/profile','/api/v2/registration','/api/v2/membership','/api/v2/clearUserData','/api/v2/checkSheet','/api/v2/inventory/add-batch'].includes(endpoint) || importStatusPaths.has(endpoint);
       if (!protectedPath && !membershipAction) return json(404,{success:false,code:'NOT_FOUND'});
       const registrationRead=endpoint==='/api/v2/registration' && req.method==='GET';
@@ -537,11 +538,14 @@ function createServer({ config, database, authentication, repository, loadNotice
       }
       if (req.method === 'POST' && endpoint === '/api/v2/locations') {
         const generation=await repository.inventoryGeneration(uid);
-        const body=await readBody(req); if(Object.keys(body).some(k=>k!=='name'))return json(400,{success:false,code:'INVALID_COMMAND'});
-        return json(201,{success:true,location:await repository.addLocation(uid,body.name,generation)});
+        const body=await readBody(req); if(Object.keys(body).some(k=>k!=='name' && k!=='isDeck'))return json(400,{success:false,code:'INVALID_COMMAND'});
+        return json(201,{success:true,location:await repository.addLocation(uid,body.name,generation,body.isDeck)});
       }
       if (req.method === 'POST' && endpoint === '/api/v2/locations/delete') {
         return json(200,{success:true,...await repository.deleteLocation(uid,await readBody(req))});
+      }
+      if (req.method === 'POST' && locationEdit) {
+        return json(200,{success:true,...await repository.editLocation(uid,locationEdit[1],await readBody(req))});
       }
       if (req.method === 'POST' && endpoint === '/api/v2/inventory/commands') {
         const generation=await repository.inventoryGeneration(uid);

@@ -31,7 +31,7 @@ function fixture() {
   function element(id = '', className = '', parent = null, tagName = 'div') {
     const attrs = new Map(), classes = new Set(className.split(/\s+/).filter(Boolean));
     const node = {
-      tagName, parentNode: null, children: [], style: {}, dataset: {}, value: '', disabled: false,
+      tagName, parentNode: null, children: [], style: { setProperty(key, value) { this[key] = value; } }, dataset: {}, value: '', disabled: false,
       offsetHeight: 400, offsetTop: 100, clientHeight: 100, scrollTop: 0,
       classList: {
         contains: name => classes.has(name),
@@ -40,6 +40,9 @@ function fixture() {
         toggle(name, force = !classes.has(name)) { if (force) classes.add(name); else classes.delete(name); },
       },
       get id() { return attrs.get('id') || ''; }, set id(value) { attrs.set('id', value); },
+      firstChild: null,
+      get textContent() { return this.firstChild?.data ?? ''; },
+      set textContent(value) { this.firstChild = { data: String(value) }; },
       get className() { return [...classes].join(' '); },
       set className(value) { classes.clear(); value.split(/\s+/).filter(Boolean).forEach(name => classes.add(name)); },
       get innerHTML() { return ''; },
@@ -97,7 +100,7 @@ function fixture() {
   for (const mode of ['general', 'move', 'discard']) lists[mode] = element(`mobile-cards-list-${mode}`, '', main);
   const entry = element('mobile-entry-bottom-sheet', 'mobile-bottom-sheet', document.body);
   const fieldsContainer = element('sheet-fields-container', '', entry);
-  for (const id of ['sheet-prev-btn', 'sheet-next-btn', 'sheet-card-progress', 'sheet-confirm-btn']) element(id, '', entry, id === 'sheet-card-progress' ? 'span' : 'button');
+  for (const id of ['sheet-prev-btn', 'sheet-next-btn', 'sheet-card-progress']) element(id, '', entry, id === 'sheet-card-progress' ? 'span' : 'button');
   const backdrop = element('bottom-sheet-overlay', '', document.body);
   const inputSheet = element('mobile-sheet-input-overlay', '', document.body);
   const overlayInput = element('overlay-search-input', '', inputSheet, 'input');
@@ -106,6 +109,7 @@ function fixture() {
   const qty = element('mobile-sheet-qty-overlay', '', document.body);
   const qtyContent = element('qty-content', 'qty-overlay-content', qty);
   const picker = element('qty-picker-scroll-area', '', qtyContent);
+  element('qty-wheel-face', 'qty-wheel-face', qtyContent);
   const qtyInline = element('qty-inline-input', '', qtyContent, 'input');
   for (const id of ['qty-reset-btn', 'qty-check-btn']) element(id, '', qtyContent, 'button');
   const dropdown = element('mobile-sheet-dropdown-select', 'mobile-bottom-sheet', document.body);
@@ -133,7 +137,7 @@ function fixture() {
   });
   const variables = ['modalStates', 'modalAfterOpen', 'modalBackgroundSnapshot', 'modalReturnFocus', 'sheetAnimationStates',
     'currentEditingRowIndex', 'currentEditingRow', 'activeOverlayType', 'mobileAutoLocationOverlay',
-    'packOverlaySelect', 'packOverlayLastSuggestions', 'registrationOverlayLastSuggestions', 'qtyPickerSelectedVal'];
+    'packOverlaySelect', 'packOverlayLastSuggestions', 'registrationOverlayLastSuggestions', 'qtyDigitStyles', 'qtyPickerSelectedVal'];
   const declarations = variables.map(name => {
     const declaration = source.match(new RegExp(`^(?:let|const) ${name} = .*$`, 'm'))?.[0];
     if (!declaration) throw new Error(`상태 선언 추출 실패: ${name}`);
@@ -144,7 +148,7 @@ function fixture() {
     'isManagedSheetOpen', 'resetSheetAnimation', 'openManagedSheet', 'closeManagedSheet', 'getActiveMobileListContainer', 'returnEditingFields',
     'closeEntrySheetChildren', 'handleManagedSheetKeydown', 'getQueryTarget',
     'openEditBottomSheet', 'closeEntryBottomSheet', 'openSheetOverlay', 'openSheetInputOverlay', 'closeSheetOverlay', 'closeSheetDropdownSelect',
-    'getCurrentMaxQty', 'setQtyPickerItemSelected', 'openQtyOverlay', 'closeQtyOverlay', 'selectQtyFromPicker',
+    'activeQtyInput', 'getCurrentMaxQty', 'setQtyPickerItemSelected', 'openQtyOverlay', 'closeQtyOverlay', 'renderQtyWheel', 'handleQtyPickerScroll', 'selectQtyFromPicker',
     'startQtyInlineInput', 'finishQtyInlineInput',
   ].map(functionSource).join('\n'), c);
   const flushFrames = () => { for (const [id, fn] of [...frames]) { frames.delete(id); if (!cancelledFrames.has(id)) fn(); } };
@@ -231,6 +235,23 @@ test('열림 프레임 전에 닫은 시트는 늦은 프레임이 다시 활성
   assert.equal(f.main.inert, false);
 });
 
+test('위치 상세는 카드 편집 행이 없어도 해당 일러스트의 수량을 선택한다', () => {
+  const f = fixture();
+  const stock = f.element('stock-popup', 'active', f.document.body);
+  const input = f.element('stock-sheet-qty', '', stock, 'input');
+  const desktop = f.element('stock-qty', '', stock, 'input');
+  input.setAttribute('max', '3');
+  f.c.openQtyOverlay('1');
+  f.flushFrames();
+  assert.equal(f.c.isManagedSheetOpen(f.qty), true);
+  assert.equal(f.picker.children.length, 3);
+  f.c.selectQtyFromPicker(3);
+  f.c.closeQtyOverlay();
+  assert.equal(input.value, '3');
+  assert.equal(desktop.value, '3');
+  assert.equal(f.c.isManagedSheetOpen(f.qty), false);
+});
+
 test('부모 시트 종료는 수량 인라인 값을 정규화하고 같은 입력 노드를 원래 행으로 반환한다', () => {
   for (const [value, expected] of [['999', '7'], ['0', '1'], ['', '1']]) {
     const f = fixture(), { row, fields, inputs } = f.makeRow();
@@ -240,7 +261,7 @@ test('부모 시트 종료는 수량 인라인 값을 정규화하고 같은 입
     assert.equal(fields.parentNode, f.fieldsContainer);
     f.c.openQtyOverlay('2');
     f.flushFrames();
-    f.c.startQtyInlineInput(f.picker.querySelector('.selected'));
+    f.c.startQtyInlineInput(f.picker.querySelector('.qty-picker-selected'));
     f.qtyInline.value = value;
     f.c.closeEntryBottomSheet();
     assert.equal(fields.parentNode, row);
@@ -401,6 +422,123 @@ test('readonly가 해제된 필드도 Enter로 자식을 열고 Tab 순환·Esca
   assert.equal(f.main.inert, true);
 });
 
+test('수량 휠은 중심에서 멀어질수록 숫자와 간격을 줄이고 스크롤 끝에서도 정확히 선택한다', () => {
+  const f = fixture();
+  f.makeRow();
+  f.c.openEditBottomSheet(0);
+  f.flushFrames();
+  f.c.openQtyOverlay('4');
+  f.flushFrames();
+  const rows = f.picker.children;
+  const scroll = position => {
+    f.picker.scrollTop = position * rows[0].clientHeight;
+    f.c.handleQtyPickerScroll(f.picker);
+    return Number(f.picker.querySelector('.qty-picker-selected').dataset.val);
+  };
+  assert.equal(scroll(3), 4);
+  const digits = f.document.getElementById('qty-wheel-face').children;
+  const digit = index => digits.find(el => el.style.visibility !== 'hidden' && el.textContent === String(index + 1));
+  const project = index => {
+    const transform = digit(index).style.transform;
+    const [offset, scale] = transform.match(/-?[0-9.]+/g).map(Number);
+    return { y: offset, scale };
+  };
+  const center = project(3), near = project(4), far = project(5);
+  assert.equal(center.y, 0);
+  assert.ok(center.scale > near.scale && near.scale > far.scale);
+  assert.ok(near.y < far.y && far.y - near.y < near.y);
+  assert.equal(project(1).y, -far.y);
+  const emphasis = index => digit(index).style['--qty-emphasis'];
+  assert.equal(scroll(3.25), 4);
+  assert.deepEqual([emphasis(3), emphasis(4)], ['0.75', '0.25']);
+  assert.equal(scroll(3.5), 5);
+  assert.deepEqual([emphasis(3), emphasis(4)], ['0.5', '0.5']);
+  assert.equal(scroll(3.6), 5);
+  assert.equal(scroll(4), 5);
+  assert.deepEqual([emphasis(3), emphasis(4)], ['0', '1']);
+  assert.equal(scroll(7), 7);
+  assert.equal(scroll(-0.1), 1);
+});
+
+test('수량 휠은 20칸씩 건너뛰어도 같은 표시 영역에서 중앙을 유지한다', () => {
+  const f = fixture();
+  f.makeRow('general', '99');
+  f.c.openEditBottomSheet(0);
+  f.flushFrames();
+  f.c.openQtyOverlay('40');
+  f.flushFrames();
+  const face = f.document.getElementById('qty-wheel-face');
+  assert.equal(f.picker.contains(face), false);
+  for (const value of [60, 80, 60, 40, 20]) {
+    f.picker.scrollTop = (value - 1) * f.picker.children[0].clientHeight;
+    f.c.handleQtyPickerScroll(f.picker);
+    const center = face.querySelector('.qty-wheel-center');
+    assert.equal(center.textContent, String(value));
+    assert.equal(center.style.transform, 'translateY(0px) scale(1, 1)');
+    assert.equal(face.children.length, 7);
+    assert.equal(f.picker.querySelector('.qty-picker-selected').dataset.val, value);
+  }
+});
+
+test('수량 휠은 새로 진입한 숫자만 교체하고 역방향에서는 남아 있는 숫자를 재사용한다', () => {
+  const f = fixture();
+  f.makeRow('general', '99');
+  f.c.openEditBottomSheet(0);
+  f.flushFrames();
+  f.c.openQtyOverlay('40');
+  f.flushFrames();
+  const face = f.document.getElementById('qty-wheel-face');
+  const pool = [...face.children];
+  for (const value of [41, 42, 43, 44, 45, 46, 47, 48, 47, 46, 45, 44, 43, 42, 41, 40]) {
+    const labels = pool.map(el => el.textContent);
+    const nodes = pool.map(el => el.firstChild);
+    const previous = Number(face.querySelector('.qty-wheel-center').textContent);
+    const incoming = String(value + Math.sign(value - previous) * 2);
+    f.c.renderQtyWheel(f.picker, value - 1);
+    nodes.forEach((text, i) => { if (text) assert.equal(pool[i].firstChild, text); });
+    const changed = pool.filter((el, i) => el.textContent !== labels[i]).map(el => el.textContent);
+    assert.deepEqual(changed, labels.includes(incoming) ? [] : [incoming]);
+    assert.equal(face.children.length, pool.length);
+    assert.equal(face.querySelector('.qty-wheel-center').textContent, String(value));
+    assert.deepEqual(pool.filter(el => el.style.visibility !== 'hidden').map(el => +el.textContent).sort((a, b) => a - b),
+      [value - 2, value - 1, value, value + 1, value + 2]);
+  }
+});
+
+test('수량 휠은 숫자가 바뀌어도 같은 위치·강조·숨김 상태를 다시 쓰지 않는다', () => {
+  const f = fixture();
+  f.makeRow('general', '99');
+  f.c.openEditBottomSheet(0);
+  f.flushFrames();
+  f.c.openQtyOverlay('40');
+  f.flushFrames();
+  const digits = f.document.getElementById('qty-wheel-face').children;
+  const writes = { transform: 0, emphasis: 0, hidden: 0 };
+  for (const digit of digits) {
+    digit.style = new Proxy(digit.style, {
+      set(style, key, value) {
+        if (key === 'visibility') writes.hidden++;
+        if (key === 'transform') writes.transform++;
+        if (key === '--qty-emphasis') writes.emphasis++;
+        style[key] = value;
+        return true;
+      },
+    });
+  }
+  // 7칸 순환을 세 바퀴 건너뛰면 같은 요소가 같은 위치에 온다.
+  f.c.renderQtyWheel(f.picker, 60);
+  assert.equal(digits.find(el => el.classList.contains('qty-wheel-center')).textContent, '61');
+  assert.deepEqual(writes, { transform: 0, emphasis: 0, hidden: 0 });
+  // 0.25칸 이동하면 88도 지점에 여섯 번째 숫자가 새로 보인다.
+  f.c.renderQtyWheel(f.picker, 60.25);
+  assert.deepEqual(writes, { transform: 6, emphasis: 3, hidden: 1 });
+  f.c.renderQtyWheel(f.picker, 60.25);
+  assert.deepEqual(writes, { transform: 6, emphasis: 3, hidden: 1 });
+  f.picker.children[0].clientHeight += 1;
+  f.c.renderQtyWheel(f.picker, 60.25);
+  assert.deepEqual(writes, { transform: 12, emphasis: 3, hidden: 1 });
+});
+
 test('수량 휠의 방향키·Home·End와 Enter 인라인 편집 후 Escape 확정이 같은 입력란으로 돌아온다', () => {
   const f = fixture(), { inputs } = f.makeRow();
   f.c.openEditBottomSheet(0);
@@ -408,9 +546,9 @@ test('수량 휠의 방향키·Home·End와 Enter 인라인 편집 후 Escape �
   f.c.openQtyOverlay('2');
   f.flushFrames();
   for (const [key, expected] of [['End', 7], ['ArrowUp', 6], ['Home', 1]]) {
-    const selected = f.picker.querySelector('.selected');
+    const selected = f.picker.querySelector('.qty-picker-selected');
     selected.onkeydown(keyEvent(key, selected));
-    const current = f.picker.querySelector('.selected');
+    const current = f.picker.querySelector('.qty-picker-selected');
     assert.equal(Number(current.dataset.val), expected);
     assert.equal(f.document.activeElement, current);
     assert.equal(f.picker.children.filter(item => item.tabIndex === 0).length, 1);

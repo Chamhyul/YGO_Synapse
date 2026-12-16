@@ -285,6 +285,88 @@ test('위치 삭제는 같은 변형의 가져오기 행과 일반 행을 함께
   assert.ok((await bootstrap(session)).locations.some(entry => entry.id === recreated.body.location.id));
 });
 
+test('보관 위치 이름 변경과 일괄 이동은 위치 ID, 버전, 행별 병합과 재시도 계약을 유지한다', async () => {
+  const session = await demo();
+  const initial = await bootstrap(session);
+  const normal = initial.items[0];
+  const source = initial.locations.find(location => location.id === normal.locationId);
+  const destination = initial.locations.find(location => location.id !== source.id);
+  const rename = {
+    requestId: randomUUID(), locationId: source.id, name: '  합성 카드함  ',
+    revision: initial.profile.revision, generation: initial.generation,
+  };
+  assert.equal((await request('/api/v2/locations/rename', { method: 'POST', body: rename })).status, 401);
+  assert.equal((await post(session, 'locations/rename', { ...rename, name: destination.name })).body.code, 'LOCATION_NAME_EXISTS');
+  assert.equal((await post(session, 'locations/rename', { ...rename, locationId: b.locations[0].id })).body.code, 'LOCATION_NOT_FOUND');
+  const renamed = await post(session, 'locations/rename', rename);
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.body.locationId, source.id);
+  assert.equal((await post(session, 'locations/rename', rename)).body.replayed, true);
+  const move = { ...rename, requestId: randomUUID(), destinationId: destination.id };
+  delete move.name;
+  assert.equal((await post(session, 'locations/move', move)).body.code, 'INVENTORY_REVISION_CHANGED');
+  move.revision = renamed.body.revision;
+  assert.equal((await post(session, 'locations/move', { ...move, destinationId: b.locations[0].id })).body.code, 'LOCATION_NOT_FOUND');
+  assert.equal((await post(session, 'locations/move', { ...move, destinationId: source.id })).body.code, 'SAME_LOCATION');
+
+  const { userId } = initial.profile;
+  const unmatchedKey = 'b'.repeat(64);
+  const sharedKey = 'c'.repeat(64);
+  const rawCard = { name: normal.name, number: normal.number };
+  await admin.query(`
+    insert into app.inventory_items(user_id,variant_id,location_id,quantity,import_key,import_details)
+    values($1,$2,$3,1,null,null),($1,$2,$4,3,$5,$7),($1,$2,$3,4,$5,$7),($1,$2,$4,5,$6,$7)`,
+    [userId, normal.variantId, destination.id, source.id, sharedKey, unmatchedKey, rawCard]);
+  const rows = async () => (await admin.query(`
+    select id,location_id,quantity::text,import_key,import_details from app.inventory_items
+    where user_id=$1 order by id`, [userId])).rows;
+  await admin.query('update app.inventory_items set quantity=$1 where user_id=$2 and location_id=$3 and import_key is null',
+    [Number.MAX_SAFE_INTEGER, userId, destination.id]);
+  const beforeOverflow = await rows();
+  const overflow = await post(session, 'locations/move', move);
+  assert.equal(overflow.body.code, 'QUANTITY_LIMIT');
+  assert.deepEqual(await rows(), beforeOverflow);
+  assert.equal((await bootstrap(session)).profile.revision, move.revision);
+  await admin.query('update app.inventory_items set quantity=1 where user_id=$1 and location_id=$2 and import_key is null',
+    [userId, destination.id]);
+
+  const beforeMove = await rows();
+  const expected = beforeMove.filter(row => row.location_id === destination.id || row.import_key === unmatchedKey).map(row => ({
+    ...row,
+    location_id: destination.id,
+    quantity: row.import_key === sharedKey ? '7' : row.import_key === null ? String(BigInt(normal.quantity) + 1n) : row.quantity,
+  }));
+  const moved = await Promise.all([post(session, 'locations/move', move), post(session, 'locations/move', move)]);
+  assert.ok(moved.every(result => result.status === 200));
+  assert.equal(moved.filter(result => result.body.replayed).length, 1);
+  assert.deepEqual(await rows(), expected);
+  const final = await bootstrap(session);
+  assert.deepEqual(final.locations, initial.locations.map(location =>
+    location === source ? { ...source, name: '합성 카드함' } : location));
+  assert.equal(final.profile.revision, String(BigInt(move.revision) + 1n));
+  assert.equal(final.generation, initial.generation);
+});
+
+test('위치 유형 저장과 통합은 목적지 유형, 수량과 재시도 계약을 보존한다', async () => {
+  const session = await demo();
+  const added = await post(session,'locations',{name:'덱 A',isDeck:true});
+  assert.equal(added.body.location.isDeck,true);
+  const before = await bootstrap(session);
+  const source = before.items[0].locationId, destinationId = added.body.location.id;
+  const version = {locationId:source, generation:before.generation,revision:before.profile.revision};
+  const renamed = await post(session,'locations/rename',{...version,name:'덱 B',isDeck:true,requestId:randomUUID()});
+  assert.equal((await bootstrap(session)).locations.find(l=>l.id===source).isDeck,true);
+  const command = {...version,revision:renamed.body.revision,requestId:randomUUID(),destinationId};
+  assert.equal((await post(session,'locations/merge',{...command,revision:version.revision})).body.code,'INVENTORY_REVISION_CHANGED');
+  assert.equal((await post(session,'locations/merge',command)).status,200);
+  assert.equal((await post(session,'locations/merge',command)).body.replayed,true);
+  const after = await bootstrap(session);
+  assert.ok(!after.locations.some(l=>l.id===source));
+  assert.equal(after.locations.find(l=>l.id===destinationId).isDeck,true);
+  assert.deepEqual(after.items.filter(i=>i.locationId===destinationId).map(i=>i.quantity).sort(),
+    before.items.filter(i=>i.locationId===source).map(i=>i.quantity).sort());
+});
+
 test('팩과 덱 목록 및 사진 후보를 등록용 식별자로 확인한다',async()=>{
   const suggest = q => request('/api/v2/packs/suggestions?'+new URLSearchParams({q}));
   const suggestions=await suggest('센추');
@@ -423,6 +505,24 @@ function sheetFixture(qty) {
   ];
   return { ...parseMyCardRows(values), fingerprint:createHash('sha256').update(JSON.stringify(values)).digest('hex') };
 }
+test('위치 유형, 빈 위치, 구형 파일을 보존하고 기존 위치의 유형은 바꾸지 않는다', async () => withImportCoverage(async () => {
+  const session = await demo();
+  const send = data => postImport(session,'file',{importRequestId:randomUUID().replaceAll('-',''),data});
+  const card = {name:'합성 카드',no:'TEST-001',qty:2,loc:'내 덱'};
+  const empty = {loc:'빈 덱',locationOnly:true,isDeck:true};
+  assert.equal((await send([empty])).body.importedQty,0);
+  const saved = await send([{...card,isDeck:true},{...card,loc:'예전 파일'},{...empty,loc:'빈 보관함',isDeck:false}]);
+  assert.equal(saved.body.importedQty,4);
+  assert.equal(saved.body.importedCount,2);
+  assert.equal((await send([card])).status,200);
+  const view = await bootstrap(session);
+  const kinds = new Map(view.locations.map(location=>[location.name,location.isDeck]));
+  assert.deepEqual(['내 덱','빈 덱','예전 파일','빈 보관함'].map(name=>kinds.get(name)),[true,true,false,false]);
+  assert.equal((await send([empty,{...empty,isDeck:false}])).status,400);
+  assert.equal((await send([{...empty,qty:5}])).status,400);
+  assert.deepEqual(await bootstrap(session),view);
+}));
+
 test('파일 저장 중복 요청은 수량을 한 번 반영하고 초기화 후에도 완료 영수증만 반환한다', async () => withImportCoverage(async () => {
   const session = await demo();
   const body = { importRequestId:'2'.repeat(32), data:[

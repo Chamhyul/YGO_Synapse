@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium, devices } = require('playwright');
 
-test('모바일 광고의 숨김과 즉시 이동·등록 버튼의 전환을 유지한다', async () => {
+async function withMobileStyles(run) {
     const browser = await chromium.launch();
     try {
         const page = await browser.newPage({ ...devices['Pixel 7'], javaScriptEnabled: false });
@@ -20,29 +20,140 @@ test('모바일 광고의 숨김과 즉시 이동·등록 버튼의 전환을 �
         });
         await page.goto(origin);
         await page.evaluate(() => document.documentElement.classList.add('is-mobile-device'));
-        const property = (selector, name) => page.locator(selector).evaluate(
-            (node, name) => getComputedStyle(node).getPropertyValue(name), name
-        );
-        const ad = page.locator('#mobile-anchor-ad');
-        assert.equal(await ad.evaluate(node => node.hidden), true);
-        assert.equal(await property('#mobile-anchor-ad', 'display'), 'none');
-        await ad.evaluate(node => { node.hidden = false; });
-        assert.equal(await property('#mobile-anchor-ad', 'display'), 'flex');
-        await page.locator('#mobile-search-overlay').evaluate(node => node.classList.add('active'));
-        assert.equal(await property('#mobile-anchor-ad', 'display'), 'none');
-
-        const addButton = '.manage-registration-add__input-row > .add-page-row-btn';
-        const quantity = '.manage-registration-add__quantity';
-        assert.equal(await property('#app-search-masthead', 'transition-property'), 'none');
-        assert.match(await property(addButton, 'transition-duration'), /\b0\.2s\b/);
-        assert.equal(await property(quantity, 'transition-property'), 'none');
-        await page.locator('.desktop-add-dashed-card-container.manage-registration-add')
-            .evaluate(node => node.classList.add('is-expanded'));
-        assert.equal(await property(quantity, 'transition-property'), 'grid-template-columns, opacity, visibility');
-        assert.equal(await property(quantity, 'transition-delay'), '0s, 0s, 0.2s');
-        await page.evaluate(() => document.body.classList.remove('no-transition'));
-        assert.match(await property('#app-search-masthead', 'transition-duration'), /\b0\.4s\b/);
+        await run(page);
     } finally {
         await browser.close();
     }
-});
+}
+
+test('모바일 광고의 숨김과 즉시 이동·등록 버튼의 전환을 유지한다', () => withMobileStyles(async page => {
+    const property = (selector, name) => page.locator(selector).evaluate(
+        (node, name) => getComputedStyle(node).getPropertyValue(name), name
+    );
+    const ad = page.locator('#mobile-anchor-ad');
+    assert.equal(await ad.evaluate(node => node.hidden), true);
+    assert.equal(await property('#mobile-anchor-ad', 'display'), 'none');
+    await ad.evaluate(node => { node.hidden = false; });
+    assert.equal(await property('#mobile-anchor-ad', 'display'), 'flex');
+    await page.locator('#mobile-search-overlay').evaluate(node => node.classList.add('active'));
+    assert.equal(await property('#mobile-anchor-ad', 'display'), 'none');
+    const addButton = '.manage-registration-add__input-row > .add-page-row-btn';
+    const quantity = '.manage-registration-add__quantity';
+    assert.equal(await property('#app-search-masthead', 'transition-property'), 'none');
+    assert.match(await property(addButton, 'transition-duration'), /\b0\.2s\b/);
+    assert.equal(await property(quantity, 'transition-property'), 'none');
+    await page.locator('.desktop-add-dashed-card-container.manage-registration-add')
+        .evaluate(node => node.classList.add('is-expanded'));
+    assert.equal(await property(quantity, 'transition-property'), 'grid-template-columns, opacity, visibility');
+    assert.equal(await property(quantity, 'transition-delay'), '0s, 0s, 0.2s');
+    await page.evaluate(() => document.body.classList.remove('no-transition'));
+    assert.match(await property('#app-search-masthead', 'transition-duration'), /\b0\.4s\b/);
+}));
+
+test('모바일 검색과 카드 입력이 입력 셸의 가시 영역 안에 배치된다', () => withMobileStyles(async page => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const frames = await page.evaluate(() => {
+        const root = document.documentElement;
+        root.classList.add('nav-hidden');
+        root.style.setProperty('--overlay-viewport-top', '20px');
+        const shells = document.querySelectorAll('.ui-input-shell');
+        return [510, 260, 850].map(height => {
+            root.style.setProperty('--overlay-viewport-height', height + 'px');
+            return Array.from(shells, shell => {
+                shell.hidden = false;
+                shell.classList.add('active');
+                const content = shell.querySelector('.mobile-search__content');
+                const rect = content.getBoundingClientRect();
+                return [shell.id, shell.getBoundingClientRect().top, rect.bottom, rect.height];
+            });
+        });
+    });
+    for (const [index, height] of [510, 260, 850].entries()) {
+        const frame = frames[index];
+        assert.deepEqual(frame.map(row => row[0]), ['mobile-search-overlay', 'location-input-overlay',
+            'mobile-sheet-input-overlay']);
+        for (const [id, top, bottom] of frame) {
+            assert.equal(top, 20, id);
+            assert.equal(bottom, height + 20, id);
+        }
+    }
+}));
+
+test('수량 휠 스크롤 타임라인은 양 끝과 중앙을 정렬하고 직접 입력 중 중앙만 숨긴다', () => withMobileStyles(async page => {
+    await page.evaluate(() => {
+        const shell = document.getElementById('mobile-sheet-qty-overlay');
+        shell.hidden = false;
+        shell.classList.add('active');
+        const picker = document.getElementById('qty-picker-scroll-area');
+        picker.classList.add('qty-timeline');
+        for (let i = 1; i <= 99; i++) {
+            const row = document.createElement('div');
+            row.className = 'qty-picker-item';
+            row.dataset.val = String(i);
+            row.appendChild(document.createElement('span')).textContent = String(i);
+            picker.appendChild(row);
+        }
+    });
+    for (const value of [1, 99, 40]) {
+        await page.evaluate(value => {
+            const picker = document.getElementById('qty-picker-scroll-area');
+            const row = picker.children[value - 1];
+            picker.scrollTop = (value - 1) * row.clientHeight;
+        }, value);
+        await page.waitForTimeout(100);
+        const result = await page.evaluate(value => {
+            const picker = document.getElementById('qty-picker-scroll-area');
+            const row = picker.children[value - 1];
+            const bounds = picker.getBoundingClientRect();
+            const digit = row.firstChild.getBoundingClientRect();
+            const neighbor = row.nextElementSibling || row.previousElementSibling;
+            const opacity = item => [
+                Math.round(Number(getComputedStyle(item.firstChild).opacity)),
+                Math.round(Number(getComputedStyle(item, '::after').opacity)),
+            ];
+            return [
+                Math.round(digit.top + digit.height / 2 - bounds.top - bounds.height / 2),
+                Math.round(digit.height),
+                Math.round(neighbor.firstChild.getBoundingClientRect().height),
+                opacity(row), opacity(neighbor),
+                getComputedStyle(row, '::after').content,
+                getComputedStyle(row.firstChild).transform === getComputedStyle(row, '::after').transform,
+            ];
+        }, value);
+        assert.deepEqual(result, [0, 66, 56, [0, 1], [1, 0], JSON.stringify(String(value)), true]);
+    }
+    assert.deepEqual(await page.evaluate(() => {
+        const picker = document.getElementById('qty-picker-scroll-area');
+        picker.children[39].classList.add('qty-picker-selected');
+        picker.classList.add('is-direct-entry');
+        return [38, 39, 40].flatMap(i => [
+            getComputedStyle(picker.children[i].firstChild).visibility,
+            getComputedStyle(picker.children[i], '::after').visibility,
+        ]);
+    }), ['visible', 'visible', 'hidden', 'hidden', 'visible', 'visible']);
+}));
+
+test('수량 시트 배경은 패널 높이와 별개로 화면 하단까지 이어진다', () => withMobileStyles(async page => {
+    const result = await page.evaluate(() => {
+        const shell = document.getElementById('mobile-sheet-qty-overlay');
+        shell.hidden = false;
+        shell.inert = false;
+        shell.classList.add('active');
+        document.documentElement.style.setProperty('--overlay-viewport-height', '485px');
+        const panel = shell.querySelector('.qty-overlay-content');
+        panel.style.transition = 'none';
+        panel.style.setProperty('--qty-y', (485 - innerHeight) + 'px');
+        const fill = getComputedStyle(panel, '::after');
+        const rect = panel.getBoundingClientRect();
+        document.documentElement.style.setProperty('--overlay-viewport-height', '260px');
+        return {
+            fixed: shell.getBoundingClientRect().height === innerHeight,
+            bottom: rect.bottom,
+            compact: panel.getBoundingClientRect().height,
+            panelHeight: rect.height,
+            sameColor: fill.backgroundColor === getComputedStyle(panel).backgroundColor,
+            reachesBottom: document.elementsFromPoint(20, innerHeight - 1).includes(panel),
+        };
+    });
+    assert.deepEqual(result, { fixed: true, bottom: 485, compact: 236, panelHeight: 312, sameColor: true, reachesBottom: true });
+}));

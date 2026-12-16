@@ -138,7 +138,7 @@ body.landing-page { display: block; line-height: 1.75; }
 @media (max-width: 600px) {
  .landing-entry--desktop, .landing-search-desktop { display: none; }
  .landing-entry--mobile, .landing-search-mobile { display: block; }
- .landing-hero-ui .ui-segment { --segment-option-width: 64px; }
+ .landing-hero-ui .ui-segment { --segment-option-width: min(64px, 18vw); }
  .landing-search-mobile { --search-content-offset: 0.07rem; }
  .landing-search-mobile .mobile-search__input-wrap { width: 100%; }
 }

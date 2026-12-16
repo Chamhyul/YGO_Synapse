@@ -31,3 +31,9 @@ test('불연속 CIID와 표시 라벨을 구분한다', () => {
   assert.deepEqual(['기본', '2nd', '15th'].map(images.ciidValue), ['1', '2', '15']);
   assert.equal(images.ciidValue('unknown'), '');
 });
+test('판본명은 이미지 번호 대신 원본 언어와 공식 CIID를 쓴다', () => {
+  assert.equal(images.editionLabel({locale:'ko',ciid:2,imageCiid:1}), '한글판 2nd');
+  assert.equal(images.editionLabel({locale:'ja',ciid:1}, 3), '일본판 기본');
+  assert.equal(images.editionLabel({locale:'pt',ciid:11}), '포르투갈판 11th');
+  assert.equal(images.editionLabel({}, 2), '판본 미확인 2nd');
+});

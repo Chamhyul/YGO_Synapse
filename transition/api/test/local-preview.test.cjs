@@ -602,3 +602,26 @@ test('로컬 공지 원본 실패는503이고 서버는 다음 요청을 계속 
  const response=await fetch(f.origin+'/api/v2/notices');assert.equal(response.status,503);assert.equal((await response.json()).code,'NOTICE_UNAVAILABLE');
  assert.equal((await fetch(f.origin+'/')).status,200);
 });
+
+test('5005 영구 저장 요청은 가입 여부만 원격으로 확인하고 인증 실패 시 중단한다', async () => {
+  const {verifyRegistration} = require('../local-inventory.cjs');
+  const headers = {authorization:'Bearer test', 'x-firebase-appcheck':'test-check', cookie:'ignore'};
+  let calls = 0;
+  const check = async (url, options) => {
+    calls++;
+    assert.equal(url,'https://firebase-login---ygo-supabase-transition-e4pt3uwcya-du.a.run.app/api/v2/registration');
+    assert.equal(options.method,'GET');
+    assert.equal(options.redirect,'error');
+    assert.equal(options.body,undefined);
+    assert.deepEqual(options.headers,{Authorization:'Bearer test','X-Firebase-AppCheck':'test-check',Accept:'application/json'});
+    return Response.json({success:true,registered:true});
+  };
+  await assert.rejects(verifyRegistration({},check),{status:401});
+  await assert.rejects(verifyRegistration({authorization:headers.authorization},check),{status:401});
+  assert.equal(await verifyRegistration(headers,check),true);
+  assert.equal(calls,1);
+  for (const status of [401,403,503]) {
+    await assert.rejects(verifyRegistration(headers,async()=>Response.json({success:false},{status})),{status});
+  }
+  await assert.rejects(verifyRegistration(headers,async()=>Response.json({success:true,registered:false})),{status:503});
+});

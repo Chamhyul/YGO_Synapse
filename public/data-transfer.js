@@ -7,6 +7,7 @@
     'use strict';
     const headers = ['카드 이름', '카드 번호', '레어도', '수량', '보관 위치', '일러스트'];
     const referenceHeader = '카탈로그 참조';
+    const kindHeader = '위치 유형';
     const required = headers.filter(name => name !== '수량');
     const text = value => String(value ?? '').trim();
 
@@ -41,20 +42,37 @@
         const names = rows[0].map(value => text(value).replace(/^\uFEFF/, ''));
         const missing = required.filter(name => !names.includes(name));
         if (missing.length) throw new Error(`필수 항목이 누락되었습니다: ${missing.join(', ')}`);
-        const recognized = [...headers, referenceHeader];
+        const recognized = [...headers, referenceHeader, kindHeader];
         for (const name of recognized) {
             if (names.indexOf(name) !== names.lastIndexOf(name)) throw new Error(`중복된 열을 확인해주세요: ${name}`);
         }
         const column = Object.fromEntries(recognized.map(name => [name, names.indexOf(name)]));
         const legacyQuantity = column['수량'] < 0;
         const data = [];
-        let skippedZeroCount = 0, totalQty = 0;
+        const kinds = new Map();
+        let skippedZeroCount = 0, totalQty = 0, emptyLocationCount = 0;
         rows.slice(1).forEach((row, index) => {
             if (!row.some(value => text(value) !== '')) return;
             const value = legacyQuantity ? 1 : row[column['수량']];
             const qty = typeof value === 'number' ? value : /^\d+$/.test(text(value)) ? Number(text(value)) : NaN;
             if (!Number.isSafeInteger(qty) || qty < 0) throw new Error(`${index + 2}행의 수량은 0 이상의 정수여야 합니다. 빈값·음수·소수·문자는 사용할 수 없습니다.`);
-            if (qty === 0) { skippedZeroCount++; return; }
+            const location = text(row[column['보관 위치']]);
+            const loc = location || '미보관';
+            const kind = text(row[column[kindHeader]]);
+            const locationOnly = qty === 0 && column[kindHeader] >= 0 && location &&
+                ['카드 이름', '카드 번호', '레어도', '일러스트', referenceHeader].every(key => !text(row[column[key]]));
+            if (!qty && !locationOnly) { skippedZeroCount++; return; }
+            if (column[kindHeader] >= 0) {
+                const isDeck = kind === '덱';
+                if (kind && !isDeck && kind !== '보관함') throw Object.assign(new Error(`${index + 2}행의 위치 유형은 보관함 또는 덱으로 입력해주세요.`), {code:'INVALID_LOCATION_KIND'});
+                if (kinds.has(loc) && kinds.get(loc) !== isDeck) throw Object.assign(new Error(`${index + 2}행의 위치 유형이 같은 이름의 다른 행과 다릅니다.`), {code:'INVALID_LOCATION_KIND'});
+                kinds.set(loc, isDeck);
+            }
+            if (locationOnly) {
+                data.push({loc, isDeck: kinds.get(loc), locationOnly: true});
+                emptyLocationCount++;
+                return;
+            }
             const name = text(row[column['카드 이름']]);
             const no = text(row[column['카드 번호']]).toUpperCase();
             if (!name || !no) throw new Error(`${index + 2}행의 카드 이름과 카드 번호를 확인해주세요.`);
@@ -65,11 +83,12 @@
             totalQty += qty;
             if (!Number.isSafeInteger(totalQty)) throw new Error('총수량이 지원 범위를 초과했습니다.');
             data.push({ name, no, rare: text(row[column['레어도']]) || '기본', qty,
-                loc: text(row[column['보관 위치']]) || '미보관', illust: text(row[column['일러스트']]) || '1',
+                loc, illust: text(row[column['일러스트']]) || '1',
+                ...(kinds.has(loc) && {isDeck:kinds.get(loc)}),
                 ...(catalogRef && { catalogRef }) });
         });
         if (!data.length) throw new Error(skippedZeroCount ? `가져올 카드가 없습니다. 수량 0인 ${skippedZeroCount}개 행을 제외했습니다.` : '가져올 카드가 없습니다.');
-        return { data, legacyQuantity, skippedZeroCount, totalQty };
+        return { data, legacyQuantity, skippedZeroCount, totalQty, emptyLocationCount };
     }
 
     function summarize(items) {
@@ -88,14 +107,26 @@
             restQty: summary.slice(5).reduce((sum, item) => sum + item.qty, 0) };
     }
 
-    function toCsv(rows, references) {
+    function toCsv(rows, references, locations) {
         const escape = value => `"${String(value ?? '').replace(/"/g, '""')}"`;
-        const columns = references ? [...headers, referenceHeader] : headers;
-        return '\uFEFF' + columns.join(',') + '\r\n' + rows.map((row, index) => {
+        const columns = [...headers];
+        if (references) columns.push(referenceHeader);
+        if (locations) columns.push(kindHeader);
+        const kinds = new Map(locations?.map(place => [place.name, place.isDeck ? '덱' : '보관함']));
+        const occupied = new Set();
+        const lines = rows.map((row, index) => {
             const values = [row[0], row[1], row[2], row[3], row[4], row[5] || '1'];
             if (references) values.push(references[index]);
+            if (locations) {
+                occupied.add(row[4]);
+                values.push(kinds.get(row[4]) || '보관함');
+            }
             return values.map(escape).join(',');
-        }).join('\r\n');
+        });
+        for (const [name, kind] of kinds) {
+            if (!occupied.has(name)) lines.push(['','','',0,name,'',...(references ? [''] : []),kind].map(escape).join(','));
+        }
+        return '\uFEFF' + columns.join(',') + '\r\n' + lines.join('\r\n');
     }
     return { parseCsv, parseRows, summarize, toCsv };
 });

@@ -1,3 +1,55 @@
+/* 계정 복원 중에는 각 패널의 데이터 영역만 대체한다. */
+.session-placeholder,
+#manage-location-login[hidden],
+[data-session-panel][aria-busy="true"] > :not(.session-placeholder, .user-avatar-area) {
+  display: none;
+}
+
+[data-session-panel][aria-busy="true"] > .session-placeholder {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+
+.session-placeholder:not(.location-placeholder) {
+  padding: 6px 16px;
+}
+
+.session-placeholder > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+}
+
+.session-placeholder > div > span,
+.session-placeholder-bar,
+.session-restoring #auth-btn-text {
+  background: var(--surface-003);
+  color: transparent;
+  height: 0.9em;
+  border-radius: 999px;
+}
+
+.session-placeholder > div > span { width: min(48%, 13rem); }
+.session-placeholder > div:nth-of-type(2) > span { width: min(65%, 17rem); }
+.session-placeholder > div:last-child > span { width: min(36%, 10rem); }
+.session-placeholder > div::after { content: "-"; }
+.account-card .session-placeholder > div { justify-content: flex-end; min-height: 32px; }
+.account-card .session-placeholder > div::after { content: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .session-placeholder > div > span,
+  .session-placeholder-bar,
+  .session-restoring #auth-btn-text {
+    animation: session-pulse 1.2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes session-pulse {
+  to { background-color: var(--surface-002); }
+}
+
 /* 전역 동기화·로그인 로딩과 토스트 */
 
 #loading-spinner-wrapper {

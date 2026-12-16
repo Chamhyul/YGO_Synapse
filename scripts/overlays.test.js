@@ -13,7 +13,7 @@ function fixture({ mobile = false, reduced = false } = {}) {
     return {
       style, animations, dataset: {}, hidden: false, offsetWidth: 400, offsetHeight: 240,
       classList: {
-        contains: value => classes.has(value), add: (...values) => values.forEach(value => classes.add(value)),
+        contains: value => classes.has(value), remove: value => classes.delete(value), add: (...values) => values.forEach(value => classes.add(value)),
         toggle(value, active) { if (active) classes.add(value); else classes.delete(value); },
       },
       animate(frames, options) {
@@ -26,13 +26,16 @@ function fixture({ mobile = false, reduced = false } = {}) {
     };
   };
   const html = element(mobile ? 'is-mobile-device' : '');
+  html.clientHeight = 800;
+  html.clientWidth = 600;
+  const document = { documentElement: html, querySelector: () => null, addEventListener: (name, callback) => events.set(name, callback) };
   const window = {
     innerHeight: 800, innerWidth: 600,
     matchMedia: () => ({ matches: reduced }),
     addEventListener: (name, callback) => events.set(name, callback),
     visualViewport: { height: 800, width: 600, offsetTop: 0, offsetLeft: 0, addEventListener: (name, callback) => events.set(`visual-${name}`, callback) },
   };
-  const context = vm.createContext({ window, document: { documentElement: html }, setTimeout, clearTimeout,
+  const context = vm.createContext({ window, document, setTimeout, clearTimeout,
     getComputedStyle: el => ({ opacity: el.style.opacity ?? '1', transform: 'none' }) });
   vm.runInContext(source, context);
   const calls = [];
@@ -46,7 +49,7 @@ function fixture({ mobile = false, reduced = false } = {}) {
     elements.forEach(el => el.animations.at(-1)?.finish());
     await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
   };
-  return { api: window.AppOverlays, window, html, events, element, modal, backdrop, instance, calls, flush };
+  return { api: window.AppOverlays, window, document, html, events, element, modal, backdrop, instance, calls, flush };
 }
 
 test('모달과 배경막의 공통 전환이 끝난 후 종료 콜백을 한 번 호출한다', async () => {
@@ -120,6 +123,258 @@ test('키보드의 visualViewport 변화는 공통 가용 높이와 상단 위�
   assert.equal(f.html.style['--overlay-viewport-top'], '60px');
 });
 
+test('모바일 입력 셸만 키보드 높이 급변을 보간하고 연속 프레임과 회전은 바로 반영한다', () => {
+  const f = fixture({ mobile: true });
+  const shell = f.element('ui-input-shell active');
+  shell.getBoundingClientRect = () => ({ height: 800, top: 0 });
+  f.document.querySelector = selector => selector.includes('.ui-input-shell') ? shell : null;
+  const resize = height => {
+    f.window.visualViewport.height = height;
+    f.events.get('visual-resize')();
+  };
+  resize(480);
+  assert.equal(shell.animations[0].frames[0].height, '800px');
+  assert.equal(shell.animations[0].options.duration, 300);
+  shell.animations[0].onfinish();
+  resize(800);
+  assert.equal(shell.animations[1].options.duration, 300);
+  assert.equal(shell.animations[1].options.easing, 'ease-out');
+  shell.animations[1].onfinish();
+  for (let height = 780; height >= 480; height -= 20) resize(height);
+  f.html.clientHeight = 600;
+  f.html.clientWidth = 800;
+  resize(600);
+  assert.equal(shell.animations.length, 2);
+  assert.equal(f.html.style['--overlay-viewport-height'], '600px');
+});
+
+test('포커스 직후 상승을 시작하고 실측값으로 위치와 속도를 이어서 목표를 바꾼다', () => {
+  const f = fixture({ mobile: true });
+  const shell = f.element('ui-input-shell active');
+  shell.getBoundingClientRect = () => ({ height: 800, top: 0 });
+  let now = 0, frame, timeout;
+  Object.assign(f.window, {
+    performance: { now: () => now },
+    requestAnimationFrame(callback) { frame = callback; return 1; },
+    cancelAnimationFrame() { frame = null; },
+    setTimeout(callback) { timeout = callback; return 1; },
+    clearTimeout() { timeout = null; },
+  });
+  const focus = () => f.events.get('focusin')({ target: { closest: () => shell, matches: () => true } });
+  const tick = time => { frame(now = time); return parseFloat(shell.style.height); };
+  const measure = height => {
+    f.window.visualViewport.height = height;
+    f.events.get('visual-resize')();
+  };
+  focus();
+  const before = tick(149);
+  assert.equal(tick(150), 660);
+  measure(460);
+  assert.equal(shell.style.height, '660px');
+  assert.ok(Math.abs((before - 660) - (660 - tick(151))) < 0.02);
+  assert.equal(timeout, null);
+  tick(300);
+  assert.equal(shell.style.height, undefined);
+  assert.equal(f.html.style['--overlay-viewport-height'], '460px');
+
+  f.window.visualViewport.height = 800;
+  focus();
+  assert.equal(tick(600), 520);
+  now = 650;
+  measure(490);
+  assert.equal(tick(695), 505);
+  tick(740);
+  assert.equal(shell.style.height, undefined);
+});
+
+test('키보드 실측 높이는 종류와 화면 방향별로 구분하고 연속 변경 중간값은 저장하지 않는다', () => {
+  const f = fixture({ mobile: true });
+  const shell = f.element('ui-input-shell active');
+  shell.getBoundingClientRect = () => ({ height: f.html.clientHeight, top: 0 });
+  let now = 0, frame;
+  const timers = new Map();
+  Object.assign(f.window, {
+    performance: { now: () => now },
+    requestAnimationFrame(callback) { frame = callback; return 1; },
+    cancelAnimationFrame() { frame = null; },
+    setTimeout(callback, ms) { timers.set(ms, callback); return ms; },
+    clearTimeout(ms) { timers.delete(ms); },
+  });
+  const resize = height => {
+    f.window.visualViewport.height = height;
+    f.events.get('visual-resize')();
+  };
+  function open(inputMode, expected, actual) {
+    const target = { inputMode, closest: () => shell, matches: () => true };
+    f.document.activeElement = target;
+    f.window.visualViewport.height = f.html.clientHeight;
+    f.events.get('focusin')({ target });
+    frame(now += 300);
+    assert.equal(parseFloat(shell.style.height), expected);
+    resize(actual + 30);
+    resize(actual);
+    timers.get(80)();
+    if (frame) frame(now += 100);
+    assert.equal(shell.style.height, undefined);
+  }
+  open('numeric', 520, 450);
+  open('numeric', 450, 470);
+  open('text', 520, 410);
+  open('numeric', 470, 470);
+  open('text', 410, 410);
+  f.html.clientWidth = 900;
+  resize(800);
+  open('numeric', 520, 500);
+  open('numeric', 500, 500);
+  f.html.clientWidth = 600;
+  resize(800);
+  open('numeric', 470, 470);
+});
+
+test('수량은 즉시 포커스하고 마지막 이동 후에만 전체 선택한다', async () => {
+  for (const action of ['close', 'input', 'pointerdown', 'blur', 'retarget', 'normal', 'reduced']) {
+    const f = fixture({ mobile: true, reduced: action === 'reduced' });
+    const panel = f.element('qty-overlay-content');
+    panel.closest = () => null;
+    const calls = [];
+    const input = Object.assign(new EventTarget(), {
+      id: 'qty-inline-input', type: 'number', value: '4', closest: () => panel,
+      focus() {
+        f.document.activeElement = input;
+        calls.push('focus');
+        f.events.get('focusin')({ target: input });
+      },
+      select() { calls.push('select'); },
+    });
+    Object.assign(f.window, { performance: { now: () => 0 }, setTimeout() {}, clearTimeout() {} });
+    const transition = () => {
+      const motion = panel.animate([], {});
+      motion.transitionProperty = 'transform';
+      panel.getAnimations = () => [motion];
+      return motion;
+    };
+    const motion = action === 'reduced' ? null : transition();
+    const entry = f.api.startQuantityEntry(input);
+    assert.deepEqual(calls, motion ? ['focus'] : ['focus', 'select']);
+    assert.equal(input.value, motion ? '' : '4');
+    assert.equal(input.placeholder, motion ? '4' : '');
+    if (action === 'close') f.api.endQuantityEntry();
+    if (action === 'input') input.value += '2';
+    if (['input', 'pointerdown', 'blur'].includes(action)) input.dispatchEvent(new Event(action));
+    if (action === 'retarget') {
+      const replacement = transition();
+      motion.cancel();
+      await Promise.resolve();
+      await Promise.resolve();
+      assert.deepEqual(calls, ['focus']);
+      replacement.finish();
+    } else motion?.finish();
+    await entry;
+    if (!['close', 'blur'].includes(action)) {
+      assert.equal(input.value, action === 'input' ? '2' : '4');
+      assert.equal(input.placeholder, '');
+    }
+    const select = ['retarget', 'normal', 'reduced'].includes(action);
+    assert.deepEqual(calls, select ? ['focus', 'select'] : ['focus']);
+  }
+});
+
+test('수량은 배경막 높이를 바꾸지 않고 연속 알림의 마지막 가시 영역에 맞춰 패널만 옮긴다', () => {
+  const f = fixture({ mobile: true });
+  const panel = f.element('qty-overlay-content');
+  const target = { id: 'qty-inline-input', type: 'number', matches: () => true, closest: () => panel };
+  f.document.activeElement = target;
+  const timers = new Map();
+  Object.assign(f.window, {
+    performance: { now: () => 0 },
+    setTimeout(callback, ms) { timers.set(ms, callback); return ms; },
+    clearTimeout(ms) { timers.delete(ms); },
+    requestAnimationFrame(callback) { callback(); },
+  });
+  f.events.get('focusin')({ target });
+  assert.equal(panel.style['--qty-y'], '-280px');
+  for (const height of [650, 525, 420]) {
+    Object.assign(f.window.visualViewport, { height, offsetTop: 20 });
+    f.events.get('visual-resize')();
+    assert.equal(panel.style['--qty-y'], '-280px');
+  }
+  assert.equal(timers.has(500), false);
+  timers.get(45)();
+  assert.equal(panel.style['--qty-y'], '-360px');
+  assert.equal(panel.style.height, undefined);
+  f.document.activeElement = null;
+  f.events.get('focusout')({ target });
+  assert.equal(panel.style['--qty-y'], '0px');
+  assert.equal(panel.style['--qty-motion'], '300ms');
+});
+
+test('입력 셸은 포커스 이동을 구별하고 지연된 키보드 복원 신호 전에 한 번만 하강한다', () => {
+  const f = fixture({ mobile: true });
+  const shell = f.element('ui-input-shell active');
+  shell.matches = () => true;
+  shell.getBoundingClientRect = () => ({ height: 480, top: 15 });
+  const target = { closest: () => shell, matches: () => true };
+  let frame;
+  f.window.requestAnimationFrame = callback => { frame = callback; };
+  const resize = height => {
+    f.window.visualViewport.height = height;
+    f.events.get('visual-resize')();
+  };
+  resize(480);
+  f.events.get('focusout')({ target });
+  f.document.activeElement = target;
+  frame();
+  assert.equal(shell.animations.length, 0);
+  f.document.activeElement = null;
+  f.events.get('focusout')({ target });
+  frame();
+  assert.ok(shell.classList.contains('is-keyboard-closing'));
+  assert.equal(shell.animations[0].frames[0].height, '480px');
+  assert.equal(shell.animations[0].options.duration, 300);
+  assert.equal(f.html.style['--overlay-viewport-height'], '480px');
+  resize(530);
+  resize(800);
+  assert.equal(shell.classList.contains('is-keyboard-closing'), false);
+  assert.equal(shell.animations.length, 1);
+});
+
+test('입력 시트는 키보드와 입력 레이어가 모두 닫힌 뒤에만 화면 높이를 다시 따른다', () => {
+  const f = fixture({ mobile: true });
+  f.html.clientHeight = 800;
+  const sheet = f.element('ui-overlay--sheet');
+  sheet.isConnected = true;
+  const trigger = { closest: () => sheet };
+  const overlay = f.element();
+  const covered = () => sheet.classList.contains('is-under-input');
+  f.api.coverInputSheet(overlay, trigger);
+  f.window.visualViewport.height = 400;
+  f.events.get('visual-resize')();
+  assert.equal(f.html.style['--overlay-viewport-height'], '400px');
+  overlay.hidden = true;
+  f.api.releaseInputSheets();
+  assert.ok(covered());
+
+  // 복원 중 다른 입력을 열면 앞선 닫기 처리가 새 입력의 보호를 풀지 않는다.
+  const next = f.element();
+  f.api.coverInputSheet(next, trigger);
+  f.window.visualViewport.height = 800;
+  f.events.get('visual-resize')();
+  assert.ok(covered());
+  next.hidden = true;
+  f.api.releaseInputSheets();
+  assert.ok(!covered());
+
+  overlay.hidden = false;
+  f.api.coverInputSheet(overlay, trigger);
+  f.window.visualViewport.height = 420;
+  overlay.hidden = true;
+  f.api.releaseInputSheets();
+  assert.ok(covered());
+  f.html.clientHeight = f.window.visualViewport.height = 390;
+  f.events.get('visual-resize')();
+  assert.ok(!covered());
+});
+
 test('화면 경계의 팝업은 앵커 위에 배치되고 마지막 닫힘만 제거 콜백을 실행한다', async () => {
   const f = fixture();
   const panel = f.element('ui-overlay--popup');
@@ -142,6 +397,20 @@ test('화면 경계의 팝업은 앵커 위에 배치되고 마지막 닫힘만 
   assert.equal(panel.hidden, true);
   assert.equal(panel.style.display, undefined);
   assert.equal(removed, 1);
+});
+
+test('더보기 팝업은 창 크기가 바뀌어도 버튼 우측 경계와 화면 여백을 지킨다', () => {
+  const f = fixture({ reduced: true });
+  const panel = f.element('ui-overlay--popup');
+  panel.getBoundingClientRect = () => ({ width: 108.25 });
+  let right = 545.5;
+  const trigger = { getBoundingClientRect: () => ({ left: right - 40, right, top: 80, bottom: 120 }) };
+  f.api.openPopup(panel, trigger, { rightBoundary: trigger });
+  assert.equal(panel.style.left, '437.25px');
+  assert.equal(panel.style.top, '128px');
+  right = 600;
+  f.events.get('resize')();
+  assert.equal(panel.style.left, '475.75px');
 });
 
 test('CSS 기본 불투명도를 사용하는 팝업은 전환 뒤 인라인 opacity를 남기지 않는다', async () => {
@@ -192,7 +461,7 @@ function sizeFixture({ reduced = false, popup = false } = {}) {
       return animation;
     },
   };
-  const body = { nodeType: 1, closest: () => panel, contains: () => false };
+  const body = { nodeType: 1, closest: selector => selector.includes('.ui-overlay__panel') ? panel : null, contains: () => false };
   const window = {
     innerHeight: 800, matchMedia: () => ({ matches: reduced }), addEventListener() {},
     ResizeObserver: class { constructor(callback) { resizeCallback = callback; } observe(el) { observed.add(el); } unobserve(el) { observed.delete(el); } },
@@ -205,6 +474,24 @@ function sizeFixture({ reduced = false, popup = false } = {}) {
   const flush = async () => { animations.at(-1)?.finish(); await Promise.resolve(); await Promise.resolve(); };
   return { panel, animations, change, resize, flush, observed, mutationCallback, api:window.AppOverlays };
 }
+
+test('수량 휠 내부 변경은 측정을 건너뛰고 패널 자체의 크기 변경은 감지한다', () => {
+  const f = sizeFixture();
+  let reads = 0;
+  const rect = f.panel.getBoundingClientRect;
+  f.panel.getBoundingClientRect = () => { reads++; return rect(); };
+  const digit = { nodeType: 1, closest: selector => selector === '.qty-scroll-picker' ? digit : f.panel };
+  f.mutationCallback([
+    { type: 'attributes', target: digit, attributeName: 'class' },
+    { type: 'characterData', target: { nodeType: 3, parentElement: digit } },
+    { type: 'childList', target: digit, addedNodes: [] },
+  ]);
+  assert.equal(reads, 0);
+  f.panel.height = 310;
+  f.resize();
+  assert.ok(reads > 0);
+  assert.equal(f.animations[0].frames[1].height, '310px');
+});
 
 test('명시적으로 내용 전환을 요청한 팝업만 공통 높이 애니메이션을 사용한다', async () => {
   const f = sizeFixture({ popup:true });

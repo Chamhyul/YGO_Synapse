@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <script src="backend/inventory-state.js?v=20261211-artwork-v2" defer></script>
     <script id="card-autocomplete-matching" src="card-name-autocomplete.js?v=20261209-shared-priority" defer></script>
-    <script src="backend/supabase.js?v=20261212-search-sheet-dock" defer></script>
+    <script src="backend/supabase.js?v=20261216-location-csv" defer></script>
     <!-- 기존 OAuth 복귀 주소는 유지하고, 팝업만 일반 앱 부팅 전에 분리한다. -->
     <script>
         (function () {
@@ -76,7 +76,7 @@
             document.head.append(usageScript, controllerScript);
         })();
     </script>
-    <link rel="preload" as="script" href="script.js?v=20261212-search-sheet-dock" fetchpriority="high">
+    <link rel="preload" as="script" href="script.js?v=20261216-location-csv" fetchpriority="high">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
@@ -175,35 +175,36 @@
     <link rel="stylesheet" href="/vendor/ui/c8dc98a6aff552aa5348aade3e19a65c50d59873fb304b06aafb5fa64a825908.css">
     <link href="/vendor/ui/65db03ecf48e2c4b24c7020615d9d3c96dd1540536df57301ac7ea84eaed8b74.css" rel="stylesheet">
     <link rel="stylesheet" href="/vendor/ui/452b88e08deeba5cb9bb31c2cee114561c7120f4a9ccc2eb65c8b602cd4b63eb.css">
-    <link rel="stylesheet" href="styles/tokens.css?v=20261202-keyboard-focus">
+    <link rel="stylesheet" href="styles/tokens.css?v=20261214-shadow">
     <link rel="stylesheet" href="styles/base.css?v=20261125-shared-css">
-    <link rel="stylesheet" href="styles/components.css?v=20261209-candidate-reveal">
-    <link rel="stylesheet" href="/styles/feedback.css?v=20261125-ui-standardization">
-    <link rel="stylesheet" href="/styles/field-controls.css?v=20261125-search-text">
-    <link rel="stylesheet" href="/styles/management.css?v=20261208-cleanup">
+    <link rel="stylesheet" href="styles/components.css?v=20261209-candidate-reveal-shadow-levels-8">
+    <link rel="stylesheet" href="/styles/feedback.css?v=20261214-location-skeleton">
+    <link rel="stylesheet" href="/styles/field-controls.css?v=20261125-search-text-dropdown-navigation">
+    <link rel="stylesheet" href="/styles/management.css?v=20261215-stock-action">
+    <link rel="stylesheet" href="/styles/management-locations.css?v=20261216-location-csv">
     <link rel="stylesheet" href="/styles/inventory-list.css?v=20261125-unused-css">
     <link rel="stylesheet" href="/styles/photo-analysis.css?v=20261130-desktop-columns">
-    <link rel="stylesheet" href="styles/management-auto-location.css?v=20261114-auto-location">
-    <link rel="stylesheet" href="styles/desktop-card-fields.css?v=20261125-form-actions">
+    <link rel="stylesheet" href="styles/management-auto-location.css?v=20261214-field-focus">
+    <link rel="stylesheet" href="styles/desktop-card-fields.css?v=20261215-stock-filled">
     <link rel="stylesheet" href="styles/card-row-actions.css?v=20261125-form-actions">
     <link rel="stylesheet" href="styles/settings.css?v=20261210-settings-mobile-avatar-gap">
     <link rel="stylesheet" href="styles/dashboard.css?v=20261125-shared-css">
-    <link rel="stylesheet" href="styles/search.css?v=20261212-mobile-search-dock">
+    <link rel="stylesheet" href="styles/search.css?v=20261215-shell-focus">
     <link rel="stylesheet" href="styles/photo-card-ui.css?v=20261130-candidate-strip">
-    <link rel="stylesheet" href="styles/search-results.css?v=20261211-artwork-v2">
+    <link rel="stylesheet" href="styles/search-results.css?v=20261214-location-cleanup">
     <link rel="stylesheet" href="styles/home.css?v=20261125-shared-css">
-    <link rel="stylesheet" href="styles/layout.css?v=20261212-search-sheet-dock">
-    <link rel="stylesheet" href="styles/overlays.css?v=20261202-pack-editions">
-    <link rel="stylesheet" href="styles/card-info-sheet.css?v=20261124-service-css-cleanup">
-    <link rel="stylesheet" href="styles/quantity-sheet.css?v=20261124-service-css-cleanup">
-    <link rel="stylesheet" href="styles/rarity-sheet.css?v=20261111-rarity-sheet">
+    <link rel="stylesheet" href="styles/layout.css?v=20261214-location-cleanup">
+    <link rel="stylesheet" href="styles/overlays.css?v=20261215-shell-focus">
+    <link rel="stylesheet" href="styles/card-info-sheet.css?v=20261215-stock-remove">
+    <link rel="stylesheet" href="styles/quantity-sheet.css?v=20261215-qty-opacity">
+    <link rel="stylesheet" href="styles/rarity-sheet.css?v=20261215-sheet-options">
     <link rel="stylesheet" href="styles/notice-preview.css?v=20261105-notice-list-surface">
-    <link rel="stylesheet" href="styles/illustration-picker.css?v=20261211-artwork-v2">
+    <link rel="stylesheet" href="styles/illustration-picker.css?v=20261216-location-csv">
     <link rel="stylesheet" href="styles/documents.css?v=20261125-shared-css">
     <link rel="stylesheet" href="styles/onboarding.css?v=20261124-service-css-cleanup">
-    <link rel="stylesheet" href="/styles/keyboard-focus.css?v=20261212-search-sheet-dock">
+    <link rel="stylesheet" href="/styles/keyboard-focus.css?v=20261215-stock-filled">
     <!-- /local-preview:styles -->
-    <script src="/keyboard-focus.js?v=20261202-auto-location" defer></script>
+    <script src="/keyboard-focus.js?v=20261212-auto-location-button" defer></script>
 </head>
 
 <body id="synapse-app" class="no-transition">
@@ -335,6 +336,14 @@
             </div>
     </header>
 
+    <template id="session-placeholder-template">
+        <div class="session-placeholder" role="status">
+            <span class="visually-hidden">계정 정보를 불러오는 중입니다.</span>
+            <div aria-hidden="true"><span class="shape-capsule"></span></div>
+            <div aria-hidden="true"><span class="shape-capsule"></span></div>
+            <div aria-hidden="true"><span class="shape-capsule"></span></div>
+        </div>
+    </template>
     <div id="loading-overlay" class="color-backdrop-navi" hidden>
         <!-- 광고 노출 영역: 광고가 있을 때 스피너 대신 노출됨 -->
         <div id="loading-ad-container" class="ad-slot" hidden>
@@ -350,7 +359,7 @@
 
 
     <!-- 모바일 전용 검색 오버레이 -->
-    <div id="mobile-search-overlay" class="mobile-search color-surface-000" hidden>
+    <div id="mobile-search-overlay" class="mobile-search ui-input-shell color-surface-000" hidden>
         <div class="mobile-search__panel">
             <div class="mobile-search__toolbar color-surface-000 border-section-000">
                 <button type="button" class="ui-button ui-button--text color-text-000 mobile-search__back" aria-label="검색 닫기" onclick="closeMobileSearch()"><i
@@ -447,6 +456,10 @@
                                     </li>
                                     <li>
                                         <span class="home-signin__marker color-text-theme" aria-hidden="true">•</span>
+                                        <span>위치 관리: 보관함과 덱별로 카드를 확인하고 다른 위치로 일괄 이동할 수 있습니다.</span>
+                                    </li>
+                                    <li>
+                                        <span class="home-signin__marker color-text-theme" aria-hidden="true">•</span>
                                         <span>요약 정보 제공: 대시보드를 통해 사용자가 등록한 카드 정보를 요약하여 제공합니다.</span>
                                     </li>
                                     <li>
@@ -517,7 +530,7 @@
                                     </summary>
                                     <p class="ui-disclosure__body color-text-001">
                                         기본적인 검색 기능은 로그인 없이도 사용 가능합니다. 하지만 전산화 기능은 구글 혹은 X(구 트위터) 계정을 통해 SNS 로그인 후 이용할 수
-                                        있습니다. 카드 관리 페이지의 등록 / 이동 / 제거 탭을 통해 보유한 카드 정보를 편집할 수 있으며, 카드 현황 페이지에서 등록된 카드의
+                                        있습니다. 카드 관리 페이지의 등록 / 이동 / 제거 / 위치 탭을 통해 보유한 카드 정보를 편집할 수 있으며, 카드 현황 페이지에서 등록된 카드의
                                         정보를 확인할 수 있습니다.
                                     </p>
                                 </details>
@@ -664,7 +677,7 @@
                                         <i class="fa-solid fa-chevron-down ui-disclosure__icon color-text-001 color-highlight-theme" aria-hidden="true"></i>
                                     </summary>
                                     <p class="ui-disclosure__body color-text-001">
-                                        Basic card search functions can be used without logging in. However, inventory digitalization features require an SNS login via Google or X (formerly Twitter). Through the Register / Move / Remove tabs on the Card Management page, you can edit your card inventory and view your registered collection status on the Card Status page.
+                                        Basic card search functions can be used without logging in. However, inventory digitalization features require an SNS login via Google or X (formerly Twitter). Through the Register, Move, Remove and Locations tabs on the Card Management page, you can edit your card inventory and view your registered collection status on the Card Status page.
                                     </p>
                                 </details>
 
@@ -790,7 +803,7 @@
                                         <i class="fa-solid fa-chevron-down ui-disclosure__icon color-text-001 color-highlight-theme" aria-hidden="true"></i>
                                     </summary>
                                     <p class="ui-disclosure__body color-text-001">
-                                        基本的なカード検索機能はログインなしで利用可能です。ただし、カードのデータ管理機能を利用するにはGoogleまたはX（旧Twitter）アカウントでのSNSログインが必要です。カード管理ページの登録・移動・削除タブから所持カード情報を編集できます。
+                                        基本的なカード検索機能はログインなしで利用可能です。ただし、カードのデータ管理機能を利用するにはGoogleまたはX（旧Twitter）アカウントでのSNSログインが必要です。カード管理ページの登録・移動・削除・保管場所タブから所持カード情報を編集できます。
                                     </p>
                                 </details>
                                                                 <details class="ui-disclosure color-surface-001 shape-rounded-lg">
@@ -906,7 +919,7 @@
                                         <i class="fa-solid fa-chevron-down ui-disclosure__icon color-text-001 color-highlight-theme" aria-hidden="true"></i>
                                     </summary>
                                     <p class="ui-disclosure__body color-text-001">
-                                        基础的卡牌查询功能无需登录即可使用。但卡牌库存管理功能需要通过 Google 或 X（原 Twitter）账号登录。在卡牌管理页面的注册/移动/移除标签页中可以编辑您的库存数据。
+                                        基础的卡牌查询功能无需登录即可使用。但卡牌库存管理功能需要通过 Google 或 X（原 Twitter）账号登录。在卡牌管理页面的注册/移动/移除/位置标签页中可以编辑您的库存数据。
                                     </p>
                                 </details>
                                                                 <details class="ui-disclosure color-surface-001 shape-rounded-lg">
@@ -1022,7 +1035,7 @@
                                         <i class="fa-solid fa-chevron-down ui-disclosure__icon color-text-001 color-highlight-theme" aria-hidden="true"></i>
                                     </summary>
                                     <p class="ui-disclosure__body color-text-001">
-                                        Die grundlegende Kartensuche ist ohne Anmeldung möglich. Für die Inventarverwaltung ist ein SNS-Login über Google oder X (Twitter) erforderlich. Auf der Kartenverwaltungsseite können Sie Ihre Karten registrieren, verschieben und bearbeiten.
+                                        Die grundlegende Kartensuche ist ohne Anmeldung möglich. Für die Inventarverwaltung ist ein SNS-Login über Google oder X (Twitter) erforderlich. Auf der Kartenverwaltungsseite können Sie Ihre Karten registrieren, verschieben und entfernen sowie Lagerorte verwalten.
                                     </p>
                                 </details>
                                                                 <details class="ui-disclosure color-surface-001 shape-rounded-lg">
@@ -1138,7 +1151,7 @@
                                         <i class="fa-solid fa-chevron-down ui-disclosure__icon color-text-001 color-highlight-theme" aria-hidden="true"></i>
                                     </summary>
                                     <p class="ui-disclosure__body color-text-001">
-                                        La recherche de cartes est accessible sans connexion. Cependant, la gestion d'inventaire nécessite une connexion via Google ou X (Twitter). Gérez votre collection dans l'onglet Enregistrer / Déplacer / Supprimer.
+                                        La recherche de cartes est accessible sans connexion. Cependant, la gestion d'inventaire nécessite une connexion via Google ou X (Twitter). Gérez votre collection dans les onglets Enregistrer, Déplacer, Supprimer et Emplacements.
                                     </p>
                                 </details>
                                                                 <details class="ui-disclosure color-surface-001 shape-rounded-lg">
@@ -1254,7 +1267,7 @@
                                         <i class="fa-solid fa-chevron-down ui-disclosure__icon color-text-001 color-highlight-theme" aria-hidden="true"></i>
                                     </summary>
                                     <p class="ui-disclosure__body color-text-001">
-                                        La ricerca base è libera. Per gestire la collezione è necessario il login via Google o X (Twitter). Modifica l'inventario nella sezione Gestione carte.
+                                        La ricerca base è libera. Per gestire la collezione è necessario il login via Google o X (Twitter). Gestisci la collezione e i luoghi di conservazione nella sezione Gestione carte.
                                     </p>
                                 </details>
                                                                 <details class="ui-disclosure color-surface-001 shape-rounded-lg">
@@ -1370,7 +1383,7 @@
                                         <i class="fa-solid fa-chevron-down ui-disclosure__icon color-text-001 color-highlight-theme" aria-hidden="true"></i>
                                     </summary>
                                     <p class="ui-disclosure__body color-text-001">
-                                        La búsqueda básica es pública. La gestión de inventario requiere inicio de sesión con Google o X (Twitter). Administre sus cartas en la sección de Gestión.
+                                        La búsqueda básica es pública. La gestión de inventario requiere inicio de sesión con Google o X (Twitter). Administre sus cartas y sus ubicaciones en la sección de Gestión.
                                     </p>
                                 </details>
                                                                 <details class="ui-disclosure color-surface-001 shape-rounded-lg">
@@ -1486,7 +1499,7 @@
                                         <i class="fa-solid fa-chevron-down ui-disclosure__icon color-text-001 color-highlight-theme" aria-hidden="true"></i>
                                     </summary>
                                     <p class="ui-disclosure__body color-text-001">
-                                        A busca básica é gratuita. O gerenciamento de coleção exige login via Google ou X (Twitter). Edite seu inventário na aba de Gerenciamento.
+                                        A busca básica é gratuita. O gerenciamento de coleção exige login via Google ou X (Twitter). Gerencie suas cartas e os locais de armazenamento na aba de Gerenciamento.
                                     </p>
                                 </details>
                                                                 <details class="ui-disclosure color-surface-001 shape-rounded-lg">
@@ -1611,157 +1624,226 @@
                             data-ad-slot="9416914535" data-ad-format="auto" data-full-width-responsive="true"></ins>
                     </div>
 
-                    <!-- 상위 제어 영역 (카드 관리 모드 + 보관 위치 자동 입력) -->
-                    <div class="manage-top-controls">
-                        <fieldset class="ui-segment ui-segment--compact color-surface-001 shape-capsule" id="manage-top-segment">
-                            <legend class="visually-hidden">카드 관리 작업</legend>
-                            <input type="radio" class="ui-segment__input" name="manage-tab-mode" id="tab-mode-add" value="add" checked
-                                onchange="switchManageTab('add')">
-                            <label for="tab-mode-add" class="ui-segment__option color-text-selectable shape-capsule">등록</label>
-                            <input type="radio" class="ui-segment__input" name="manage-tab-mode" id="tab-mode-move" value="move"
-                                onchange="switchManageTab('move')">
-                            <label for="tab-mode-move" class="ui-segment__option color-text-selectable shape-capsule">이동</label>
-                            <input type="radio" class="ui-segment__input" name="manage-tab-mode" id="tab-mode-discard" value="discard"
-                                onchange="switchManageTab('discard')">
-                            <label for="tab-mode-discard" class="ui-segment__option color-text-selectable shape-capsule">제거</label>
-                            <div class="ui-segment__indicator color-surface-002 shape-capsule" aria-hidden="true"></div>
-                        </fieldset>
+                    <div class="manage-workspace">
+                        <!-- 상위 제어 영역 (카드 관리 모드와 탭별 보관 위치 조작) -->
+                        <div class="manage-top-controls">
+                            <fieldset class="ui-segment ui-segment--compact color-surface-001 shape-capsule" id="manage-top-segment">
+                                <legend class="visually-hidden">카드 관리 작업</legend>
+                                <input type="radio" class="ui-segment__input" name="manage-tab-mode" id="tab-mode-add" value="add" checked
+                                    onchange="switchManageTab('add')">
+                                <label for="tab-mode-add" class="ui-segment__option color-text-selectable shape-capsule">등록</label>
+                                <input type="radio" class="ui-segment__input" name="manage-tab-mode" id="tab-mode-move" value="move"
+                                    onchange="switchManageTab('move')">
+                                <label for="tab-mode-move" class="ui-segment__option color-text-selectable shape-capsule">이동</label>
+                                <input type="radio" class="ui-segment__input" name="manage-tab-mode" id="tab-mode-discard" value="discard"
+                                    onchange="switchManageTab('discard')">
+                                <label for="tab-mode-discard" class="ui-segment__option color-text-selectable shape-capsule">제거</label>
+                                <input type="radio" class="ui-segment__input" name="manage-tab-mode" id="tab-mode-location" value="location" onchange="switchManageTab('location')">
+                                <label for="tab-mode-location" class="ui-segment__option color-text-selectable shape-capsule">위치</label>
+                                <div class="ui-segment__indicator color-surface-002 shape-capsule" aria-hidden="true"></div>
+                            </fieldset>
 
-                        <!-- 등록 탭 보관 위치 자동 입력 -->
-                        <div id="manage-auto-loc-container" class="auto-location">
-                            <div class="custom-select-wrapper no-arrow dropdown-capsule auto-location__control" id="wrap-auto-loc" data-type="free">
-                                <div class="dropdown-capsule__surface color-surface-001 shadow-small shape-capsule border-basic"></div>
-                                <input type="text" id="auto-location-input" class="auto-location__input browser-default shape-capsule color-text-000"
-                                    placeholder="보관 위치 자동 입력" oninput="handleAutoLocInput(this)" autocomplete="off">
-                                <button type="button" id="auto-loc-clear-btn" class="ui-button ui-button--text shape-capsule color-text-002 auto-location__clear" aria-label="보관 위치 지우기"><i class="material-icons" aria-hidden="true">cancel</i></button>
-                                <span class="tooltip-enter color-danger shape-rounded001">엔터를 눌러주세요.</span>
+                            <!-- 등록 탭 보관 위치 자동 입력 -->
+                            <div id="manage-auto-loc-container" class="auto-location manage-top-action">
+                                <div class="custom-select-wrapper no-arrow dropdown-capsule auto-location__control" id="wrap-auto-loc" data-type="free">
+                                    <div class="dropdown-capsule__surface color-surface-001 shadow-small shape-capsule border-basic"></div>
+                                    <input type="text" id="auto-location-input" class="auto-location__input browser-default shape-capsule color-text-000"
+                                        placeholder="보관 위치 자동 입력" oninput="handleAutoLocInput(this)" autocomplete="off">
+                                    <button type="button" id="auto-loc-clear-btn" class="ui-button ui-button--text shape-capsule color-text-002 auto-location__clear" aria-label="보관 위치 지우기"><i class="material-icons" aria-hidden="true">cancel</i></button>
+                                    <span class="tooltip-enter color-danger shape-rounded001">엔터를 눌러주세요.</span>
+                                </div>
                             </div>
                         </div>
-                    </div>
 
-                    <div id="manage-mode-forms">
+                        <div id="manage-mode-forms">
 
-                        <!-- 등록 파트 -->
-                        <div id="general-mode-wrapper" class="mode-form anim-hidden" inert>
-                            <div class="mode-form-content">
+                            <!-- 등록 파트 -->
+                            <div id="general-mode-wrapper" class="mode-form anim-hidden" inert>
+                                <div class="mode-form-content">
 
-                                <div class="desktop-cards-wrapper">
-                                    <div class="desktop-cards-list shadow-drop-small" id="desktop-cards-list-general"></div>
-                                    <div class="desktop-add-dashed-card-container manage-registration-add shape-rounded003" data-animate-height>
-                                        <div class="manage-registration-add__outline" data-animate-height-outline aria-hidden="true"></div>
-                                        <div class="manage-registration-add__controls">
-                                            <div class="manage-registration-add__input-row" data-animate-height-row>
-                                                <button type="button" class="add-page-row-btn" data-animate-height-outline-target>
-                                                    <span class="manage-add-row-label"><i class="material-icons" aria-hidden="true">add</i><span>입력란 추가</span></span>
-                                                    <span class="manage-registration-add__quantity">
-                                                        <span class="manage-registration-add__quantity-inner">
-                                                            <span class="qty-control-box color-type000" onclick="event.stopPropagation()">
-                                                                <span class="ctrl-btn" onclick="adjustAddCount(-1)">-</span>
-                                                                <span id="add-count-desktop" class="ctrl-val">1장</span>
-                                                                <span class="ctrl-btn" onclick="adjustAddCount(1)">+</span>
+                                    <div class="desktop-cards-wrapper">
+                                        <div class="desktop-cards-list shadow-drop-small" id="desktop-cards-list-general"></div>
+                                        <div class="desktop-add-dashed-card-container manage-registration-add shape-rounded003" data-animate-height>
+                                            <div class="manage-registration-add__outline" data-animate-height-outline aria-hidden="true"></div>
+                                            <div class="manage-registration-add__controls">
+                                                <div class="manage-registration-add__input-row" data-animate-height-row>
+                                                    <button type="button" class="add-page-row-btn" data-animate-height-outline-target>
+                                                        <span class="manage-add-row-label"><i class="material-icons" aria-hidden="true">add</i><span>입력란 추가</span></span>
+                                                        <span class="manage-registration-add__quantity">
+                                                            <span class="manage-registration-add__quantity-inner">
+                                                                <span class="qty-control-box color-type000" onclick="event.stopPropagation()">
+                                                                    <span class="ctrl-btn" onclick="adjustAddCount(-1)">-</span>
+                                                                    <span id="add-count-desktop" class="ctrl-val">1장</span>
+                                                                    <span class="ctrl-btn" onclick="adjustAddCount(1)">+</span>
+                                                                </span>
                                                             </span>
                                                         </span>
-                                                    </span>
-                                                </button>
-                                            </div>
-                                            <div class="manage-registration-add__workspace">
-                                                <div class="manage-registration-options" role="group" aria-label="등록 부가 기능">
-                                                    <button type="button" class="ui-button color-text-selectable shape-rounded003" aria-expanded="false" aria-controls="manage-registration-inline" onclick="RegistrationLookup.openInline('photo', this)">
-                                                        <i class="material-icons" aria-hidden="true">photo_camera</i><span>사진 등록</span>
-                                                        <i class="material-icons manage-registration-options__collapse" aria-hidden="true">keyboard_arrow_up</i>
-                                                    </button>
-                                                    <button type="button" class="ui-button color-text-selectable shape-rounded003" aria-expanded="false" aria-controls="manage-registration-inline" onclick="RegistrationLookup.openInline('pack', this)">
-                                                        <i class="material-symbols-registration" aria-hidden="true">package_2</i><span>팩 검색</span>
-                                                        <i class="material-icons manage-registration-options__collapse" aria-hidden="true">keyboard_arrow_up</i>
-                                                    </button>
-                                                    <button type="button" class="ui-button color-text-selectable shape-rounded003" aria-expanded="false" aria-controls="manage-registration-inline" onclick="RegistrationLookup.openInline('deck', this)">
-                                                        <i class="material-symbols-registration material-symbols-registration--deck-code" aria-hidden="true">123</i><span>덱코드</span>
-                                                        <i class="material-icons manage-registration-options__collapse" aria-hidden="true">keyboard_arrow_up</i>
                                                     </button>
                                                 </div>
-                                                <div id="manage-registration-inline" class="manage-registration-inline__viewport"></div>
+                                                <div class="manage-registration-add__workspace">
+                                                    <div class="manage-registration-options" role="group" aria-label="등록 부가 기능">
+                                                        <button type="button" class="ui-button color-text-selectable shape-rounded003" aria-expanded="false" aria-controls="manage-registration-inline" onclick="RegistrationLookup.openInline('photo', this)">
+                                                            <i class="material-icons" aria-hidden="true">photo_camera</i><span>사진 등록</span>
+                                                            <i class="material-icons manage-registration-options__collapse" aria-hidden="true">keyboard_arrow_up</i>
+                                                        </button>
+                                                        <button type="button" class="ui-button color-text-selectable shape-rounded003" aria-expanded="false" aria-controls="manage-registration-inline" onclick="RegistrationLookup.openInline('pack', this)">
+                                                            <i class="material-symbols-registration" aria-hidden="true">package_2</i><span>팩 검색</span>
+                                                            <i class="material-icons manage-registration-options__collapse" aria-hidden="true">keyboard_arrow_up</i>
+                                                        </button>
+                                                        <button type="button" class="ui-button color-text-selectable shape-rounded003" aria-expanded="false" aria-controls="manage-registration-inline" onclick="RegistrationLookup.openInline('deck', this)">
+                                                            <i class="material-symbols-registration material-symbols-registration--deck-code" aria-hidden="true">123</i><span>덱코드</span>
+                                                            <i class="material-icons manage-registration-options__collapse" aria-hidden="true">keyboard_arrow_up</i>
+                                                        </button>
+                                                    </div>
+                                                    <div id="manage-registration-inline" class="manage-registration-inline__viewport"></div>
+                                                </div>
+                                            </div>
+                                            <template id="manage-registration-inline-template">
+                                                <section class="manage-registration-inline color-text-001" tabindex="-1">
+                                                    <div class="manage-registration-inline__content"></div>
+                                                </section>
+                                            </template>
+                                        </div>
+                                    </div>
+                                    <div class="mobile-cards-wrapper">
+                                        <div class="mobile-cards-list shadow-drop-small" id="mobile-cards-list-general"></div>
+                                        <div class="mobile-add-dashed-card card-add-split manage-registration-add manage-registration-add__controls border-dashed shape-rounded003">
+                                            <button type="button" onclick="handleMobileAddCardClick()"><span class="manage-add-row-label"><i class="material-icons" aria-hidden="true">add</i><span>입력란 추가</span></span></button>
+                                            <div class="manage-registration-options" role="group" aria-label="등록 부가 기능">
+                                                <button type="button" class="ui-button color-text-001" onclick="openPhotoRegistration()"><i class="material-icons" aria-hidden="true">photo_camera</i><span>사진 등록</span></button>
+                                                <button type="button" class="ui-button color-text-001" aria-haspopup="dialog" aria-controls="registration-lookup-sheet" onclick="RegistrationLookup.open('pack', this)"><i class="material-symbols-registration" aria-hidden="true">package_2</i><span>팩 검색</span></button>
+                                                <button type="button" class="ui-button color-text-001" aria-haspopup="dialog" aria-controls="registration-lookup-sheet" onclick="RegistrationLookup.open('deck', this)"><i class="material-symbols-registration material-symbols-registration--deck-code" aria-hidden="true">123</i><span>덱코드</span></button>
                                             </div>
                                         </div>
-                                        <template id="manage-registration-inline-template">
-                                            <section class="manage-registration-inline color-text-001" tabindex="-1">
-                                                <div class="manage-registration-inline__content"></div>
-                                            </section>
-                                        </template>
                                     </div>
                                 </div>
-                                <div class="mobile-cards-wrapper">
-                                    <div class="mobile-cards-list shadow-drop-small" id="mobile-cards-list-general"></div>
-                                    <div class="mobile-add-dashed-card card-add-split manage-registration-add manage-registration-add__controls border-dashed shape-rounded003">
-                                        <button type="button" onclick="handleMobileAddCardClick()"><span class="manage-add-row-label"><i class="material-icons" aria-hidden="true">add</i><span>입력란 추가</span></span></button>
-                                        <div class="manage-registration-options" role="group" aria-label="등록 부가 기능">
-                                            <button type="button" class="ui-button color-text-001" onclick="openPhotoRegistration()"><i class="material-icons" aria-hidden="true">photo_camera</i><span>사진 등록</span></button>
-                                            <button type="button" class="ui-button color-text-001" aria-haspopup="dialog" aria-controls="registration-lookup-sheet" onclick="RegistrationLookup.open('pack', this)"><i class="material-symbols-registration" aria-hidden="true">package_2</i><span>팩 검색</span></button>
-                                            <button type="button" class="ui-button color-text-001" aria-haspopup="dialog" aria-controls="registration-lookup-sheet" onclick="RegistrationLookup.open('deck', this)"><i class="material-symbols-registration material-symbols-registration--deck-code" aria-hidden="true">123</i><span>덱코드</span></button>
+                            </div>
+
+                            <!-- 이동 파트 -->
+                            <div id="manage-move-wrapper" class="mode-form anim-hidden" inert>
+                                <div class="mode-form-content">
+
+                                    <div class="desktop-cards-wrapper">
+                                        <div class="desktop-cards-list shadow-drop-small" id="desktop-cards-list-move"></div>
+                                        <div class="desktop-add-dashed-card-container">
+                                            <button class="add-page-row-btn border-dashed shape-rounded003" onclick="addMultipleMoveRows(event)"
+                                                tabindex="0" onkeydown="handleAddButtonKey(event, 'move')">
+                                                <span class="manage-add-row-label"><i class="material-icons" aria-hidden="true">add</i><span>입력란 추가</span></span>
+                                                <span class="qty-control-box color-type000" onclick="event.stopPropagation()">
+                                                    <span class="ctrl-btn" onclick="adjustMoveCount(-1)">-</span>
+                                                    <span id="add-move-count-desktop" class="ctrl-val">1장</span>
+                                                    <span class="ctrl-btn" onclick="adjustMoveCount(1)">+</span>
+                                                </span>
+                                            </button>
                                         </div>
                                     </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- 이동 파트 -->
-                        <div id="manage-move-wrapper" class="mode-form anim-hidden" inert>
-                            <div class="mode-form-content">
-
-                                <div class="desktop-cards-wrapper">
-                                    <div class="desktop-cards-list shadow-drop-small" id="desktop-cards-list-move"></div>
-                                    <div class="desktop-add-dashed-card-container">
-                                        <button class="add-page-row-btn border-dashed shape-rounded003" onclick="addMultipleMoveRows(event)"
-                                            tabindex="0" onkeydown="handleAddButtonKey(event, 'move')">
+                                    <div class="mobile-cards-wrapper">
+                                        <div class="mobile-cards-list shadow-drop-small" id="mobile-cards-list-move"></div>
+                                        <button type="button" class="mobile-add-dashed-card shape-rounded003 border-dashed" aria-haspopup="dialog" aria-controls="mobile-entry-bottom-sheet" onclick="handleMobileAddMoveCardClick()">
                                             <span class="manage-add-row-label"><i class="material-icons" aria-hidden="true">add</i><span>입력란 추가</span></span>
-                                            <span class="qty-control-box color-type000" onclick="event.stopPropagation()">
-                                                <span class="ctrl-btn" onclick="adjustMoveCount(-1)">-</span>
-                                                <span id="add-move-count-desktop" class="ctrl-val">1장</span>
-                                                <span class="ctrl-btn" onclick="adjustMoveCount(1)">+</span>
-                                            </span>
                                         </button>
                                     </div>
                                 </div>
-                                <div class="mobile-cards-wrapper">
-                                    <div class="mobile-cards-list shadow-drop-small" id="mobile-cards-list-move"></div>
-                                    <button type="button" class="mobile-add-dashed-card shape-rounded003 border-dashed" aria-haspopup="dialog" aria-controls="mobile-entry-bottom-sheet" onclick="handleMobileAddMoveCardClick()">
-                                        <span class="manage-add-row-label"><i class="material-icons" aria-hidden="true">add</i><span>입력란 추가</span></span>
-                                    </button>
-                                </div>
                             </div>
-                        </div>
 
-                        <!-- 제거 파트 -->
-                        <div id="manage-discard-wrapper" class="mode-form anim-hidden" inert>
-                            <div class="mode-form-content">
+                            <!-- 제거 파트 -->
+                            <div id="manage-discard-wrapper" class="mode-form anim-hidden" inert>
+                                <div class="mode-form-content">
 
-                                <div class="desktop-cards-wrapper">
-                                    <div class="desktop-cards-list shadow-drop-small" id="desktop-cards-list-discard"></div>
-                                    <div class="desktop-add-dashed-card-container">
-                                        <button class="add-page-row-btn border-dashed shape-rounded003" onclick="addMultipleDiscardRows(event)"
-                                            tabindex="0" onkeydown="handleAddButtonKey(event, 'discard')">
+                                    <div class="desktop-cards-wrapper">
+                                        <div class="desktop-cards-list shadow-drop-small" id="desktop-cards-list-discard"></div>
+                                        <div class="desktop-add-dashed-card-container">
+                                            <button class="add-page-row-btn border-dashed shape-rounded003" onclick="addMultipleDiscardRows(event)"
+                                                tabindex="0" onkeydown="handleAddButtonKey(event, 'discard')">
+                                                <span class="manage-add-row-label"><i class="material-icons" aria-hidden="true">add</i><span>입력란 추가</span></span>
+                                                <span class="qty-control-box color-type000" onclick="event.stopPropagation()">
+                                                    <span class="ctrl-btn" onclick="adjustDiscardCount(-1)">-</span>
+                                                    <span id="add-discard-count-desktop" class="ctrl-val">1장</span>
+                                                    <span class="ctrl-btn" onclick="adjustDiscardCount(1)">+</span>
+                                                </span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="mobile-cards-wrapper">
+                                        <div class="mobile-cards-list shadow-drop-small" id="mobile-cards-list-discard"></div>
+                                        <button type="button" class="mobile-add-dashed-card shape-rounded003 border-dashed" aria-haspopup="dialog" aria-controls="mobile-entry-bottom-sheet" onclick="handleMobileAddDiscardCardClick()">
                                             <span class="manage-add-row-label"><i class="material-icons" aria-hidden="true">add</i><span>입력란 추가</span></span>
-                                            <span class="qty-control-box color-type000" onclick="event.stopPropagation()">
-                                                <span class="ctrl-btn" onclick="adjustDiscardCount(-1)">-</span>
-                                                <span id="add-discard-count-desktop" class="ctrl-val">1장</span>
-                                                <span class="ctrl-btn" onclick="adjustDiscardCount(1)">+</span>
-                                            </span>
                                         </button>
                                     </div>
                                 </div>
-                                <div class="mobile-cards-wrapper">
-                                    <div class="mobile-cards-list shadow-drop-small" id="mobile-cards-list-discard"></div>
-                                    <button type="button" class="mobile-add-dashed-card shape-rounded003 border-dashed" aria-haspopup="dialog" aria-controls="mobile-entry-bottom-sheet" onclick="handleMobileAddDiscardCardClick()">
-                                        <span class="manage-add-row-label"><i class="material-icons" aria-hidden="true">add</i><span>입력란 추가</span></span>
-                                    </button>
+                            </div>
+                            <section id="manage-location-wrapper" class="mode-form anim-hidden" inert aria-label="보관 위치">
+                                <div class="mode-form-content" data-session-panel>
+                                  <div id="location-stage">
+                                   <div id="location-overview" class="manage-workspace">
+                                    <section id="manage-location-login" class="home-signin color-surface-001 shape-rounded-lg" aria-labelledby="location-signin-title" hidden>
+                                        <div class="home-signin__description">
+                                            <h2 id="location-signin-title" class="home-signin__title color-text-000">로그인하고 보관 위치를 관리하세요.</h2>
+                                            <ul class="home-signin__features" role="list">
+                                                <li><span class="home-signin__marker color-text-theme" aria-hidden="true">•</span><span>보관함과 덱별로 카드 종류와 매수를 확인할 수 있습니다.</span></li>
+                                                <li><span class="home-signin__marker color-text-theme" aria-hidden="true">•</span><span>카드를 한 장씩 또는 한꺼번에 다른 위치로 옮길 수 있습니다.</span></li>
+                                            </ul>
+                                        </div>
+                                        <button type="button" class="ui-button ui-button--sign-in color-theme shape-capsule" onclick="toggleAuthModal()">로그인하기</button>
+                                    </section>
+                                    <p id="manage-location-status" class="color-text-001" role="status" hidden></p>
+                                    <ul id="manage-location-list" class="manage-location-grid"></ul>
+                                   </div>
+            <section id="location-detail" aria-labelledby="detail-title" hidden>
+              <article class="search-card color-surface-001 shape-rounded002 shadow-medium">
+              <header class="detail-header search-card__name">
+                <button id="location-back" aria-label="뒤로 가기" class="search-results__back ui-button ui-button--text color-text-001">
+                  <svg class="search-results__back-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+                  <span class="search-results__back-label">뒤로 가기</span>
+                </button>
+                <div class="location-info">
+                  <h3 id="detail-title" class="search-card__title color-text-000"></h3>
+                </div>
+                <span id="location-move-arrow" class="location-move-arrow color-text-theme" aria-hidden="true" hidden></span>
+                <button id="location-more" class="ui-button ui-button--text shape-capsule color-text-001" aria-label="위치 더보기" aria-haspopup="dialog" aria-controls="location-actions" aria-expanded="false"><i class="material-icons" aria-hidden="true">more_horiz</i></button>
+              </header>
+                <div class="location-summary color-surface-000 shape-rounded002">
+                <dl class="location-stats" aria-label="보관 위치 정보">
+                  <div>
+                    <dt class="visually-hidden">유형</dt>
+                    <dd id="detail-kind" class="visually-hidden"></dd>
+                  </div>
+                  <div>
+                    <dt class="color-text-001">카드 종류</dt>
+                    <dd id="detail-types" class="color-text-000"></dd>
+                  </div>
+                  <div>
+                    <dt class="color-text-001">총 매수</dt>
+                    <dd id="detail-count" class="color-text-000"></dd>
+                  </div>
+                </dl>
+                <div id="kind-options" class="kind-options" role="group" aria-label="위치 유형" inert>
+                  <button type="button" class="ui-button ui-button--text" data-kind="deck"><i aria-hidden="true"></i><span>덱</span></button>
+                  <button type="button" class="ui-button ui-button--text" data-kind="storage"><i aria-hidden="true"></i><span>보관함</span></button>
+                </div>
+                </div>
+              </article>
+              <div id="stock-rows" role="region" aria-label="카드 이름별 보유 정보"></div>
+              <p id="stock-empty" class="color-surface-001 shape-rounded002 color-text-001" hidden>보관 중인 카드가 없습니다.</p>
+            </section>
+                                  </div>
+                                  <div class="session-placeholder location-placeholder" role="status">
+                                    <span class="visually-hidden">보관 위치를 불러오는 중입니다.</span>
+                                    <ul class="manage-location-grid" aria-hidden="true" inert></ul>
+                                  </div>
                                 </div>
+                            </section>
+                        </div>
+
+                        <!-- [통합] 카드 관리 공통 하단 푸터 -->
+                        <div id="manage-common-footer" class="manage-common-footer">
+                            <div class="manage-footer-right">
+                                <div id="manage-entry-actions"></div>
+                                <button type="button" id="add-location" class="ui-button color-theme shape-capsule manage-footer__primary" aria-haspopup="dialog" aria-controls="manage-location-dialog" hidden>
+                                    <i class="material-icons" aria-hidden="true">add</i>추가
+                                </button>
                             </div>
                         </div>
-                    </div>
-
-                    <!-- [통합] 카드 관리 공통 하단 푸터 -->
-                    <div id="manage-common-footer" class="manage-common-footer">
-                        <div id="manage-footer-left" class="manage-footer-left"></div>
-                        <div id="manage-footer-right" class="manage-footer-right"></div>
                     </div>
 
                 </div>
@@ -1809,15 +1891,18 @@
                                 </dl>
                                 <div class="dashboard-details">
                                     <section class="dash-section" aria-labelledby="inv-location-heading">
-                                        <h6 id="inv-location-heading">보관 위치별 수량</h6>
-                                        <div id="inv-location-stats" class="stat-list color-surface-001 shape-rounded-lg">
+                                        <div class="manage-location-heading">
+                                            <h6 id="inv-location-heading">보관 위치별 수량</h6>
+                                            <a class="ui-link color-text-theme" href="#location">위치 관리</a>
+                                        </div>
+                                        <div id="inv-location-stats" data-session-panel class="stat-list color-surface-001 shape-rounded-lg">
                                             <div class="loading-spinner-small color-theme-002" role="img" aria-label="보관 위치별 수량 불러오는 중"></div>
                                             <div data-stat-content hidden></div>
                                         </div>
                                     </section>
                                     <section class="dash-section" aria-labelledby="inv-rarity-heading">
                                         <h6 id="inv-rarity-heading">레어도별 수량</h6>
-                                        <div id="inv-rarity-stats" class="stat-list color-surface-001 shape-rounded-lg">
+                                        <div id="inv-rarity-stats" data-session-panel class="stat-list color-surface-001 shape-rounded-lg">
                                             <div class="loading-spinner-small color-theme-002" role="img" aria-label="레어도별 수량 불러오는 중"></div>
                                             <div data-stat-content hidden></div>
                                         </div>
@@ -1829,7 +1914,7 @@
                         <!-- 목록 탭 -->
                         <div id="form-inventory-list" class="mode-form shape-rounded003 anim-hidden" inert>
                             <div class="mode-form-content">
-                                <div id="inventory-grid-container" class="color-surface-001 shape-rounded003">
+                                <div id="inventory-grid-container" data-session-panel class="color-surface-001 shape-rounded003">
                                     <div class="inventory-grid-wrapper" id="inventory-scroll-area">
                                         <table class="inventory-table color-text-000">
                                             <thead class="color-type001 shadow-small">
@@ -1937,7 +2022,7 @@
                     <div class="settings-container">
 
                         <!-- 상단 계정 정보 카드 -->
-                        <section class="account-card color-surface-001 shape-rounded-lg" data-account-card
+                        <section class="account-card color-surface-001 shape-rounded-lg" data-account-card data-session-panel
                             aria-label="계정 정보">
                             <div class="user-avatar-area shape-capsule color-surface-002 color-text-theme" aria-hidden="true">
                                 <i class="material-icons">person</i>
@@ -2331,7 +2416,7 @@
                     <strong id="mig-file-name">파일 선택</strong>
                     <span class="color-text-002">Excel · CSV</span>
                 </button>
-                <p id="migration-file-guide" class="color-text-002">수량 열이 없는 예전 파일은 행마다 1장으로 가져옵니다.</p>
+                <p id="migration-file-guide" class="color-text-002">수량 열이 없으면 행마다 1장으로 가져옵니다. 위치 유형 열이 없으면 새 위치는 보관함으로 만들고, 기존 위치는 유형을 유지합니다.</p>
             </div>
             <div id="mig-content-sheet" hidden>
                 <label for="migration-sheet-url" class="color-text-001">구글 시트 주소</label>
@@ -2357,7 +2442,7 @@
             <button type="button" class="ui-button ui-button--text color-text-001 modal-close" aria-label="내보내기 닫기"><i class="material-icons" aria-hidden="true">close</i></button>
         </header>
         <div class="ui-overlay__body">
-            <p>보유 카드 데이터를 CSV 파일로 저장합니다.</p>
+            <p>보유 카드와 위치 유형을 CSV 파일로 저장합니다. 빈 위치는 수량이 0인 행으로 저장합니다.</p>
             <dl class="ui-stat color-surface-002 shape-rounded003">
                 <dt class="ui-stat__label color-text-001">전체 보유 카드</dt>
                 <dd id="export-total-qty" class="ui-stat__value color-text-theme">0장</dd>
@@ -2385,7 +2470,7 @@
     <script src="/vendor/ui/1c892e8a26f8b37e51cd118e4cc61d864de6e4fc1f1df5d3386bdfe5277a0b7f.js" defer></script>
 
 
-    <section id="noti-popup" class="noti-popup-layer ui-overlay ui-overlay__panel ui-overlay--popup color-surface-001 color-text-001 shape-rounded003 shadow-medium" role="dialog" aria-label="공지 미리보기" tabindex="-1" data-sheet-display="css" hidden>
+    <section id="noti-popup" class="noti-popup-layer ui-overlay ui-overlay__panel ui-overlay--popup color-surface-001 color-text-001 shape-rounded003 shadow-large" role="dialog" aria-label="공지 미리보기" tabindex="-1" data-sheet-display="css" hidden>
         <header class="ui-overlay__header">
             <h2 class="color-text-000">공지사항</h2>
             <button type="button" class="ui-button ui-button--text color-text-001" onclick="closeNotiPopup()" aria-label="닫기"><i class="material-icons" aria-hidden="true">close</i></button>
@@ -2540,23 +2625,23 @@
     </section>
 
     <script src="feedback.js?v=20261125-ui-standardization" defer></script>
-    <script src="onboarding.js?v=20261123-onboarding-ring-cleanup" defer></script>
-    <script src="illustration-images.js?v=20261211-artwork-v2" defer></script>
-    <script src="illustration-picker.js?v=20261211-artwork-v2" defer></script>
+    <script src="onboarding.js?v=20261216-location-csv" defer></script>
+    <script src="illustration-images.js?v=20261216-location-csv" defer></script>
+    <script src="illustration-picker.js?v=20261216-location-csv" defer></script>
     <script src="photo-card-geometry.js?v=1" defer></script>
-    <script src="photo-card-ui.js?v=20261130-candidate-strip" defer></script>
+    <script src="photo-card-ui.js?v=20261130-candidate-strip-shadow-levels" defer></script>
     <script src="photo-card-search.js?v=20261208-cleanup" defer></script>
-    <script src="search-illustrations.js?v=20261211-artwork-v2" defer></script>
+    <script src="search-illustrations.js?v=20261214-region-hover" defer></script>
     <script src="catalog-filters.js?v=3-type-labels" defer></script>
     <script src="filter-editor.js?v=5-type-labels" defer></script>
     <script src="search-navigation.js?v=20261212-search-recent-kinds" defer></script>
     <script src="management-results.js?v=20261208-cleanup" defer></script>
-    <script src="data-transfer.js?v=179-catalog-reference" defer></script>
+    <script src="data-transfer.js?v=20261216-location-csv" defer></script>
     <script src="import-attempt.js?v=2" defer></script>
     <script src="spreadsheet-loader.js?v=1" defer></script>
-    <script src="overlays.js?v=20261202-keyboard-focus" defer></script>
-    <script src="catalog-search.js?v=20261212-search-prepare-recent-kinds" defer></script>
-    <script src="owned-cards.js?v=20261211-artwork-v2" defer></script>
+    <script src="overlays.js?v=20261215-qty-scroll" defer></script>
+    <script src="catalog-search.js?v=20261212-search-prepare-recent-kinds-shadow-levels" defer></script>
+    <script src="owned-cards.js?v=20261215-search-stock" defer></script>
     <script src="auth-session.js?v=2" defer></script>
     <script src="authentication-result.js?v=3" defer></script>
     <script src="admin-session.js?v=5" defer></script>
@@ -2564,10 +2649,160 @@
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
     <script src="registration-lookup.js?v=20261205-catalog-identity" defer></script>
-    <script src="script.js?v=20261212-search-sheet-dock" defer></script>
-    <div id="inventory-illustration-tooltip" class="inventory-illustration-tooltip color-surface-001 color-text-001 shape-rounded002 shadow-medium" role="tooltip" hidden></div>
+    <script src="script.js?v=20261216-location-csv" defer></script>
+    <script src="management-locations.js?v=20261216-location-csv" defer></script>
+  <template id="manage-location-card">
+      <li class="manage-location-card color-surface-001 shape-rounded003 shadow-medium">
+          <span class="manage-location-card__icon color-surface-002 color-text-theme shape-rounded002" aria-hidden="true">
+              <i data-symbol="채움">package_2</i>
+          </span>
+          <div class="location-info">
+              <h3 class="color-text-000"></h3>
+              <p class="color-text-001">
+                  <span class="location-kind"></span><span aria-hidden="true">•</span><span><strong></strong>장</span>
+              </p>
+          </div>
+          <button type="button" class="location-open" aria-controls="location-detail"></button>
+      </li>
+  </template>
+  <div id="stock-backdrop" class="ui-overlay__backdrop color-surface-black" hidden aria-hidden="true"></div>
+  <section id="stock-popup" data-sheet-display="css" role="dialog" tabindex="-1" hidden data-overlay-size="small" class="catalog-filter-editor ui-overlay ui-overlay__panel ui-overlay--popup color-surface-001 color-text-001 shape-rounded003 shadow-large" aria-label="보유 카드 관리">
+    <div class="ui-overlay__header">
+      <div id="stock-actions" role="group" aria-label="보유 카드 작업">
+        <button type="button" id="stock-list" class="ui-button ui-button--text color-text-theme" aria-controls="stock-body">목록</button>
+        <button type="button" id="stock-move" class="ui-button ui-button--text color-text-001 color-disabled ui-control--disabled" aria-controls="stock-body">이동</button>
+        <button type="button" id="stock-delete" class="ui-button ui-button--text color-text-001" aria-controls="stock-body">제거</button>
+      </div>
+      <button type="button" id="stock-close" class="ui-button ui-button--text color-text-001" aria-label="닫기" title="닫기"><i class="material-icons" aria-hidden="true">close</i></button>
+    </div>
+    <div class="ui-overlay__body" id="stock-body">
+      <ul id="stock-artworks" class="stock-artworks" aria-label="일러스트별 매수"></ul>
+      <form id="stock-form" class="catalog-filter-editor__body" hidden>
+      <div class="stock-mobile">
+        <div class="card-info-fields sheet-form-row">
+          <div class="sheet-form-field">
+            <label class="color-text-001" for="stock-sheet-illust">일러스트</label>
+            <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000" data-field-wrap="illust">
+              <input class="custom-input browser-default" id="stock-sheet-illust" type="text" readonly role="button" aria-haspopup="dialog" aria-expanded="false">
+              <span class="card-info-field-value" aria-hidden="true"></span>
+              <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
+            </div>
+          </div>
+          <div class="sheet-form-field">
+            <label class="color-text-001" for="stock-sheet-to">이동 위치</label>
+            <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000" data-field-wrap="to">
+              <input class="custom-input browser-default move-card-to" id="stock-sheet-to" type="text" readonly role="button" aria-haspopup="dialog" placeholder="이동 위치">
+              <span class="card-info-field-value" aria-hidden="true"></span>
+              <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
+            </div>
+          </div>
+          <div class="sheet-form-field">
+            <label class="color-text-001" for="stock-sheet-qty">수량</label>
+            <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000 no-arrow" data-field-wrap="qty">
+              <input id="stock-sheet-qty" type="number" class="custom-input browser-default qty-input" min="1" readonly aria-haspopup="dialog">
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="stock-desktop desktop-info-card--editable">
+        <div class="stock-illustration">
+          <label class="visually-hidden" for="stock-art-input">일러스트</label>
+          <div class="custom-select-wrapper">
+            <input id="stock-art-input" type="text" placeholder="일러스트 선택" class="desktop-card-input ui-input--filled color-type001 shape-capsule browser-default custom-input" role="combobox" aria-expanded="false" aria-controls="stock-art-options" readonly>
+            <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
+          </div>
+          <select id="stock-art" hidden></select>
+        </div>
+        <div id="stock-art-options" role="listbox" aria-label="일러스트" aria-orientation="horizontal" hidden></div>
+        <div class="stock-location">
+          <label class="visually-hidden" for="stock-target-input">이동 위치</label>
+          <div class="custom-select-wrapper">
+            <input id="stock-target-input" type="text" class="desktop-card-input ui-input--filled color-type001 shape-capsule browser-default custom-input" role="combobox" placeholder="이동 위치 선택" aria-expanded="false" aria-controls="stock-options" readonly>
+            <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
+          </div>
+          <select id="stock-destination" hidden></select>
+        </div>
+        <div>
+          <label class="visually-hidden" for="stock-qty">수량</label>
+          <div class="desktop-qty-wrapper color-text-001">
+            <input id="stock-qty" type="number" min="1" step="1" required inputmode="numeric" placeholder="수량" class="desktop-card-input ui-input--filled color-type001 shape-capsule browser-default desktop-card-qty qty-input">
+            <span>장</span>
+          </div>
+        </div>
+        <ul id="stock-options" popover="manual" role="listbox" class="global-dropdown desktop-card-dropdown border-basic color-surface-001 shape-rounded003 shadow-large"></ul>
+      </div>
+      </form>
+    </div>
+    <footer id="stock-footer" class="ui-overlay__footer" hidden>
+        <button id="stock-confirm" form="stock-form" type="submit" class="ui-button shape-capsule"><span></span></button>
+    </footer>
+  </section>
+  <div id="location-actions-backdrop" class="ui-overlay__backdrop color-surface-black" hidden aria-hidden="true"></div>
+  <section id="location-actions" role="dialog" tabindex="-1" hidden data-overlay-size="compact" data-sheet-display="css"
+      class="catalog-filter-editor ui-overlay ui-overlay__panel color-surface-001 color-text-001" aria-label="위치 더보기">
+    <header class="ui-overlay__header">
+      <h2 id="location-actions-title" class="color-text-000"></h2>
+      <button type="button" id="location-actions-close" class="ui-button ui-button--text color-text-001" aria-label="닫기"><i class="material-icons" aria-hidden="true">close</i></button>
+    </header>
+    <div class="ui-overlay__body">
+      <button type="button" class="ui-button color-type004 shape-rounded002" data-location-action="edit"><i class="material-icons" aria-hidden="true">edit</i>수정</button>
+      <button type="button" class="ui-button color-type004 shape-rounded002 color-disabled" data-location-action="move"><i class="material-icons" aria-hidden="true">drive_file_move</i>일괄 이동</button>
+      <button type="button" class="ui-button ui-button--text color-text-red shape-rounded002" data-location-action="delete"><i class="material-icons color-text-red" aria-hidden="true">delete</i><span class="color-text-red">위치 삭제</span></button>
+    </div>
+  </section>
+  <div id="location-edit-backdrop" class="ui-overlay__backdrop color-surface-black" hidden aria-hidden="true"></div>
+  <section id="location-edit-sheet" role="dialog" aria-labelledby="location-edit-title" tabindex="-1" hidden data-sheet-display="css"
+      class="catalog-filter-editor ui-overlay ui-overlay__panel ui-overlay--sheet color-surface-001 color-text-001 shape-rounded-lg shadow-mobile-sheet">
+    <header class="ui-overlay__header">
+      <h2 id="location-edit-title" class="color-text-000">위치 수정</h2>
+      <button type="button" id="location-edit-close" class="ui-button ui-button--text color-text-001" aria-label="수정 취소"><i class="material-icons" aria-hidden="true">close</i></button>
+    </header>
+  </section>
+  <dl id="location-move-preview" class="location-summary location-stats color-surface-000 shape-rounded002" aria-label="일괄 이동 후 예상 결과" aria-live="polite" hidden>
+      <div>
+          <dt class="visually-hidden">위치 유형</dt>
+          <dd class="color-text-000"><span id="move-from-kind"></span><span class="location-move-arrow color-text-theme" aria-label="에서"></span><span id="move-to-kind"></span></dd>
+      </div>
+      <div><dt class="color-text-001">카드 종류</dt><dd class="color-text-000" id="move-types"></dd></div>
+      <div><dt class="color-text-001">총 매수</dt><dd class="color-text-000" id="move-amount"></dd></div>
+  </dl>
+  <dialog id="manage-location-dialog" class="manage-location-dialog color-surface-001 color-text-000 border-basic shape-rounded-lg" aria-labelledby="manage-location-dialog-title">
+      <form id="manage-location-form">
+          <h2 id="manage-location-dialog-title"></h2>
+          <p id="manage-location-dialog-description" class="color-text-001" hidden></p>
+          <div class="manage-location-field" id="manage-location-name-field">
+              <ul id="name-options" popover="manual" role="listbox" aria-label="위치 이름 추천" class="global-dropdown desktop-card-dropdown border-basic color-surface-001 shape-rounded003 shadow-large"></ul>
+              <label for="manage-location-name" class="field-label color-text-001">위치 이름</label>
+              <input type="text" id="manage-location-name" class="ui-input--filled color-type000 border-basic shape-rounded002 browser-default" aria-label="위치 이름" aria-describedby="manage-location-error" maxlength="80" required>
+          </div>
+          <p id="manage-location-error" class="color-text-red" role="alert" hidden></p>
+          <div class="manage-location-dialog__actions">
+              <button type="button" id="cancel-location" class="ui-button ui-button--text color-text-001">취소</button>
+              <button type="submit" id="confirm-location" class="ui-button color-theme shape-capsule manage-location-button color-disabled">저장</button>
+          </div>
+      </form>
+  </dialog>
+    <div id="location-input-overlay" class="mobile-search ui-input-shell color-surface-000" role="dialog" aria-label="카드 정보 입력" tabindex="-1" inert data-sheet-display="css" hidden>
+        <div class="mobile-search__panel">
+            <div class="mobile-search__toolbar color-surface-000 border-section-000">
+                <button type="button" class="ui-button ui-button--text color-text-000 mobile-search__back" aria-label="입력 닫기" id="location-input-back"><i
+                        class="material-icons" aria-hidden="true">chevron_left</i></button>
+                <div class="mobile-search__input-wrap">
+                    <div class="mobile-search__surface ui-search-surface color-surface-001 shadow-small shape-capsule border-basic" aria-hidden="true"></div>
+                    <input type="text" id="location-search-input" class="search-input search-input--mobile color-text-000" placeholder="입력하세요" autocomplete="off">
+                    <button type="button" id="location-clear-btn" class="ui-button ui-button--text color-text-003 mobile-search__clear"
+                            aria-label="입력 내용 지우기"  hidden><i class="material-icons" aria-hidden="true">cancel</i></button>
+                </div>
+            </div>
+            <div class="mobile-search__content color-surface-001">
+                <ul id="location-name-list" class="custom-dropdown mobile-dropdown active" aria-label="위치 이름 추천" hidden></ul>
+                <ul id="location-target-list" class="custom-dropdown mobile-dropdown active"></ul>
+            </div>
+        </div>
+    </div>
+    <div id="inventory-illustration-tooltip" class="inventory-illustration-tooltip color-surface-001 color-text-001 shape-rounded002 shadow-large" role="tooltip" hidden></div>
     <!-- 인벤토리 필터 팝업 -->
-    <section id="inventory-filter-popup" data-overlay-size="small" class="catalog-filter-editor ui-overlay ui-overlay__panel ui-overlay--popup color-surface-001 color-text-001 shape-rounded003 shadow-medium" role="dialog" tabindex="-1" hidden>
+    <section id="inventory-filter-popup" data-overlay-size="small" class="catalog-filter-editor ui-overlay ui-overlay__panel ui-overlay--popup color-surface-001 color-text-001 shape-rounded003 shadow-large" role="dialog" tabindex="-1" hidden>
         <!-- JS에서 동적 렌더링 -->
     </section>
 
@@ -2640,15 +2875,11 @@
                     <i class="material-icons" aria-hidden="true">keyboard_arrow_right</i>
                 </button>
             </div>
-            <button type="button" id="sheet-confirm-btn" class="ui-button color-theme shape-capsule" data-navigation-slot="end"
-                onclick="closeEntryBottomSheet()">
-                확인
-            </button>
         </nav>
     </div>
 
     <!-- [모바일 개편] 카드 이름 / 번호 / 보관 위치 입력 오버레이 -->
-    <div id="mobile-sheet-input-overlay" class="mobile-search color-surface-000" role="dialog" aria-label="카드 정보 입력" tabindex="-1" inert data-sheet-display="css" hidden>
+    <div id="mobile-sheet-input-overlay" class="mobile-search ui-input-shell color-surface-000" role="dialog" aria-label="카드 정보 입력" tabindex="-1" inert data-sheet-display="css" hidden>
         <div class="mobile-search__panel">
             <div class="mobile-search__toolbar color-surface-000 border-section-000">
                 <button type="button" class="ui-button ui-button--text color-text-000 mobile-search__back" aria-label="입력 닫기" onclick="closeSheetOverlay()"><i
@@ -2672,7 +2903,10 @@
         <div class="qty-overlay-content ui-overlay__panel ui-overlay--sheet color-surface-001 color-text-001 shape-rounded-lg shadow-mobile-sheet">
             <header class="ui-overlay__header">
                 <h2 id="qty-sheet-title" class="color-text-000">수량 조절</h2>
-                <button type="button" class="ui-button ui-button--text color-text-001" aria-label="수량 조절 닫기" onclick="closeQtyOverlay()"><i class="material-icons" aria-hidden="true">close</i></button>
+                <div class="qty-header-actions">
+                    <button type="button" class="ui-button ui-button--text color-text-001" aria-label="수량 조절 닫기" onclick="closeQtyOverlay()"><i class="material-icons" aria-hidden="true">close</i></button>
+                    <button type="button" id="qty-check-btn" class="ui-button ui-button--text color-text-theme" aria-label="수량 확인" onclick="closeQtyOverlay()"><i class="material-icons" aria-hidden="true">check</i></button>
+                </div>
             </header>
             <div class="qty-overlay-body ui-overlay__body">
                 <div class="qty-scroll-picker">
@@ -2680,28 +2914,21 @@
                         onscroll="handleQtyPickerScroll(this)">
                         <!-- 현재 작업의 최대 수량까지 생성 -->
                     </div>
+                    <div id="qty-wheel-face" class="qty-wheel-face" aria-hidden="true"></div>
                 </div>
 
                 <div class="qty-action-btn-container">
-                    <button type="button" id="qty-reset-btn" class="qty-round-btn ui-button color-type001 shape-capsule shadow-medium"
+                    <button type="button" id="qty-reset-btn" class="qty-round-btn ui-button color-type001 shape-capsule shadow-large"
                         onclick="resetQtyPickerVal()" aria-label="초기화" title="초기화">
                         <i class="material-icons" aria-hidden="true">refresh</i>
                     </button>
-                    <button type="button" id="qty-check-btn" class="qty-round-btn ui-button color-theme shape-capsule shadow-medium"
-                        onclick="confirmQtyInlineInput()" aria-label="직접 입력 확정" title="직접 입력 확정" hidden>
-                        <i class="material-icons" aria-hidden="true">check</i>
-                    </button>
                 </div>
 
-                <input type="number" id="qty-inline-input" class="qty-inline-input ui-input--filled color-surface-001 color-text-000 border-basic shape-rounded002"
-                    min="1" max="99" aria-label="수량" hidden
-                    oninput="handleQtyInlineInput(this)" onblur="handleQtyInlineBlur(event)"
+                <input type="number" id="qty-inline-input" class="qty-inline-input ui-input--filled color-surface-001 color-text-theme border-basic shape-rounded002"
+                    min="1" max="99" inputmode="numeric" aria-label="수량" hidden
+                    onwheel="if (!event.ctrlKey) event.preventDefault()" onblur="handleQtyInlineBlur(event)"
                     onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();confirmQtyInlineInput();}">
             </div>
-            <footer class="ui-overlay__footer">
-                <button type="button" class="ui-button color-theme shape-capsule"
-                    onclick="closeQtyOverlay()">확인</button>
-            </footer>
         </div>
     </div>
 
@@ -2713,7 +2940,7 @@
             <button type="button" class="ui-button ui-button--text color-text-001" aria-label="선택 창 닫기" onclick="closeSheetDropdownSelect()"><i class="material-icons" aria-hidden="true">close</i></button>
         </header>
         <div class="ui-overlay__body">
-            <ul id="dropdown-select-options-list" class="rarity-sheet-options color-surface-001 shape-rounded003"></ul>
+            <ul id="dropdown-select-options-list" class="sheet-option-list"></ul>
         </div>
     </div>
 

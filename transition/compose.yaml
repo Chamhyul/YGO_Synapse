@@ -13,20 +13,38 @@ services:
       interval: 2s
       timeout: 2s
       retries: 30
+  inventory-db:
+    image: asia-northeast3-docker.pkg.dev/ygo-synapse/supabase-transition/pack-preview-db@sha256:4b7bfa82da1b2be3972d13530c2c230b24826268716c7eb71e66cede41f4785f
+    platform: linux/amd64
+    command: [ -D, /var/pack-db, -c, listen_addresses=127.0.0.1, -c, hba_file=/var/pack-hba.conf,
+      -c, unix_socket_directories=/tmp, -c, shared_buffers=32MB, -c, max_connections=10,
+      -c, autovacuum=on, -c, fsync=on, -c, synchronous_commit=on, -c, full_page_writes=on,
+      -c, log_statement=none, -c, log_min_error_statement=panic, -c, log_parameter_max_length_on_error=0 ]
+    volumes: ["inventory-data:/var/pack-db"]
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, synapse_transition_api, -d, demo_synapse_transition_preview]
+      interval: 2s
+      timeout: 3s
+      retries: 40
+    ports: ["127.0.0.1:${LOCAL_PREVIEW_PORT:-5005}:8080"]
+    networks: [isolated, web]
   api:
-    container_name: ygo-synapse
+    container_name: ${LOCAL_PREVIEW_NAME:-ygo-synapse}
+    network_mode: service:inventory-db
+    depends_on:
+      inventory-db: { condition: service_healthy, restart: true }
     image: ${TRANSITION_PREVIEW_IMAGE:-ygo-synapse:sql-transition}
     build: { context: .., dockerfile: transition/Dockerfile }
     command: [node, local-preview.cjs]
     volumes: ["../public:/app/web:ro", "./api/local-preview.cjs:/app/api/local-preview.cjs:ro"]
     environment:
       TRANSITION_ENV: local
+      TRANSITION_LOCAL_INVENTORY: "1"
       TRANSITION_REMOTE_API_ORIGIN: ${TRANSITION_REMOTE_API_ORIGIN:-https://firebase-login---ygo-supabase-transition-e4pt3uwcya-du.a.run.app}
       TRANSITION_ALLOWED_ORIGINS: http://127.0.0.1:5005,http://localhost:5005,http://api:8080
     mem_limit: 256m
     cpus: 1
-    ports: ["127.0.0.1:5005:8080"]
-    networks: [isolated, web]
   database-test:
     image: postgres:17-alpine
     profiles: [test]
@@ -55,6 +73,7 @@ services:
       - ./supabase/migrations/20261118114332_catalog_card_name_initial_prefix.sql:/docker-entrypoint-initdb.d/99zzzzzzz-catalog-card-name-initial-prefix.sql:ro
       - ./supabase/migrations/20261119022651_catalog_pack_name_search.sql:/docker-entrypoint-initdb.d/99zzzzzzzz-catalog-pack-name-search.sql:ro
       - ./supabase/migrations/20261209074203_catalog_pack_release_date.sql:/docker-entrypoint-initdb.d/99zzzzzzzzz-catalog-pack-release-date.sql:ro
+      - ./supabase/migrations/20261214051000_location_kind.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzz-location-kind.sql:ro
     tmpfs: [/var/lib/postgresql/data]
     networks: [isolated]
     healthcheck:
@@ -79,3 +98,6 @@ networks:
   web: {}
 volumes:
   preview-data:
+  inventory-data:
+    external: true
+    name: ${LOCAL_INVENTORY_VOLUME:-ygo-5005-inventory}

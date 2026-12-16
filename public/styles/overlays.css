@@ -6,6 +6,18 @@
 /* 중첩 창과 닫힘 전환이 끝날 때까지 공통 수명주기가 잠금을 유지한다. */
 html.overlay-scroll-locked { overflow-y: hidden; }
 
+/* 모바일 입력 셸만 키보드를 제외한 가시 영역을 소유한다. */
+.ui-input-shell {
+  position: fixed;
+  inset-inline: 0;
+  top: var(--overlay-viewport-top, 0px);
+  height: var(--overlay-viewport-height, 100dvh);
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+  overscroll-behavior: contain;
+}
+
 .ui-overlay__panel {
   box-sizing: border-box;
   display: flex;
@@ -37,6 +49,13 @@ html.overlay-scroll-locked { overflow-y: hidden; }
 .ui-overlay--modal[data-overlay-size="small"] { width: min(400px, calc(100% - 48px)); }
 .ui-overlay--modal[data-overlay-size="large"] { width: min(960px, calc(100% - 48px)); }
 
+/* 키보드의 시각 뷰포트 변화만 제외하고 회전과 창 크기 변경은 반영한다. */
+.ui-input-shell.is-keyboard-closing,
+.ui-overlay--sheet.ui-overlay__panel.is-under-input {
+  --overlay-viewport-height: 100dvh;
+  --overlay-viewport-top: 0px;
+}
+
 .ui-overlay--sheet.ui-overlay__panel {
   position: fixed;
   inset-inline: 0;
@@ -62,6 +81,11 @@ html.overlay-scroll-locked { overflow-y: hidden; }
 
 .ui-overlay--popup.ui-overlay__panel[data-overlay-size="small"] {
   width: min(320px, calc(100% - 32px));
+}
+
+.ui-overlay--popup.ui-overlay__panel[data-overlay-size="compact"] {
+  width: max-content;
+  max-width: calc(100% - 32px);
 }
 
 /* CSS를 사용하는 시트는 기존 active 상태와 동일한 200ms 전환을 공유한다. */

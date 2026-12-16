@@ -840,22 +840,95 @@ html.is-mobile-device #auth-capsule-btn:not(.is-logged-in) .auth-text {
   overflow-y: clip;
 }
 
+html.is-mobile-device #app-page-manage > .page-transition-inner {
+  min-width: 0;
+}
+
 .manage-top-controls {
+  --manage-top-gap: 8px;
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--manage-top-gap);
   justify-content: space-between;
   align-items: center;
   margin: 20px auto 12px;
   width: 100%;
 }
 
-.manage-top-controls > .auto-location {
+#manage-top-segment {
+  inline-size: calc(4 * var(--segment-option-width) + 2 * var(--segment-inset));
+}
+
+#manage-top-segment > .ui-segment__option {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
+#manage-top-segment > .ui-segment__indicator {
+  inline-size: calc((100% - 2 * var(--segment-inset)) / 4);
+}
+
+html:not(.is-mobile-device) #manage-top-segment {
+  --segment-option-width: 72px;
+}
+
+html.is-mobile-device .manage-top-controls {
+  --manage-top-icon-size: max(44px, var(--manage-segment-height, 42px));
+  min-block-size: var(--manage-top-icon-size);
+}
+
+html.is-mobile-device #manage-top-segment {
+  max-inline-size: calc(100% - var(--manage-top-icon-size) - var(--manage-top-gap));
+}
+
+.manage-top-controls > .manage-top-action {
+  flex-shrink: 0;
   margin-inline-start: auto;
 }
 
-.manage-top-controls > .auto-location.anim-hidden {
+.manage-top-controls > .manage-top-action.anim-hidden {
   display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .manage-top-controls > .manage-top-action.anim-active {
+    animation: manage-top-action-slide-in 0.24s ease-out;
+  }
+}
+
+@keyframes manage-top-action-slide-in {
+  from { translate: 16px 0; opacity: 0; }
+  to { translate: 0 0; opacity: 1; }
+}
+
+.manage-top-icon-button__surface { display: none; }
+.manage-top-icon-button > .material-icons { font-size: 18px; }
+
+html.is-mobile-device .manage-top-icon-button.ui-button {
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  width: var(--manage-top-icon-size);
+  height: var(--manage-top-icon-size);
+  padding: 0;
+  background-color: transparent;
+  border: 0;
+}
+
+html.is-mobile-device .manage-top-icon-button__surface {
+  display: block;
+  position: absolute;
+  inset: 50% auto auto 50%;
+  z-index: -1;
+  width: var(--manage-segment-height, 42px);
+  aspect-ratio: 1;
+  box-sizing: border-box;
+  translate: -50% -50%;
+  background-color: var(--color-bg);
+  pointer-events: none;
+}
+
+.manage-top-icon-button:enabled:is(:hover, :focus-visible) > .manage-top-icon-button__surface {
+  background-color: var(--color-highlight-bg, var(--color-bg));
 }
 
 .is-following-row-motion {

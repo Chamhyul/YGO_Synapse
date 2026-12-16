@@ -28,6 +28,16 @@
         return `${id}${suffix}`;
     }
 
+    const editions = {ko:'한글판', ja:'일본판', cn:'중국판', ae:'아시아산', en:'영미판',
+        de:'독일판', fr:'프랑스판', it:'이탈리아판', es:'스페인판', pt:'포르투갈판'};
+
+    function editionLabel(source, fallback) {
+        const edition = editions[source?.locale];
+        const number = label(source?.ciid);
+        if (edition && number) return `${edition} ${number}`;
+        return ['판본 미확인', number || label(fallback)].filter(Boolean).join(' ');
+    }
+
     function normalizeKey(cid, ciid) {
         const normalizedCid = String(cid || '').trim();
         const normalizedCiid = Number(ciid);
@@ -193,6 +203,6 @@
         get galleryEntries() { return globalThis.AppBackend ? cid => globalThis.AppBackend.galleryEntries(cid) : undefined; },
         get galleryLabel() { return globalThis.AppBackend ? (cid, id) => globalThis.AppBackend.galleryLabel(cid, id) : undefined; },
         INDEX_URL, normalizeKey, officialArtworkKey, resolveHdArts, storageUrl, momobakoUrl, loadIndex, resolveFromIndex, resolve,
-        displayResolvedImage, display, resetIndexCache, ciidValue, label, preload, preloadCard, createOverframeChip,
+        displayResolvedImage, display, resetIndexCache, ciidValue, label, editionLabel, preload, preloadCard, createOverframeChip,
     };
 });

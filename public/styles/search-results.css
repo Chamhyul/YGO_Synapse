@@ -22,6 +22,14 @@
   transition: margin-block-start 200ms ease, border-radius 200ms ease, var(--transition-colors);
 }
 
+html:not(.dark-mode) :is(.search-card__label, .owned-card).color-surface-002 {
+  --color-bg: var(--surface-003);
+}
+/* 맞붙은 카드 사이에는 그림자가 겹치지 않도록 외곽만 남긴다. */
+.owned-card.is-joined-before { clip-path: inset(0 -24px -24px); }
+.owned-card.is-joined-after { clip-path: inset(-24px -24px 0); }
+.owned-card.is-joined-before.is-joined-after { clip-path: inset(0 -24px); }
+
 /* 각 열린 카드의 양쪽 마진을 더하지 않고 이웃 경계에 한 번만 간격을 줍니다. */
 .owned-card + .owned-card:is(.is-expanded),
 .owned-card.is-expanded + .owned-card {
@@ -31,14 +39,14 @@
 .owned-card__heading,
 .owned-card__content {
   justify-content: space-between;
-  gap: 12px;
   min-width: 0;
 }
 
 .owned-card__heading {
   display: flex;
   align-items: baseline;
-  margin-bottom: 12px;
+  gap: 12px;
+  margin-bottom: 10px;
   padding-inline: 4px;
 }
 
@@ -49,14 +57,31 @@
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  gap: 0 12px;
   align-items: start;
   align-content: start;
   overflow: clip;
   padding-inline: 16px;
 }
 
-.owned-card__locations {
+/* 위치 칩과 요약 문구는 같은 칸에서 교차하고 상세는 다음 행에 놓인다. */
+.owned-card__locations,
+.owned-card__summary {
   grid-area: 1 / 1 / 2 / 2;
+  margin-inline-start: 4px;
+}
+
+.owned-card__locations .ui-chip,
+.owned-card__summary,
+.owned-card__toggle .owned-card__toggle-label { line-height: 16px; }
+
+.owned-card__summary {
+  display: block;
+  padding-block: 4px;
+  margin-bottom: 6px;
+  font-size: 0.8rem;
+  word-break: keep-all;
 }
 
 /* 퇴장하는 실제 내용은 같은 칸에서 접히며, 들어오는 내용만 높이를 결정한다. */
@@ -65,16 +90,6 @@
   inset-block-start: 0;
   inset-inline: 0;
   pointer-events: none;
-}
-
-.owned-card__content > .owned-card__locations.is-leaving {
-  inset-inline: 16px;
-}
-
-.owned-card__content > .owned-card__detail.is-leaving {
-  /* 절대 배치에서도 grid 칸이 아닌 content 전체 폭을 기준으로 유지한다. */
-  grid-area: auto;
-  margin-inline: 0;
 }
 
 .owned-card__number,
@@ -145,7 +160,7 @@
 }
 
 .owned-card__detail {
-  grid-area: 1 / 1 / 2 / -1;
+  grid-area: 2 / 1 / 3 / -1;
   display: block;
   align-self: start;
   min-height: 0;
@@ -154,7 +169,6 @@
   overflow: hidden;
 }
 
-/* 묶음 간 간격은 각 행의 상하 패딩으로 나누어 배경 띠를 맞붙인다. */
 .owned-card__details {
   display: flex;
   flex-direction: column;
@@ -164,16 +178,25 @@
   padding: 0;
 }
 
-/* 배경은 카드 전체 폭을 채우고 내용은 기존 왼쪽 정렬·버튼 여유 폭을 유지한다.
- * 오른쪽: 카드 여백16 + 열 간격12 + 버튼 아이콘16 + 내부 간격4 + 문구3em(.8rem). */
-.owned-card__illustration-group {
-  padding-block: 8px;
-  padding-inline: 16px calc(48px + 2.4rem);
+.owned-card__details > .owned-card__illustration-group {
+  --detail-inset: 16px;
+  position: relative;
+  padding: 8px var(--detail-inset);
+  background-color: transparent;
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
   align-items: start;
   gap: 12px;
   min-width: 0;
+}
+
+.owned-card__illustration-group::before {
+  content: "";
+  position: absolute;
+  inset-inline: var(--detail-inset);
+  top: 0;
+  height: 1px;
+  background-color: var(--border-000);
 }
 
 .owned-card__artwork {
@@ -241,6 +264,7 @@
 .owned-card__image[hidden],
 .owned-card__image-status[hidden],
 .owned-card__locations[hidden],
+.owned-card__summary[hidden],
 .owned-card__detail[hidden],
 .owned-card-list[hidden],
 .owned-card-empty[hidden] {
@@ -259,12 +283,8 @@ html.is-mobile-device .owned-card__content { padding-inline: 12px; }
 html.is-mobile-device .owned-card__content,
 html.is-mobile-device .owned-card__detail { margin-inline: -12px; }
 
-html.is-mobile-device .owned-card__content > .owned-card__locations.is-leaving {
-  inset-inline: 12px;
-}
-
 html.is-mobile-device .owned-card__illustration-group {
-  padding-inline: 12px calc(44px + 2.4rem);
+  --detail-inset: 12px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -737,8 +757,6 @@ html.is-mobile-device .owned-card__illustration-group {
 
 .search-art-popup.ui-overlay__panel.ui-overlay--popup {
   z-index: 100002;
-  width: max-content;
-  max-width: calc(100vw - 32px);
   gap: 0;
   text-align: center;
   word-break: keep-all;
@@ -1028,3 +1046,7 @@ html.is-mobile-device .search-results__back-label {
 }
 
 .catalog-filter-editor [hidden] { display:none; }
+
+#app-page-stack:has(> #app-page-search.active),
+#app-page-search, #app-page-search > .page-transition-inner { overflow-x: visible; overflow-y: clip; }
+html.is-mobile-device #app-page-search > .page-transition-inner { min-width: 0; }

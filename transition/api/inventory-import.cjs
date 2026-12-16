@@ -19,13 +19,27 @@ function importIdentity(uid, requestId, fingerprint) {
 
 async function prepareImport(source, body, readSheet) {
   let parsed;
+  const locationKinds = new Map();
   if (source === 'sheet') {
     if (!validSheetId(body.spreadsheetId)) throw fail('INVALID_IMPORT', 400);
     parsed = await readSheet(body.spreadsheetId);
     if (!body.fingerprint || body.fingerprint !== parsed.fingerprint) throw fail('SHEET_CHANGED', 409);
   } else {
-    if (Array.isArray(body.data) && body.data.length > 50000) throw fail('INVALID_IMPORT', 400);
-    parsed = validateImportData(body.data, { catalogReferences:true });
+    if (!Array.isArray(body.data) || !body.data.length || body.data.length > 50000) throw fail('INVALID_IMPORT', 400);
+    const cards = [];
+    for (const item of body.data) {
+      if (item?.locationOnly !== undefined && (item.locationOnly !== true ||
+          Object.keys(item).some(key => !['locationOnly','loc','isDeck'].includes(key)))) throw fail('INVALID_IMPORT',400);
+      if (item?.locationOnly || item?.isDeck !== undefined) {
+        const loc = typeof item.loc === 'string' && item.loc.trim();
+        if (!loc || loc.length > 80 || loc.includes('\0') || typeof item.isDeck !== 'boolean' ||
+            (locationKinds.has(loc) && locationKinds.get(loc) !== item.isDeck)) throw fail('INVALID_IMPORT',400);
+        locationKinds.set(loc,item.isDeck);
+      }
+      if (!item?.locationOnly) cards.push(item);
+    }
+    parsed = cards.length ? validateImportData(cards, { catalogReferences:true })
+      : {data:[],totalQty:0,skippedZeroCount:0,legacyQuantity:false};
   }
   const rows = parsed.data.map(item=>{
     if ([item.name,item.no,item.rare,item.loc,item.illust].some(value => value.includes('\0'))) throw fail('INVALID_IMPORT', 400);
@@ -36,7 +50,7 @@ async function prepareImport(source, body, readSheet) {
     return { name:item.name, number:item.no, rarity:item.rare, illustration, location:item.loc,
       qty:item.qty, catalogRef:item.catalogRef };
   });
-  return { ...parsed, rows };
+  return { ...parsed, rows, locationKinds };
 }
 
 async function resolveImportVariants(client, rows) {
@@ -74,22 +88,22 @@ async function resolveImportVariants(client, rows) {
   return rows.map(row=>variants.get(keys.get(keyFor(row))?.ordinal)??null);
 }
 
-async function ensureInventoryLocations(client,uid,locationNames) {
+async function ensureInventoryLocations(client,uid,locationNames,locationKinds = new Map()) {
   await client.query(`
     insert into app.inventory_heads(user_id,state) values($1,'active')
     on conflict(user_id) do update set state='active'`, [uid]);
   const added = await client.query(`
     with names as (
-      select e.name,e.ordinality
-      from unnest($2::text[]) with ordinality as e(name,ordinality)
+      select e.name,e.is_deck,e.ordinality
+      from unnest($2::text[], $3::boolean[]) with ordinality as e(name,is_deck,ordinality)
       where not exists (select 1 from app.storage_locations s where s.user_id=$1 and s.name=e.name)
-    ), numbered as (select name,row_number() over(order by ordinality) as n from names)
-    insert into app.storage_locations(user_id,name,position,location_number)
+    ), numbered as (select name,is_deck,row_number() over(order by ordinality) as n from names)
+    insert into app.storage_locations(user_id,name,position,location_number,is_deck)
     select $1,n.name,
       (select coalesce(max(position),0) from app.storage_locations where user_id=$1)+n.n,
-      h.next_location_number+n.n-1
+      h.next_location_number+n.n-1,n.is_deck
     from numbered n join app.inventory_heads h on h.user_id=$1
-    returning id,name,position`, [uid,locationNames]);
+    returning id,name,position,is_deck as "isDeck"`, [uid,locationNames,locationNames.map(name=>locationKinds.get(name) ?? false)]);
   return added.rows;
 }
 
@@ -108,7 +122,9 @@ async function storeImportRows(client, uid, parsed, fromRevision, readItems) {
       legacyKey:hash([row.number,row.rarity,row.illustration])});
     groups.get(bucket).qty += row.qty;
   }
-  const added = await ensureInventoryLocations(client,uid,[...new Set(parsed.rows.map(row=>row.location))]);
+  const names = new Set(parsed.rows.map(row=>row.location));
+  for (const name of parsed.locationKinds.keys()) names.add(name);
+  const added = await ensureInventoryLocations(client,uid,[...names],parsed.locationKinds);
 
   const rows = [...groups.values()];
   const input = JSON.stringify(rows);

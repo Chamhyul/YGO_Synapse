@@ -105,7 +105,7 @@ html.dark-mode {
   /* 특수 색상 */
   --red: hsl(0, 85%, 60%);
   --red-highlighted: hsl(0, 88%, 65%);
-  --shadow: hsl(174, 0%, 25%);
+  --shadow: hsl(174, 0%, 5%);
   --shadow-over: hsl(174, 0%, 0%);
 
 }

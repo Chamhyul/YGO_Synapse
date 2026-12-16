@@ -78,6 +78,9 @@
     grid-area: 1 / 1;
     width: 0;
     min-width: 100%;
+}
+
+.desktop-info-card--editable [data-card-field="name"] > :is(.desktop-card-name, .desktop-field-display) {
     padding-inline: 8px calc(var(--card-name-clear-inset) + var(--card-name-clear-size) + 2 * var(--card-name-clear-padding) + 2px);
     font-weight: 700;
 }
@@ -168,7 +171,7 @@
 .desktop-info-card--editable .desktop-card-input {
     width: 100%;
     height: 30px;
-    line-height: 30px;
+    line-height: normal;
     box-sizing: border-box;
     margin: 0;
     padding: 0 10px;
@@ -183,15 +186,11 @@
 
 .desktop-info-card--editable .desktop-card-input::placeholder {
     color: var(--color-text);
-    opacity: 0.6;
+    opacity: 0.82;
 }
 
-.desktop-info-card--editable .desktop-card-qty::placeholder {
-    text-align: right;
-    padding-inline-end: 3px;
-}
-
-.desktop-info-card--editable :is(.desktop-card-name, .desktop-card-rare, .desktop-card-illust) {
+.desktop-info-card--editable :is(.desktop-card-name, .desktop-card-rare, .desktop-card-illust),
+.desktop-info-card--editable :is(.desktop-card-name, .desktop-card-rare, .desktop-card-illust) ~ .desktop-field-display {
     text-align: left;
     padding: 0 8px;
 }
@@ -200,7 +199,7 @@
     text-overflow: ellipsis;
 }
 
-.desktop-info-card--editable [data-card-field="illust"]:not(.no-arrow, .no-option, .single-option) > .desktop-card-illust {
+.desktop-info-card--editable [data-card-field="illust"]:not(.no-arrow, .no-option, .single-option) > :is(.desktop-card-illust, .desktop-field-display) {
     padding-right: 10px;
 }
 
@@ -209,12 +208,14 @@
     font-size: 9px;
 }
 
-.desktop-info-card--editable :is(.desktop-card-no, .desktop-card-loc, .desktop-card-to) {
+.desktop-info-card--editable :is(.desktop-card-no, .desktop-card-loc, .desktop-card-to),
+.desktop-info-card--editable :is(.desktop-card-no, .desktop-card-loc, .desktop-card-to) ~ .desktop-field-display {
     text-align: right;
     padding-inline: 8px 24px;
 }
 
-.desktop-info-card--editable .desktop-card-no {
+.desktop-info-card--editable .desktop-card-no,
+.desktop-info-card--editable .desktop-card-no ~ .desktop-field-display {
     padding-inline-start: 2px;
     text-transform: uppercase;
 }
@@ -236,23 +237,156 @@
     --border-highlight: var(--theme-004);
 }
 
-.desktop-info-card--editable .desktop-qty-wrapper {
-    display: flex;
-    align-items: center;
-    width: var(--card-row-end-width);
-    height: 30px;
-    flex-shrink: 0;
+/* 자동완성 종류 태그와 동일하게 내부 글자만 다듬고 입력 영역은 유지한다. */
+.desktop-field-display {
+    display: none;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
     box-sizing: border-box;
-    padding: 0 4px;
-    gap: 2px;
+    flex-direction: column;
+    justify-content: center;
+    border: 1px solid transparent;
+    font-size: .85rem;
+    font-weight: 400;
+    color: var(--text-table);
 }
 
-.desktop-info-card--editable .desktop-card-qty {
-    flex: 1;
-    width: 0;
-    border: none;
+.desktop-field-display > span {
+    text-box-trim: trim-both;
+    text-box-edge: text;
+    overflow: clip;
+    white-space: pre;
+    text-overflow: ellipsis;
+}
+
+@media (forced-colors: none) {
+    input:is(.desktop-card-input, .auto-location__input, .ui-input--filled):not(:focus, [hidden], [data-error-retry="true"]):has(~ .desktop-field-display),
+    input:is(.desktop-card-input, .auto-location__input, .ui-input--filled):not(:focus, [hidden], [data-error-retry="true"]):has(~ .desktop-field-display)::placeholder {
+        -webkit-text-fill-color: transparent;
+    }
+    input:not([hidden]) ~ .desktop-field-display { display: flex; }
+    input:is(:focus, [data-error-retry="true"]) ~ .desktop-field-display > span { visibility: hidden; }
+
+    /* 테두리는 움직이지 않는 표시 영역에 남기고 입력값과 커서만 이동한다. */
+    .desktop-info-card--editable input.desktop-card-input:has(~ .desktop-field-display) { border-color: transparent; }
+    .desktop-info-card--editable .border-cardinput:is(:hover, :focus) ~ .desktop-field-display,
+    .desktop-info-card--editable .custom-select-wrapper:is(:hover, .active) > .border-cardinput ~ .desktop-field-display {
+        border-color: var(--theme-004);
+    }
+    input:is(.desktop-card-input, .auto-location__input, #manage-location-name):has(~ .desktop-field-display):not(.stock-desktop input) {
+        translate: 0 var(--desktop-field-offset);
+    }
+}
+
+input:placeholder-shown ~ .desktop-field-display > span { opacity: .82; }
+/* 보유 카드 팝업의 입력값과 비편집 표시, 수량 단위의 규격을 맞춘다. */
+.stock-desktop.desktop-info-card--editable :is(.custom-select-wrapper, .desktop-qty-wrapper, .desktop-card-input) {
+    height: 38px;
+}
+.stock-desktop :is(input.desktop-card-input, .desktop-field-display, .desktop-qty-wrapper > span) {
+    font-size: 14px;
+}
+.stock-desktop .desktop-field-display {
+    border: 0;
+    color: var(--text-001);
+}
+.stock-desktop .custom-select-wrapper:is(:hover, .active) > input.ui-input--filled {
+    background-color: var(--color-highlight-bg);
+}
+.stock-desktop .custom-select-wrapper :is(.desktop-card-input[readonly], .desktop-field-display) {
+    text-align: left;
+    padding-inline: var(--stock-text-inset) 24px;
+    text-overflow: ellipsis;
+}
+.stock-desktop input:placeholder-shown ~ .desktop-field-display > span { color: var(--text-001); opacity: 1; }
+
+/* 수량 캡슐 전체가 입력 영역이며 단위는 숫자와 같은 서체로 표시한다. */
+.desktop-qty-wrapper {
+    --qty-end: 12px;
+    display: flex;
+    align-items: center;
+    position: relative;
+    width: var(--card-row-end-width, 100%);
+    height: 30px;
+    flex-shrink: 0;
+}
+
+.desktop-qty-wrapper > .desktop-card-qty,
+.desktop-qty-wrapper > span {
+    font-size: 0.85rem;
+    font-weight: 400;
+    line-height: normal;
+}
+
+.desktop-qty-wrapper > .desktop-card-qty,
+.desktop-qty-wrapper > .desktop-field-display {
     text-align: right;
-    padding: 0 2px 0 0;
+    padding-inline: 4px calc(var(--qty-end) + .84em);
+    padding-block: 0;
+}
+
+.desktop-qty-wrapper > span {
+    position: absolute;
+    text-box-trim: trim-both;
+    text-box-edge: text;
+    inset-inline-end: var(--qty-end);
+    pointer-events: none;
+}
+
+.desktop-qty-wrapper > .desktop-card-qty:is([readonly], :placeholder-shown),
+.desktop-qty-wrapper > .desktop-card-qty:is([readonly], :placeholder-shown) ~ .desktop-field-display {
+    padding-inline-end: var(--qty-end);
+}
+
+.desktop-qty-wrapper > .desktop-card-qty:is([readonly], :placeholder-shown) + span { display: none; }
+
+/* 편집 중인 글자와 평상시 표시값, 수량 단위에 같은 글꼴 비례 보정을 사용한다. */
+:is(.custom-select-wrapper, #manage-location-name-field):has(> .desktop-field-display) {
+    --desktop-field-offset: -0.04em;
+}
+
+/* 숫자와 한글의 획을 같은 기준으로 그리고 편집 전후에 같은 글꼴 비례 보정을 적용한다. */
+.desktop-qty-wrapper:has(> .desktop-field-display) {
+    --desktop-field-offset: .06em;
+}
+.desktop-qty-wrapper :is(.desktop-card-qty, span) {
+    text-rendering: geometricPrecision;
+}
+
+.desktop-field-display > span,
+.desktop-qty-wrapper:has(> .desktop-field-display) > span {
+    translate: 0 var(--desktop-field-offset);
+}
+
+/* 팝업에서는 캡슐을 고정하고, 표시값의 실제 너비를 따라 단위를 함께 가운데 둔다. */
+@media (forced-colors: none) {
+    .stock-desktop .desktop-qty-wrapper:has(> .desktop-field-display) {
+        --qty-end: 0px;
+        justify-content: center;
+    }
+    .stock-desktop .desktop-qty-wrapper:has(> .desktop-field-display) > input {
+        position: absolute;
+        inset: 0;
+        text-align: center;
+        padding-inline: 0 .84em;
+        padding-block-start: .16em;
+    }
+    .stock-desktop .desktop-qty-wrapper > .desktop-card-qty:placeholder-shown {
+        padding-inline-end: 0;
+    }
+    .stock-desktop .desktop-qty-wrapper > .desktop-field-display {
+        position: relative;
+        padding: 0;
+        min-width: 0;
+    }
+    .stock-desktop .desktop-qty-wrapper:has(> .desktop-field-display) > span {
+        position: relative;
+        inset: auto;
+        order: 1;
+        flex: none;
+        width: .84em;
+    }
 }
 
 .desktop-info-card--editable .desktop-card-qty:is([readonly], :disabled),
@@ -265,37 +399,6 @@
 .desktop-info-card--editable .desktop-card-loc:disabled {
     opacity: 1;
     -webkit-text-fill-color: currentColor;
-}
-
-.desktop-qty-wrapper > span {
-    flex-shrink: 0;
-    font-size: 0.85rem;
-    font-weight: 700;
-    pointer-events: none;
-    margin-right: 2px;
-}
-
-.desktop-qty-controls {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    height: 100%;
-    gap: 1px;
-    flex-shrink: 0;
-}
-
-.desktop-qty-controls :is(.qty-up-btn, .qty-down-btn) {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 12px;
-    line-height: 12px;
-    cursor: pointer;
-}
-
-.desktop-qty-controls .material-icons {
-    font-size: 0.9rem;
 }
 
 .desktop-card-width-tester {
@@ -328,7 +431,8 @@
     padding-inline: 4px;
 }
 
-.desktop-card-dropdown > .custom-option:not(.item-no-match):is(:hover, .selected) {
+.desktop-card-dropdown > .custom-option:not(.item-no-match).selected,
+.desktop-card-dropdown:where(:not(:has(> .selected))) > .custom-option:not(.item-no-match):is(:hover, .is-current) {
     background-color: var(--surface-002);
 }
 

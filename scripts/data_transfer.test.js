@@ -43,3 +43,24 @@ test('빈값·음수·소수·텍스트·과도한 수량과 헤더 오류는 �
 test('닫히지 않은 인용 및 인용 후 잘못된 CSV 텍스트를 거부한다', () => {
   for (const csv of ['"unterminated', '"a"x,b', 'a"b,c']) assert.throws(() => api.parseCsv(csv));
 });
+test('위치 유형과 빈 위치를 카탈로그 참조 유무와 관계없이 복원한다', () => {
+  const places = [{name:row[4], isDeck:true}, {name:'빈 보관함'}, {name:'빈 덱', isDeck:true}];
+  for (const refs of [undefined, ['v1:unmatched']]) {
+    const csv = api.parseCsv(api.toCsv([row], refs, places));
+    assert.equal(csv[0].at(-1), '위치 유형');
+    const parsed = api.parseRows(csv);
+    assert.equal(parsed.totalQty, 7);
+    assert.equal(parsed.emptyLocationCount, 2);
+    assert.equal(parsed.data[0].isDeck, true);
+    assert.deepEqual(parsed.data.slice(1), [
+      {loc:'빈 보관함', isDeck:false, locationOnly:true}, {loc:'빈 덱', isDeck:true, locationOnly:true}
+    ]);
+  }
+  assert.equal(api.parseRows(api.parseCsv(api.toCsv([], [], places))).emptyLocationCount, 3);
+});
+test('빈 유형은 보관함이며 잘못된 유형과 한 위치의 상충하는 유형을 거부한다', () => {
+  const columns = [...headers, '위치 유형'];
+  assert.equal(api.parseRows([columns,[...row,'']]).data[0].isDeck, false);
+  assert.throws(() => api.parseRows([columns,[...row,'기타']]), /위치 유형/);
+  assert.throws(() => api.parseRows([columns,[...row,'덱'],[...row,'보관함']]), /위치 유형/);
+});

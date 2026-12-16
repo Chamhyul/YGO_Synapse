@@ -663,7 +663,7 @@ function ensureCatalogEditor() {
     backdrop.setAttribute('aria-hidden', 'true');
     const root = document.createElement('section');
     root.id = 'catalog-filter-editor';
-    root.className = 'catalog-filter-editor ui-overlay ui-overlay__panel ui-overlay--popup color-surface-001 color-text-001 shape-rounded003 shadow-medium';
+    root.className = 'catalog-filter-editor ui-overlay ui-overlay__panel ui-overlay--popup color-surface-001 color-text-001 shape-rounded003 shadow-large';
     root.dataset.sheetDisplay = 'css';
     root.hidden = true;
     root.tabIndex = -1;
@@ -745,7 +745,7 @@ function openCatalogFilterEditor(state, key, trigger) {
     editor.root.classList.toggle('shape-rounded-lg', editor.mobile);
     editor.root.classList.toggle('shape-rounded003', !editor.mobile);
     editor.root.classList.toggle('shadow-mobile-sheet', editor.mobile);
-    editor.root.classList.toggle('shadow-medium', !editor.mobile);
+    editor.root.classList.toggle('shadow-large', !editor.mobile);
     editor.root.style.removeProperty('left');
     editor.root.style.removeProperty('top');
     trigger?.setAttribute('aria-expanded', 'true');

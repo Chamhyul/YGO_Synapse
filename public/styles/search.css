@@ -250,6 +250,9 @@ input.search-input--mobile[type]:not(.browser-default) {
 
 .custom-dropdown:not(.mobile-dropdown) .search-tag {
   flex-shrink: 0;
+}
+
+.custom-dropdown:not(.mobile-dropdown) .search-tag.border-basic {
   position: relative;
   inset-block-start: 0.3px;
 }
@@ -261,7 +264,18 @@ input.search-input--mobile[type]:not(.browser-default) {
   white-space: nowrap;
 }
 
-.search-tag > span {
+/* 종류 태그는 글자 여백을 잘라도 기존 한 줄과 상하 패딩의 높이를 유지한다. */
+.search-tag:not(.border-basic) {
+  min-block-size: calc(1lh + 4px);
+}
+
+.search-tag:not(.border-basic) > span {
+  text-box-trim: trim-both;
+  text-box-edge: text;
+}
+
+/* 테두리가 있는 일반 검색어 기록은 기존 정렬을 유지한다. */
+.search-tag.border-basic > span {
   position: relative;
   inset-block-start: 0.3px;
 }
@@ -308,15 +322,8 @@ input.search-input--mobile[type]:not(.browser-default) {
   --mobile-search-toolbar-gap: 12px;
   --mobile-search-back-width: 28px;
   --mobile-search-text-inset: 1.14rem;
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: calc(var(--navi-mobile-height) + env(safe-area-inset-bottom));
   /* 헤더(950) 위, 내비게이션(1100) 아래 */
   z-index: 1050;
-  display: flex;
-  flex-direction: column;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s ease, var(--transition-colors);
@@ -331,24 +338,14 @@ input.search-input--mobile[type]:not(.browser-default) {
   pointer-events: auto;
 }
 
-/* 키보드가 올라와 하단 탭바가 숨겨졌을 때는 검색 오버레이가 화면 끝까지 채우도록 함 */
-html.nav-hidden .mobile-search {
-  bottom: 0;
-}
-
-/* 하단 내비게이션이 이동할 때도 목록 높이는 유지하고 배경만 화면 끝까지 채운다. */
+/* 메인 검색만 하단 내비게이션이 보이는 동안 목록 아래에 자리를 남긴다. */
 html:not(.nav-hidden) #mobile-search-overlay::after {
   content: "";
-  position: absolute;
-  inset-inline: 0;
-  inset-block-start: 100%;
-  block-size: calc(var(--navi-mobile-height) + env(safe-area-inset-bottom));
+  flex: 0 0 calc(var(--navi-mobile-height) + env(safe-area-inset-bottom, 0px));
   background-color: var(--surface-001);
   pointer-events: none;
 }
 
-/* 카드 정보 입력은 관리 시트 위를 채우며 검색 실행 아이콘을 두지 않는다. */
-#mobile-sheet-input-overlay.mobile-search { bottom: 0; }
 #mobile-sheet-input-overlay .search-input--mobile { --search-input-padding-start: 1.14rem; }
 #mobile-sheet-input-overlay .mobile-search__clear:not([hidden]) { display: block; }
 
@@ -358,10 +355,12 @@ html:not(.nav-hidden) #mobile-search-overlay::after {
   flex-direction: column;
   width: 100%;
   height: 100%;
+  min-height: 0;
 }
 
 .mobile-search__content {
   flex: 1;
+  min-height: 0;
   position: relative;
   overflow: hidden;
 }
@@ -393,7 +392,7 @@ html:not(.nav-hidden) #mobile-search-overlay::after {
   pointer-events: auto;
 }
 
-#mobile-custom-dropdown :is(.text-suggest, .mobile-recent-select) {
+:is(#mobile-custom-dropdown, #location-name-list) :is(.text-suggest, .mobile-recent-select) {
   display: grid;
   flex: none;
   grid-template-columns: calc(var(--mobile-search-toolbar-inset) + var(--mobile-search-back-width)
@@ -407,7 +406,7 @@ html:not(.nav-hidden) #mobile-search-overlay::after {
   overflow-wrap: anywhere;
 }
 
-#mobile-custom-dropdown :is(.text-suggest, .mobile-recent-select) > .ui-tag {
+:is(#mobile-custom-dropdown, #location-name-list) :is(.text-suggest, .mobile-recent-select) > .ui-tag {
   justify-self: end;
   margin: 0;
   margin-inline-end: 8px;
@@ -415,7 +414,7 @@ html:not(.nav-hidden) #mobile-search-overlay::after {
   line-height: 1.5;
 }
 
-#mobile-custom-dropdown .search-tag > span {
+#mobile-custom-dropdown .search-tag.border-basic > span {
   inset-block-start: 1.1px;
 }
 
@@ -423,7 +422,7 @@ html:not(.nav-hidden) #mobile-search-overlay::after {
   max-width: 100%;
 }
 
-#mobile-custom-dropdown :is(.text-suggest, .mobile-recent-select) > :last-child {
+:is(#mobile-custom-dropdown, #location-name-list) :is(.text-suggest, .mobile-recent-select) > :last-child {
   grid-column: 2;
 }
 

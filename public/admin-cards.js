@@ -103,7 +103,7 @@
     async function getAppToken() {
         if (!appCheck) {
             if (!window.firebase?.appCheck) throw Error('App Check를 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.');
-            if (['localhost','127.0.0.1','192.168.0.22'].includes(location.hostname) || location.hostname.endsWith('.local')) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+            if (['localhost','127.0.0.1','192.168.0.22'].includes(location.hostname) || location.hostname.toLowerCase().endsWith('.local')) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
             appCheck = firebase.appCheck();
             appCheck.activate(new firebase.appCheck.ReCaptchaEnterpriseProvider('6Le3FaksAAAAAFE9lMsuyGfgTkvNaVzrThMUthe3'), true);
         }

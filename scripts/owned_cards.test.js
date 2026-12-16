@@ -260,6 +260,7 @@ test('요약 내부에 일러스트별·위치별 상세를 배치하고 실제 
     } });
     const entry = view.entries.get('SAMPLE-A');
     assert.equal(entry.quantity.textContent, '10장');
+    assert.equal(entry.locations.getAttribute('aria-label'), '보관 위치');
     assert.equal(entry.detail.parentNode, entry.locations.parentNode, '상세는 요약 위치 목록과 같은 콘텐츠 영역 안에 배치');
     assert.equal(entry.detail.parentNode, entry.button.parentNode, '같은 콘텐츠 영역의 우측 펼침 버튼은 유지');
     assert.equal(entry.item.contains(entry.detail), true, '상세는 요약과 같은 카드 표면 안에 배치');
@@ -277,7 +278,7 @@ test('요약 내부에 일러스트별·위치별 상세를 배치하고 실제 
     assert.ok(chips.every(chip => chip.classList.contains('ui-chip') && chip.classList.contains('color-tint-theme')));
     assert.ok(locationRows.every(item => {
         const chip = item.querySelector('.owned-card__location-chip');
-        return chip.classList.contains('ui-chip') && chip.classList.contains('color-type003');
+        return chip.classList.contains('ui-chip') && chip.classList.contains('color-card-even');
     }), '상세 위치 칩은 승인된 회색 배경·글자 색상 조합을 직접 사용');
     assert.ok(entry.locations.querySelectorAll('.ui-chip').every(chip => chip.classList.contains('color-tint-theme')), '접힌 요약 위치 칩의 독립된 기존 색상 조합은 보존');
     assert.ok(described.every(({ card }) => card.number === 'SAMPLE-A' && card.cid === 'sample-cid'));
@@ -377,7 +378,7 @@ test('요약에서 상세로 펼칠 때 실제 요약 높이에서 출발하며 
     assert.deepEqual(animation.options, { duration: 200, easing: 'ease' });
     assertPanelState(entry.locations, { hidden: false, inactive: true, leaving: true });
     assertPanelState(entry.detail, { hidden: false, inactive: false });
-    assert.equal(entry.panelAnimations.length, 2);
+    assert.equal(entry.panelAnimations.length, 3);
     const panels = [...entry.panelAnimations];
     assert.equal(entry.content.getBoundingClientRect().height, 44, '첫 프레임은 0이 아닌 기존 요약 높이');
     animation.finish();
@@ -436,7 +437,7 @@ test('빠른 닫기·재열기는 현재 표시 높이에서 반전하고 취소
     entry.button.click();
     f.flush();
     assert.equal(entry.detail.hidden, true);
-    assert.equal(entry.label.textContent, '펼치기');
+    assert.equal(entry.label.textContent, '자세히');
     assert.equal(entry.locations.hidden, false);
 });
 
@@ -723,19 +724,26 @@ test('요약과 상세 높이가 같아도 위치 칩과 상세 내용은 동시
         assertPanelState(outgoing, { hidden: false, inactive: true, leaving: true });
         assertPanelState(incoming, { hidden: false, inactive: false });
         const panels = entry.panelAnimations;
-        assert.equal(panels.length, 2);
+        assert.equal(panels.length, 3);
         for (const panel of panels) {
             assert.equal(panel.options.duration, 200);
             assert.equal(panel.options.easing, 'ease');
-            const hidden = panel.keyframes[panel.element === incoming ? 0 : 1];
-            const visible = panel.keyframes[panel.element === incoming ? 1 : 0];
+            const entering = panel.element === entry.summary ? open : panel.element === incoming;
+            const hidden = panel.keyframes[entering ? 0 : 1];
+            const visible = panel.keyframes[entering ? 1 : 0];
             assert.equal(Number(hidden.opacity), 0);
             assert.equal(Number(visible.opacity), 1);
+            if (panel.element !== entry.detail) {
+                assert.equal(hidden.transform, visible.transform);
+                assert.equal(hidden.clipPath, visible.clipPath);
+                continue;
+            }
             assert.match(hidden.transform, /-4px/);
             assert.match(hidden.clipPath, /100%/);
             assert.notEqual(hidden.clipPath, visible.clipPath);
         }
         f.flush();
+        assertPanelState(entry.summary, { hidden: !open, inactive: !open });
         assertPanelState(outgoing, { hidden: true, inactive: true });
         assertPanelState(incoming, { hidden: false, inactive: false });
         assert.equal(entry.heightAnimation, null);
@@ -743,13 +751,13 @@ test('요약과 상세 높이가 같아도 위치 칩과 상세 내용은 동시
     }
 });
 
-test('빠른 방향 반전은 높이와 함께 두 패널의 현재 투명도·위치·접힘 범위를 이어받는다', () => {
+test('빠른 방향 반전은 높이와 함께 세 패널의 현재 투명도·위치·접힘 범위를 이어받는다', () => {
     const f = fixture();
     const entry = f.render([row('SAMPLE-A')]).entries.get('SAMPLE-A');
     entry.button.click();
     const previous = [...entry.panelAnimations];
     const current = new Map(previous.map((animation, index) => {
-        animation.currentStyles = { opacity: String(0.3 + index * 0.4), transform: `matrix(1, 0, 0, 1, 0, ${-3 + index})`, clipPath: `inset(0px 0px ${70 - index * 40}% 0px)` };
+        animation.currentStyles = { opacity: String(0.3 + index * 0.3), transform: `matrix(1, 0, 0, 1, 0, ${-3 + index})`, clipPath: `inset(0px 0px ${70 - index * 40}% 0px)` };
         return [animation.element, animation.currentStyles];
     }));
     entry.heightAnimation.currentHeight = 83;
@@ -770,7 +778,7 @@ test('현재 패널 스타일 조회가 없더라도 빠른 반전과 최종 표
     entry.button.click();
     entry.heightAnimation.currentHeight = 80;
     entry.button.click();
-    assert.equal(entry.panelAnimations.length, 2);
+    assert.equal(entry.panelAnimations.length, 3);
     assert.deepEqual(entry.heightAnimation.keyframes[0], { height: '80px' });
     f.flush();
     assertPanelState(entry.locations, { hidden: false, inactive: false });
@@ -845,14 +853,14 @@ test('카드 번호·수량·요약 위치 칩·빈 카드 면을 클릭하면 �
         assert.equal(entry.open, true, targetName);
         assertPanelState(entry.locations, { hidden: false, inactive: true, leaving: true });
         assert.equal(entry.detail.hidden, false, targetName);
-        assert.equal(f.animations.length, 3, `${targetName}: 버블링 중 중복 전환 금지`);
+        assert.equal(f.animations.length, 4, `${targetName}: 버블링 중 중복 전환 금지`);
         assert.equal(f.container.querySelectorAll('.owned-card__detail').filter(detail => !detail.hidden).length, 1);
         f.flush();
         entry.item.click();
         assert.equal(entry.open, false, targetName);
         assertPanelState(entry.detail, { hidden: false, inactive: true, leaving: true });
         assert.equal(entry.locations.hidden, false, targetName);
-        assert.equal(f.animations.length, 6, targetName);
+        assert.equal(f.animations.length, 8, targetName);
         f.flush();
         assert.equal(entry.detail.hidden, true, targetName);
     }
@@ -873,7 +881,7 @@ test('열린 상세의 이미지·보관 위치·레어도 칩·상세 여백은
         assert.equal(entry.open, true, selector);
         assert.equal(entry.detail.hidden, false, selector);
         assert.equal(entry.locations.hidden, true, selector);
-        assert.equal(f.animations.length, 3, selector);
+        assert.equal(f.animations.length, 4, selector);
     }
 });
 
@@ -886,11 +894,11 @@ test('기존 펼침 버튼·문구·화살표의 버블링과 키보드 활성�
         if (targetName === 'keyboard') entry.button.focus();
         target.click(targetName === 'keyboard' ? { detail: 0 } : {});
         assert.equal(entry.open, true, targetName);
-        assert.equal(f.animations.length, 3, targetName);
+        assert.equal(f.animations.length, 4, targetName);
         f.flush();
         target.click(targetName === 'keyboard' ? { detail: 0 } : {});
         assert.equal(entry.open, false, targetName);
-        assert.equal(f.animations.length, 6, targetName);
+        assert.equal(f.animations.length, 8, targetName);
         assert.equal(entry.item.getAttribute('role'), null);
         assert.equal(entry.item.getAttribute('tabindex'), null);
         assert.equal(entry.item.querySelectorAll('button').length, 1, '키보드 조작 지점은 기존 버튼 한 개');
@@ -917,7 +925,7 @@ test('상세 안의 별도 링크·입력·버튼·편집 요소를 조작할 �
         target.click();
         assert.equal(count, 1, `${tag}: 개별 조작 이벤트 보존`);
         assert.equal(entry.open, true, `${tag}: 내부 조작으로 상세를 닫지 않음`);
-        assert.equal(f.animations.length, 3, tag);
+        assert.equal(f.animations.length, 4, tag);
     }
     for (const [tag, attributes] of [['a', {}], ['div', { contenteditable: 'false' }]]) {
         const f = fixture();
@@ -960,4 +968,58 @@ test('기본 동작이 취소된 클릭·주 버튼 이외 클릭·카드 바깥
     assert.equal(f.animations.length, 0);
     entry.item.click();
     assert.equal(entry.open, true, '정상 기본 클릭은 계속 동작');
+});
+
+test('위치 상세는 카드별로 수록번호를 묶고 레어도 칩에서 일러스트별 수량을 제공한다', () => {
+    const f = fixture();
+    let opened;
+    const view = f.render([
+        row('SAMPLE-A', 2, 'Box 1', 'UR', '2'),
+        row('SAMPLE-A', 1, 'Box 1', 'UR', '3'),
+        row('SAMPLE-A', 3, 'Box 1', 'SE', '2'),
+        row('SAMPLE-B', 1, 'Box 1', 'UR', '2'),
+    ], { openStock: (button, printing, rarity, counts) => {
+        opened = [printing.number, rarity, Array.from(counts, ([group, qty]) => [group.illustration, qty])];
+    } });
+    assert.equal(view.entries.size, 1);
+    const entry = view.entries.get('sample-cid');
+    assert.equal(entry.quantity.textContent, '7장');
+    assert.equal(entry.summary.textContent, '수록번호 2종');
+    assert.equal(entry.locations.getAttribute('aria-label'), '수록번호별 매수');
+    entry.button.click();
+    const printings = entry.detail.querySelectorAll('.stock-printing');
+    assert.equal(printings.length, 2);
+    const chips = printings[0].querySelectorAll('.ui-chip');
+    assert.equal(chips.length, 2);
+    chips.find(chip => chip.textContent === 'UR • 3장').click();
+    assert.deepEqual(opened, ['SAMPLE-A', 'UR', [['2', 2], ['3', 1]]]);
+});
+
+test('검색 보유 칩은 선택한 수록번호·일러스트·위치·레어도만 작업 대상으로 전달한다', () => {
+    const f = fixture();
+    const stock = (id, place, art, rarity, qty) =>
+        [...row('SET-A', qty, place, rarity, art), id, 'printing', 'variant-' + art, 'loc-' + place];
+    const input = [
+        stock('a', 'A', '1', 'UR', 2), stock('b', 'B', '1', 'UR', 5),
+        stock('c', 'A', '2', 'UR', 3), stock('d', 'A', '1', 'SR', 7),
+        stock('e', 'A', '1', 'UR', 1), row('SET-A', 4, '기타', 'N', '3'),
+    ];
+    const calls = [];
+    const view = f.render(input, { openOwnedStock: (...args) => calls.push(args) });
+    const entry = view.entries.get('SET-A');
+    entry.button.click();
+    const chips = entry.detail.querySelectorAll('.owned-card__rarity-chip');
+    const chip = chips.find(item => item.textContent === 'UR • 3장');
+    assert.equal(chip.tagName, 'BUTTON');
+    assert.equal(chip.getAttribute('aria-controls'), 'stock-popup');
+    chip.click();
+    assert.equal(calls.length, 1);
+    const [anchor, card, key, selected, qty] = calls[0];
+    assert.equal(anchor, chip);
+    assert.equal(card.number, 'SET-A');
+    assert.equal(key, 'UR');
+    assert.deepEqual(Array.from(selected, r => r[7]), ['a', 'e']);
+    assert.equal(qty, 3);
+    assert.ok(entry.open);
+    assert.equal(chips.find(item => item.dataset.rarity === 'N').tagName, 'SPAN');
 });

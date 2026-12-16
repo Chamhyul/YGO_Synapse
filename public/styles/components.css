@@ -20,6 +20,11 @@
   background-color: var(--color-bg);
 }
 
+.color-surface-003 {
+  --color-bg: var(--surface-003);
+  background-color: var(--color-bg);
+}
+
 /* 화면을 덮는 배경막: 패널의 표면색과 독립적으로 조합한다. */
 .color-surface-black {
   --color-bg: var(--surface-black);
@@ -869,6 +874,10 @@ html.is-mobile-device .ui-segment--compact {
 }
 
 .shadow-medium {
+  box-shadow: 1px 1px 8px -3px var(--shadow);
+}
+
+.shadow-large {
   box-shadow: 1px 1px 15px -3px var(--shadow);
 }
 

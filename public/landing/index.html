@@ -11,19 +11,20 @@
   <link rel="stylesheet" href="/vendor/ui/aba72a1d60bf725f6cabcd9bc940ea546707378936e5f1a3b4b1f7d4885d1854.css">
   <link rel="stylesheet" href="/vendor/ui/65db03ecf48e2c4b24c7020615d9d3c96dd1540536df57301ac7ea84eaed8b74.css">
   <link rel="stylesheet" href="/vendor/ui/452b88e08deeba5cb9bb31c2cee114561c7120f4a9ccc2eb65c8b602cd4b63eb.css">
-  <link rel="stylesheet" href="/styles/tokens.css?v=20261202-keyboard-focus">
+  <link rel="stylesheet" href="/styles/tokens.css?v=20261214-shadow">
   <link rel="stylesheet" href="/styles/base.css?v=20261125-shared-css">
   <link rel="stylesheet" href="/styles/components.css?v=20261202-keyboard-focus">
   <link rel="stylesheet" href="/styles/field-controls.css?v=20261125-search-text">
-  <link rel="stylesheet" href="/styles/management.css?v=20261208-cleanup">
-  <link rel="stylesheet" href="/styles/desktop-card-fields.css?v=20261125-form-actions">
+  <link rel="stylesheet" href="/styles/management.css?v=20261214-quantity-unit">
+  <link rel="stylesheet" href="/styles/management-locations.css?v=20261216-location-csv">
+  <link rel="stylesheet" href="/styles/desktop-card-fields.css?v=20261214-quantity-unit">
   <link rel="stylesheet" href="/styles/card-row-actions.css?v=20261125-form-actions">
-  <link rel="stylesheet" href="/styles/search.css?v=20261212-mobile-search-dock">
+  <link rel="stylesheet" href="/styles/search.css?v=20261214-kind-tag-trim">
   <link rel="stylesheet" href="/styles/overlays.css?v=20261125-shared-css">
   <link rel="stylesheet" href="/styles/dashboard.css?v=20261125-shared-css">
-  <link rel="stylesheet" href="/styles/layout.css?v=20261125-shared-css-sheet-dock">
-  <link rel="stylesheet" href="/landing/landing.css?v=20261125-small-button">
-  <script src="/landing/landing.js?v=2" defer></script>
+  <link rel="stylesheet" href="/styles/layout.css?v=20261214-location-cleanup">
+  <link rel="stylesheet" href="/landing/landing.css?v=20261216-location">
+  <script src="/landing/landing.js?v=3" defer></script>
   <link rel="stylesheet" href="/styles/keyboard-focus.css?v=20261202">
   <script src="/keyboard-focus.js?v=20261202" defer></script>
 </head>
@@ -67,7 +68,7 @@
         </div>
       </div>
       <div class="landing-hero-ui color-surface-002 shape-rounded-lg" id="manage">
-        <div class="landing-ui-heading"><h2>카드 관리</h2><span>입력 항목 미리보기</span></div>
+        <div class="landing-ui-heading"><h2>카드 관리</h2><span>관리 화면 미리보기</span></div>
         <fieldset class="ui-segment ui-segment--compact color-surface-001 shape-capsule" id="preview-manage-top-segment">
                                 <legend class="visually-hidden">카드 관리 작업</legend>
                                 <input type="radio" class="ui-segment__input" name="preview-manage-tab-mode" id="preview-tab-mode-add" value="add" checked="">
@@ -76,6 +77,8 @@
                                 <label for="preview-tab-mode-move" class="ui-segment__option color-text-selectable shape-capsule">이동</label>
                                 <input type="radio" class="ui-segment__input" name="preview-manage-tab-mode" id="preview-tab-mode-discard" value="discard">
                                 <label for="preview-tab-mode-discard" class="ui-segment__option color-text-selectable shape-capsule">제거</label>
+                                <input type="radio" class="ui-segment__input" name="preview-manage-tab-mode" id="preview-tab-mode-location" value="location">
+                                <label for="preview-tab-mode-location" class="ui-segment__option color-text-selectable shape-capsule">위치</label>
                                 <div class="ui-segment__indicator color-surface-002 shape-capsule" aria-hidden="true"></div>
                             </fieldset>
         <div class="landing-panel" id="preview-add-panel" data-manage-panel="add" role="region" aria-label="등록 입력 항목">
@@ -114,13 +117,9 @@
                   <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-loc custom-input" data-field="loc" placeholder="보관 위치" disabled>
                   <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
                 </div>
-                <div class="desktop-qty-wrapper border-cardinput shape-capsule color-text-table">
-                  <input type="number" class="desktop-card-input color-text-table shape-capsule browser-default desktop-card-qty qty-input" data-field="qty" placeholder="수량" min="1" readonly>
+                <div class="desktop-qty-wrapper color-text-table">
+                  <input type="number" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-qty qty-input" data-field="qty" placeholder="수량" min="1" readonly>
                   <span>장</span>
-                  <div class="desktop-qty-controls">
-                    <div class="qty-up-btn"><i class="material-icons">keyboard_arrow_up</i></div>
-                    <div class="qty-down-btn"><i class="material-icons">keyboard_arrow_down</i></div>
-                  </div>
                 </div>
               </div>
             </div>
@@ -189,13 +188,9 @@
                     <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
                   </div>
                 </div>
-                <div class="desktop-qty-wrapper border-cardinput shape-capsule color-text-table">
-                  <input type="number" class="desktop-card-input color-text-table shape-capsule browser-default desktop-card-qty qty-input" data-field="qty" placeholder="수량" min="1" readonly>
+                <div class="desktop-qty-wrapper color-text-table">
+                  <input type="number" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-qty qty-input" data-field="qty" placeholder="수량" min="1" readonly>
                   <span>장</span>
-                  <div class="desktop-qty-controls">
-                    <div class="qty-up-btn"><i class="material-icons">keyboard_arrow_up</i></div>
-                    <div class="qty-down-btn"><i class="material-icons">keyboard_arrow_down</i></div>
-                  </div>
                 </div>
               </div>
             </div>
@@ -259,13 +254,9 @@
                   <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-loc custom-input" data-field="loc" placeholder="보관 위치" readonly disabled>
                   <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
                 </div>
-                <div class="desktop-qty-wrapper border-cardinput shape-capsule color-text-table">
-                  <input type="number" class="desktop-card-input color-text-table shape-capsule browser-default desktop-card-qty qty-input" data-field="qty" placeholder="수량" min="1" readonly>
+                <div class="desktop-qty-wrapper color-text-table">
+                  <input type="number" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-qty qty-input" data-field="qty" placeholder="수량" min="1" readonly>
                   <span>장</span>
-                  <div class="desktop-qty-controls">
-                    <div class="qty-up-btn"><i class="material-icons">keyboard_arrow_up</i></div>
-                    <div class="qty-down-btn"><i class="material-icons">keyboard_arrow_down</i></div>
-                  </div>
                 </div>
               </div>
             </div>
@@ -291,12 +282,25 @@
           </div>
           <div class="landing-panel-copy"><h3>보유 정보도 현재에 맞게.</h3><p>더 이상 보유하지 않는 카드의<br>수량을 선택해 보유 목록에서 제거합니다.</p></div>
         </div>
+        <div class="landing-panel" id="preview-location-panel" data-manage-panel="location" role="region" aria-label="보관 위치 예시" hidden>
+          <ul class="manage-location-grid">
+            <li class="manage-location-card color-surface-001 shape-rounded003 shadow-medium">
+              <span class="manage-location-card__icon color-surface-002 color-text-theme shape-rounded002" aria-hidden="true"><i data-symbol="채움">package_2</i></span>
+              <div class="location-info"><h3 class="color-text-000">바인더 1</h3><p class="color-text-001">보관함 <span aria-hidden="true">•</span> 72장</p></div>
+            </li>
+            <li class="manage-location-card color-surface-001 shape-rounded003 shadow-medium">
+              <span class="manage-location-card__icon color-surface-002 color-text-theme shape-rounded002" aria-hidden="true"><i data-symbol="채움" data-rotated>playing_cards</i></span>
+              <div class="location-info"><h3 class="color-text-000">푸른 눈</h3><p class="color-text-001">덱 <span aria-hidden="true">•</span> 40장</p></div>
+            </li>
+          </ul>
+          <div class="landing-panel-copy"><h3>보관함과 덱을 한눈에.</h3><p>위치별로 어떤 카드가 몇 장 있는지 확인하고<br>다른 위치로 한꺼번에 옮길 수 있습니다.</p></div>
+        </div>
         <a class="ui-button ui-button--text color-text-theme landing-open-mode" href="https://ygo-synapse.web.app/#add" target="_blank" rel="noopener noreferrer">등록 화면 열기 <i class="material-icons" aria-hidden="true">arrow_forward</i><span class="visually-hidden">(새 탭)</span></a>
       </div>
     </section>
 
     <div class="landing-feature-line landing-wrap" aria-label="주요 기능">
-      <span><i class="material-icons" aria-hidden="true">search</i> 카드 검색</span><span><i class="material-icons" aria-hidden="true">layers</i> 등록·이동·제거</span><span><i class="material-icons" aria-hidden="true">list_alt</i> 보유 현황</span>
+      <span><i class="material-icons" aria-hidden="true">search</i> 카드 검색</span><span><i class="material-icons" aria-hidden="true">layers</i> 등록·이동·제거·위치</span><span><i class="material-icons" aria-hidden="true">list_alt</i> 보유 현황</span>
     </div>
 
     <section class="landing-register landing-wrap" id="register" aria-labelledby="register-title">
@@ -355,7 +359,7 @@
                                     </summary>
                                     <p class="ui-disclosure__body color-text-001">
                                         기본적인 검색 기능은 로그인 없이도 사용 가능합니다. 하지만 전산화 기능은 구글 혹은 X(구 트위터) 계정을 통해 SNS 로그인 후 이용할 수
-                                        있습니다. 카드 관리 페이지의 등록 / 이동 / 제거 탭을 통해 보유한 카드 정보를 편집할 수 있으며, 카드 현황 페이지에서 등록된 카드의
+                                        있습니다. 카드 관리 페이지의 등록 / 이동 / 제거 / 위치 탭을 통해 보유한 카드 정보를 편집할 수 있으며, 카드 현황 페이지에서 등록된 카드의
                                         정보를 확인할 수 있습니다.
                                     </p>
                                 </details></div></section>

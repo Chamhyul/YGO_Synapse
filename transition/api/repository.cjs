@@ -51,7 +51,8 @@ const bootstrapStateSql=`
           coalesce(h.state,'missing') as "inventoryState",(p.user_id is not null) as "hasProfile",
           (p.user_id is not null or coalesce(h.state='active',false)) as registered,
           (select coalesce(json_agg(l order by l.position,l.id),'[]'::json)
-            from (select id,name,position from app.storage_locations) l) as locations,
+            from (select id,name,position,coalesce((to_jsonb(loc)->>'is_deck')::boolean,false) as "isDeck"
+              from app.storage_locations loc) l) as locations,
           (select row_to_json(pref) from (select theme,is_detail_mode as "isDetailMode",
             hide_membership_verify as "hideMembershipVerify",read_notices as "readNotices",onboarding
             from app.user_preferences) pref) as preferences
@@ -789,14 +790,15 @@ function createRepository(db) {
     if (!cards.length) throw fail('NOT_FOUND',404);
     return cards[0];
   }
-  async function addLocation(uid, name, generation) {
-    if (typeof name !== 'string' || !(name = name.normalize('NFC').trim()) || name.length > 80) throw fail('INVALID_LOCATION');
+  async function addLocation(uid, name, generation, isDeck = false) {
+    if (typeof isDeck !== 'boolean') throw fail('INVALID_COMMAND');
+    if (typeof name !== 'string' || !(name = name.normalize('NFC').trim()) || name.length > 80 || name.includes('\0')) throw fail('INVALID_LOCATION');
     return db.withUser(uid, async client => {
       await lockSubject(client, uid);
       const state = await requireRegistered(client, uid);
       checkGeneration(state.generation, generation);
       const { rows: [existing] } = await client.query(
-        'select id,name,position from app.storage_locations where user_id=$1 and name=$2', [uid,name]);
+        'select id,name,position,is_deck as "isDeck" from app.storage_locations where user_id=$1 and name=$2', [uid,name]);
       if (existing) return existing;
       const { rows: [head] } = await client.query(`
         insert into app.inventory_heads(user_id,state,revision,next_location_number) values ($1,'active',1,2)
@@ -804,9 +806,9 @@ function createRepository(db) {
           revision=app.inventory_heads.revision+1,
           next_location_number=app.inventory_heads.next_location_number+1
         returning next_location_number-1 as number`, [uid]);
-      return (await client.query(`insert into app.storage_locations(user_id,name,position,location_number)
-        select $1,$2,coalesce(max(position),0)+1,$3 from app.storage_locations where user_id=$1
-        returning id,name,position`, [uid,name,head.number])).rows[0];
+      return (await client.query(`insert into app.storage_locations(user_id,name,position,location_number,is_deck)
+        select $1,$2,coalesce(max(position),0)+1,$3,$4 from app.storage_locations where user_id=$1
+        returning id,name,position,is_deck as "isDeck"`, [uid,name,head.number,isDeck])).rows[0];
     });
   }
   async function deleteLocation(uid, body) {
@@ -831,6 +833,66 @@ function createRepository(db) {
       await client.query('delete from app.inventory_items where location_id=$1 and user_id=$2', [locationId,uid]);
       const removed = await client.query('delete from app.storage_locations where id=$1 and user_id=$2', [locationId,uid]);
       if (!removed.rowCount) throw fail('LOCATION_NOT_FOUND', 404);
+      const { rows: [head] } = await client.query(
+        'update app.inventory_heads set revision=revision+1 where user_id=$1 returning revision::text', [uid]);
+      const result = { locationId, revision: head.revision };
+      await client.query('insert into app.inventory_operations(user_id,request_id,fingerprint,result) values($1,$2,$3,$4)',
+        [uid,requestId,fingerprint,result]);
+      return result;
+    });
+  }
+  async function editLocation(uid, action, body) {
+    const { requestId, locationId, generation, revision } = body ?? {};
+    const version = /^(0|[1-9]\d{0,18})$/;
+    const rename = action === 'rename';
+    const name = rename && typeof body?.name === 'string' ? body.name.normalize('NFC').trim() : '';
+    const destinationId = rename ? null : body?.destinationId;
+    const isDeck = body?.isDeck;
+    if (isDeck !== undefined && (!rename || typeof isDeck !== 'boolean')) throw fail('INVALID_COMMAND');
+    if ((!rename && action !== 'move' && action !== 'merge') || !uuid(requestId) || !uuid(locationId) || typeof generation !== 'string' || !version.test(generation)
+        || typeof revision !== 'string' || !version.test(revision) || Object.keys(body).length !== (isDeck === undefined ? 5 : 6)
+        || (!rename && !uuid(destinationId))) throw fail('INVALID_COMMAND');
+    if (rename && (!name || name.length > 80 || name.includes('\0'))) throw fail('INVALID_LOCATION');
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify({ action, locationId, generation, revision, name, destinationId, isDeck })).digest('hex');
+    return db.withUser(uid, async client => {
+      await lockSubject(client, uid);
+      const state = await requireRegistered(client, uid);
+      const { rows: [prior] } = await client.query(
+        'select fingerprint,result from app.inventory_operations where user_id=$1 and request_id=$2', [uid,requestId]);
+      if (prior) {
+        if (prior.fingerprint !== fingerprint) throw fail('IDEMPOTENCY_CONFLICT', 409);
+        return { ...prior.result, replayed: true };
+      }
+      checkGeneration(state.generation, generation);
+      if (state.revision !== revision) throw fail('INVENTORY_REVISION_CHANGED', 409);
+      const { rows: locations } = await client.query(
+        'select id from app.storage_locations where user_id=$1 and id=any($2::uuid[])',
+        [uid,rename ? [locationId] : [locationId,destinationId]]);
+      if (!locations.some(location => location.id === locationId.toLowerCase())) throw fail('LOCATION_NOT_FOUND', 404);
+      if (rename) {
+        if ((await client.query('select 1 from app.storage_locations where user_id=$1 and name=$2 and id<>$3',
+          [uid,name,locationId])).rowCount) throw fail('LOCATION_NAME_EXISTS', 409);
+        await client.query('update app.storage_locations set name=$1,is_deck=coalesce($4,is_deck) where user_id=$2 and id=$3', [name,uid,locationId,isDeck]);
+      } else {
+        if (locationId.toLowerCase() === destinationId.toLowerCase()) throw fail('SAME_LOCATION');
+        if (locations.length !== 2) throw fail('LOCATION_NOT_FOUND', 404);
+        // 개별 이동과 같은 식별자로 합산한다. 합산할 대상이 없는 행은 기존 ID를 유지한다.
+        await client.query(`
+          with merged as (
+            update app.inventory_items target set quantity=target.quantity+source.quantity
+            from app.inventory_items source
+            where target.user_id=$1 and source.user_id=$1 and source.location_id=$2 and target.location_id=$3
+              and (target.import_key=source.import_key or
+                (target.import_key is null and source.import_key is null and target.variant_id=source.variant_id))
+            returning source.id
+          ) delete from app.inventory_items where id in (select id from merged)`, [uid,locationId,destinationId]);
+        await client.query('update app.inventory_items set location_id=$3 where user_id=$1 and location_id=$2',
+          [uid,locationId,destinationId]);
+        if (action === 'merge') {
+          await client.query('delete from app.storage_locations where user_id=$1 and id=$2', [uid,locationId]);
+        }
+      }
       const { rows: [head] } = await client.query(
         'update app.inventory_heads set revision=revision+1 where user_id=$1 returning revision::text', [uid]);
       const result = { locationId, revision: head.revision };
@@ -892,7 +954,7 @@ function createRepository(db) {
       if (additions.size) {
         const updates=[...additions.values()], names=[...new Set(updates.map(row=>row.location))];
         const added=await ensureInventoryLocations(client,uid,names);
-        result.locations=(await client.query('select id,name,position from app.storage_locations where user_id=$1 and name=any($2::text[]) order by position,id',[uid,names])).rows;
+        result.locations=(await client.query('select id,name,position,is_deck as "isDeck" from app.storage_locations where user_id=$1 and name=any($2::text[]) order by position,id',[uid,names])).rows;
         const written=await client.query(`
           insert into app.inventory_items(user_id,variant_id,location_id,quantity)
           select $1,i."variantId",s.id,i.quantity
@@ -989,7 +1051,7 @@ function createRepository(db) {
       return profile;
     });
   }
-  return {prepareLoginRead,loginView, preferences,nickname,bootstrap, createDemo, search,catalog: catalogDetails, card, registrationCards,inventoryCardBatches, findPackSuggestions,findPacks,packCards,addLocation,deleteLocation,command,addBatch,
+  return {prepareLoginRead,loginView, preferences,nickname,bootstrap, createDemo, search,catalog: catalogDetails, card, registrationCards,inventoryCardBatches, findPackSuggestions,findPacks,packCards,addLocation,deleteLocation,editLocation,command,addBatch,
     registrationStatus, membershipWriteGate, membershipStatus, completeRegistration, importStatus, inventoryGeneration, clearInventory, reserveImport, importInventory };
 }
 module.exports = { createRepository, fail, randomUUID };

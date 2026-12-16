@@ -92,12 +92,13 @@ function fixture({ initialPage = 'home' } = {}) {
   }));
   for (const id of ['card-search', 'clear-btn', 'custom-dropdown', 'result-area']) element(id, '', shell);
   const manageSegment = element('manage-top-segment', 'ui-segment', pages.manage);
-  for (const mode of ['add', 'move', 'discard']) element(`tab-mode-${mode}`, '', manageSegment, 'input');
+  for (const mode of ['add', 'move', 'discard', 'location']) element(`tab-mode-${mode}`, '', manageSegment, 'input');
   const manageForms = element('manage-mode-forms', '', pages.manage);
-  for (const id of ['general-mode-wrapper', 'manage-move-wrapper', 'manage-discard-wrapper']) {
+  for (const id of ['general-mode-wrapper', 'manage-move-wrapper', 'manage-discard-wrapper', 'manage-location-wrapper']) {
     element(id, 'mode-form anim-hidden', manageForms);
   }
   element('manage-auto-loc-container', '', pages.manage);
+  element('add-location', 'manage-top-action anim-hidden', pages.manage, 'button');
   const inventorySegment = element('inventory-segment', 'ui-segment', pages.inventory);
   const inventoryForms = element('inventory-mode-forms', '', pages.inventory);
   for (const mode of ['dashboard', 'list']) {
@@ -195,6 +196,17 @@ test('최초 진입과 새로고침은 페이지를 표시하되 제목으로 �
   }
 });
 
+test('인증 응답 전에도 카드 관리의 네 탭을 즉시 연다', () => {
+  for (const mode of ['add', 'move', 'discard', 'location']) {
+    const { context: c, pages, flushFrames } = fixture({ initialPage: null });
+    c.window.isAuthInitialized = false;
+    c.switchToMode(mode, true);
+    flushFrames();
+    assert.equal(c.UIStore.mode, mode);
+    assert.equal(pages.manage.inert, false);
+  }
+});
+
 test('새로고침의 인증 복원을 기다린 뒤에도 제목에 자동 초점을 주지 않는다', async () => {
   const { context: c, pages, document, flushFrames } = fixture({ initialPage: null });
   let finishAuth;
@@ -234,7 +246,7 @@ test('관리 페이지를 열어도 비활성 페이지와 내부 패널은 조�
     assert.equal(page.classList.contains('active'), name === 'manage', name);
   }
   assert.equal(nodes.get('general-mode-wrapper').inert, false);
-  for (const id of ['manage-move-wrapper', 'manage-discard-wrapper']) {
+  for (const id of ['manage-move-wrapper', 'manage-discard-wrapper', 'manage-location-wrapper']) {
     assert.equal(nodes.get(id).inert, true, id);
     assert.equal(nodes.get(id).classList.contains('anim-hidden'), true, id);
   }
@@ -391,4 +403,25 @@ test('모바일 로고는 홈 이탈 직후 탐색에서 제외되고 홈 복귀
       assert.equal(document.activeElement, logo);
     }
   }
+});
+
+test('위치 탭을 열면 등록 자동입력과 등록 입력 행이 탐색에서 빠지고 돌아오면 복원된다', () => {
+  const fixtureState = fixture();
+  const { context, nodes, flushFrames } = fixtureState;
+  context.switchToMode('add', true);
+  flushFrames();
+  context.switchToMode('location', true);
+  assert.equal(context.UIStore.lastManageMode, 'location');
+  assert.equal(nodes.get('tab-mode-location').checked, true);
+  assert.equal(nodes.get('manage-location-wrapper').inert, false);
+  assert.equal(nodes.get('add-location').inert, false);
+  assert.equal(nodes.get('add-location').classList.contains('anim-active'), true);
+  assert.equal(nodes.get('general-mode-wrapper').inert, true);
+  assert.equal(nodes.get('manage-auto-loc-container').inert, true);
+  context.switchToMode('add', true);
+  assert.equal(nodes.get('general-mode-wrapper').inert, false);
+  assert.equal(nodes.get('manage-auto-loc-container').inert, false);
+  assert.equal(nodes.get('add-location').inert, true);
+  assert.equal(nodes.get('add-location').classList.contains('anim-hidden'), true);
+  assert.equal(nodes.get('manage-location-wrapper').inert, true);
 });

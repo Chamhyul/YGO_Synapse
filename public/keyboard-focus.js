@@ -230,7 +230,6 @@
             return target.parentElement.querySelector('.mobile-search__surface') || target;
         }
         if (target.matches('.filter-option-item label > input[type="checkbox"]')) return target.parentElement;
-        if (target.id === 'auto-location-trigger') return target.parentElement;
         if (target.matches('#app-page-manage .mobile-info-card > .card-row-top > .card-title-text')) {
             return target.closest('.mobile-info-card');
         }

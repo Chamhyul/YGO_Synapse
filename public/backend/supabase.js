@@ -76,6 +76,10 @@ const client=(()=>{
    : includeToken ? (firebaseUser ? await awaitApiPreparation(firebaseUser.getIdToken(),signal) : state.token) : null;
   if(includeToken && firebaseUser!==state.firebaseUser)throw Error('서비스 계정이 변경되었습니다.');
   if(registrationOwner)requireRegistrationOwner(registrationOwner);
+  if(state.localInventory && token && !appCheck && /^(bootstrap|registration|locations|inventory|preferences|profile|membership|clearUserData|checkSheet|migrateFromData|migrateFromSheet)(?:[/?]|$)/.test(path)){
+   appCheck=await getRegistrationAppCheck(signal);
+   if(firebaseUser!==state.firebaseUser)throw Error('서비스 계정이 변경되었습니다.');
+  }
   const operation=path.startsWith('registration')?'getRegistrationStatus':/^(bootstrap|catalog\/inventory-batches|catalog\/registration)/.test(path)?'getUserData':null;
   const timing=operation && root.YgoLoginTiming?.request(operation);
   const run=(name,work)=>timing?timing.measure(name,work):work();
@@ -902,37 +906,31 @@ const client=(()=>{
   }catch(error){if(error.status&&error.status<500)forget();throw error;}
  }
  async function location(name){let found=state.locations.find(l=>l.name===name);if(!found){const token=state.token,epoch=resetEpoch;found=(await api('locations',{name})).location;if(token!==state.token||epoch!==resetEpoch)throw Object.assign(Error('INVENTORY_GENERATION_CHANGED'),{status:409});state.locations=[...state.locations,found];}return found;}
- async function deleteLocation(name, expectedVersion){
+ async function changeLocation(action, data){
   const token=state.token, epoch=resetEpoch, sessionEpoch=store.root.session.epoch;
   const isCurrent=()=>token===state.token && epoch===resetEpoch && sessionEpoch===store.root.session.epoch;
-  const target=state.locations.find(entry=>entry.name===name);
-  if(!target)throw Object.assign(Error('보관 위치를 찾을 수 없습니다.'),{code:'LOCATION_NOT_FOUND'});
-  const key=JSON.stringify(['deleteLocation',target.id]);
-  let pending=state.pending.get(key);
-  if(!pending){
-   const {revision,generation}=expectedVersion;
-   pending={requestId:crypto.randomUUID(),locationId:target.id,revision,generation};
-   state.pending.set(key,pending);
-  }
+  const locationId=data.locationId ?? (action==='delete' ? state.locations.find(entry=>entry.name===data.name)?.id : undefined);
+  if(action!=='add' && !locationId)throw Object.assign(Error('보관 위치를 찾을 수 없습니다.'),{code:'LOCATION_NOT_FOUND'});
+  const fields=action==='rename'?{name:data.name,isDeck:data.isDeck}:['move','merge'].includes(action)?{destinationId:data.destinationId}:{};
+  const key=JSON.stringify(['location',action,locationId,fields]);
+  const pending=action==='add'?{name:data.name,isDeck:data.isDeck}:state.pending.get(key)??{
+   requestId:crypto.randomUUID(),locationId,revision:data.version.revision,generation:data.version.generation,...fields};
+  if(action!=='add')state.pending.set(key,pending);
   const forget=()=>{if(state.pending.get(key)===pending)state.pending.delete(key);};
+  let confirmed=false;
   try{
-   const value=await api('locations/delete',pending);
-   if(!value.success || value.locationId!==target.id || typeof value.revision!=='string' || !/^\d+$/.test(value.revision)
-      || BigInt(value.revision)!==BigInt(pending.revision)+1n)throw Error('위치 삭제 결과를 확인하지 못했습니다.');
-   if(isCurrent() && older(state.profile.revision,value.revision)){
-    if(state.profile.revision===pending.revision && state.generation===pending.generation){
-     state.locations=state.locations.filter(entry=>entry.id!==target.id);
-     for(const item of state.items.values())if(item.locationId===target.id)state.items.delete(item.id);
-     state.profile.revision=value.revision;
-    }else{
-     inventoryRefresh++;
-     await inventorySnapshot();
-    }
-   }
+   const value=await api(action==='add'?'locations':'locations/'+action,pending);
+   confirmed=action==='add'?Boolean(value?.location?.id):value?.locationId===locationId && typeof value.revision==='string'
+    && /^\d+$/.test(value.revision) && BigInt(value.revision)===BigInt(pending.revision)+1n;
+   if(!value?.success || !confirmed)throw Error('보관 위치 작업 결과를 확인하지 못했습니다.');
+   if(!isCurrent())throw Error('서비스 계정이 변경되었습니다.');
+   inventoryRefresh++;
+   const updated=await inventorySnapshot();
+   if(!isCurrent())throw Error('서비스 계정이 변경되었습니다.');
    forget();
-   return snapshot();
+   return updated;
   }catch(error){
-   if(error.status && error.status<500)forget();
+   if(!confirmed && error.status && error.status<500)forget();
    if(isCurrent() && ['INVENTORY_REVISION_CHANGED','INVENTORY_GENERATION_CHANGED','LOCATION_NOT_FOUND'].includes(error.code)){
     inventoryRefresh++;
     try{error.inventory=await inventorySnapshot();}catch(_){}
@@ -1049,14 +1047,21 @@ const client=(()=>{
    const qty=Number(r.moveQty??r.qty);
    const selection=r.selection ? [r.selection.locationId,r.selection.variantId,r.selection.itemId]
     : [r.itemId,r.cid,r.name||r.cardName,r.cardNo,r.illustration,r.rarity,r.currentLoc||r.loc];
-   const planKey=JSON.stringify(['management',action,selection,r.targetLoc,qty]);
+   const planKey=JSON.stringify(['management',action,selection,r.targetLocationId ? ['id',r.targetLocationId] : r.targetLoc,qty]);
    let plan=state.pending.get(planKey);
    try{
     if(!plan){
      await inventorySnapshot();
      if(!current())break;
      const parts=managementItems(r,qty);
-     const locationId=operation==='move'?(await location(r.targetLoc)).id:undefined;
+     let locationId;
+     if(operation==='move'){
+      // 선택한 목적지는 이름이 바뀌어도 같은 ID로 이동한다. 삭제된 위치는 다시 만들지 않는다.
+      if(r.targetLocationId!=null){
+       if(!state.locations.some(place=>place.id===r.targetLocationId))throw Error('INVENTORY_ITEM_CHANGED');
+       locationId=r.targetLocationId;
+      }else locationId=(await location(r.targetLoc)).id;
+     }
      if(!current())break;
      plan={parts,locationId,generation:state.generation,index:0,processedQty:0};
      state.pending.set(planKey,plan);
@@ -1174,7 +1179,11 @@ const client=(()=>{
    return inventorySnapshot();
   }
   if(action==='clearUserData')return clearInventory();
-  if(action==='deleteLocation')return deleteLocation(data.name,data.version);
+  if(action==='deleteLocation')return changeLocation('delete',data);
+  if(action==='addLocation')return changeLocation('add',data);
+  if(action==='mergeLocation')return changeLocation('merge',data);
+  if(action==='renameLocation')return changeLocation('rename',data);
+  if(action==='moveLocation')return changeLocation('move',data);
   if(action==='checkSheet'){
    const query=new URLSearchParams(params).toString();
    return settingsApi(action+(query?'?'+query:''),data??undefined);
@@ -1532,17 +1541,23 @@ function sqlGalleryImages(card){
 }
 const sqlArtworkPreloads=new Map();
 
-function inventoryArtworkPreview(cid, itemId) {
+function inventoryArtworkInfo(cid, itemId) {
  const item = client.state.items.get(itemId);
  if (!item?.artworkSourceId || String(item.cid) !== String(cid)) return null;
  const card = client.store.root.catalog.cards.get(String(cid));
  const artwork = card?.artworks.find(art => art.id === item.artworkId);
  const source = artwork?.sources.find(source => source.id === item.artworkSourceId) ?? {
-  id:item.artworkSourceId,cid:item.cid,locale:item.sourceLocale,ciid:item.sourceCiid,
+  id:item.artworkSourceId,cid:item.cid,locale:item.sourceLocale ?? item.locale,ciid:item.sourceCiid,
   imageCiid:item.sourceImageCiid,imageVariant:item.sourceImageVariant,
  };
  const image=artworkImage(source);
- return image ? {status:'loaded',url:image.url,overframe:image.overframe} : null;
+ return {locale:source.locale,ciid:source.ciid,overframe:source.overframe===true,
+  status:image?'loaded':'error',url:image?.url ?? null};
+}
+
+function inventoryArtworkPreview(cid, itemId) {
+ const info=inventoryArtworkInfo(cid,itemId);
+ return info?.url ? {status:info.status,url:info.url,overframe:info.overframe} : null;
 }
 
 function inventoryArtworkUrl(cid, itemId) { return inventoryArtworkPreview(cid,itemId)?.url ?? null; }
@@ -1611,6 +1626,12 @@ function onSelectionChange(input) {
 }
 let authEnvironment, firebaseLoginTask, preparedFirebaseAuth;
 let initialAuthPending = false;
+let restoringSession = false;
+function setSessionRestoring(pending) {
+ if (restoringSession === pending) return;
+ restoringSession = pending;
+ root.renderSessionLoading?.(pending);
+}
 // 화면 표시 전용이다. 실제 사용자와 권한은 Firebase와 서비스 API에서 확인한다.
 const sessionHintKey = 'ygo_synapse_session_hint';
 function hasSessionHint() {
@@ -1676,6 +1697,7 @@ function openFirebaseSession(user){
  if(root.firebase.auth().currentUser!==user)return Promise.reject(Error('서비스 계정이 변경되었습니다.'));
  if(firebaseLoginTask?.user===user)return firebaseLoginTask.promise;
  if(client.state.firebaseUser===user && (UserStore.user===user || pendingRegistrationUser===user))return Promise.resolve();
+ setSessionRestoring(!loginInProgress && !pendingServiceAuthUser);
  clearClientSession({preserveLogin:true});
  client.state.firebaseUser=user;
  client.store.root.session.phase='loading';
@@ -1721,6 +1743,7 @@ function openFirebaseSession(user){
   if(firebaseLoginTask===task){
    firebaseLoginTask=null;
    registrationCheckPending=false;
+   setSessionRestoring(false);
    setServiceLoginPending(false);
    toggleLoginBtn();
   }
@@ -1761,7 +1784,8 @@ function observeFirebaseAuth(auth, environmentReady){
  });
 }
 function readAuthEnvironment(){
- return fetch('/api/v2/environment',{signal:AbortSignal.timeout(30000)}).then(response=>response.ok?response.json():null).catch(()=>null);
+ return fetch('/api/v2/environment',{signal:AbortSignal.timeout(30000)}).then(async response=>response.ok
+  ? {...await response.json(),localInventory:!productionHost && response.headers?.get?.('X-Local-Inventory')==='1'}:null).catch(()=>null);
 }
 function prepareDiscordRestore(){
  if(!hasDiscordReturn())return null;
@@ -1786,14 +1810,18 @@ function initAuth() {
  document.getElementById('home-unauth-content').hidden=false;document.getElementById('home-auth-content').hidden=true;UserStore.isUserDataSyncDone=true;
  const resume=discordRestore;
  discordRestore=null;
+ setSessionRestoring(Boolean(resume || hasSessionHint() || client.state.token));
+ toggleLoginBtn();
  const preparation=(resume?.environment || readAuthEnvironment()).then(async environment=>{
   if(productionHost && (environment?.environment!=='production' || environment.authMode!=='firebase')){
    throw Error('운영 인증 상태를 확인하지 못했습니다.');
   }
+  client.state.localInventory=environment?.localInventory===true;
   client.state.auth=environment?.authMode==='firebase'?'firebase':'demo';
   client.state.nameAutocompleteContinuation=environment?.nameAutocompleteContinuation===true;
   client.state.cardSuggestionVersion=environment?.cardSuggestionVersion;
   client.state.inventoryCsvReferences=environment?.inventoryCsvReferenceVersion===1;
+  client.state.inventoryCsvLocations=environment?.inventoryCsvLocationVersion===1;
   client.state.directLoginRead=productionHost && environment?.environment==='production'
    && environment.authMode==='firebase' && environment.loginReadDirectVersion===1;
   prepareLoginConnection();
@@ -1803,8 +1831,11 @@ function initAuth() {
    initialAuthPending=false;
    toggleLoginBtn();
    window.isAuthInitialized=true;
-   if(client.state.token && !loginInProgress)serviceUiReady.then(()=>client.login()).catch(()=>{sessionStorage.removeItem('synapse-sql-ui-session');showLoading(false);});
-   else checkAndHideInitialLoading();
+   if(client.state.token && !loginInProgress)serviceUiReady.then(()=>client.login()).catch(()=>{sessionStorage.removeItem('synapse-sql-ui-session');showLoading(false);}).finally(()=>setSessionRestoring(false));
+   else {
+    setSessionRestoring(false);
+    checkAndHideInitialLoading();
+   }
    return;
   }
   client.state.token=null;
@@ -1926,6 +1957,7 @@ function clearClientSession({preserveLogin=false}={}){
  if(!preserveLogin){setServiceLoginPending(false);loginAppCheckWarmup=null;}
  client.state.token=null;client.state.firebaseUser=null;client.state.account=null;sessionStorage.removeItem('synapse-sql-ui-session');
  client.state.pending.clear();client.store.clear();client.state.cards=client.state.cards.filter(card=>!card.projectionOnly);applyServiceAuthState(null);applyMembershipStatus(null);refreshNoticeReadState();showLoading(false);
+ if(!preserveLogin)setSessionRestoring(false);
  toggleLoginBtn();
 }
 async function signOut(){
@@ -1942,13 +1974,14 @@ function unavailable() {return {success:false,isError:true,code:'FEATURE_NOT_CON
 root.AppBackend = Object.freeze({
  id: 'supabase', cacheName: 'YgoSynapseSqlTrialDB',
  get initialAuthPending(){return initialAuthPending;},
- get showSessionLoading(){return hasSessionHint() || hasDiscordReturn() || Boolean(client.state.token);},
+ get restoringSession(){return restoringSession;},
  capabilities: Object.freeze({
   notices: true,
   get advertising(){return productionHost && client.state.auth==='firebase';},
   get accountLinking(){return productionHost && client.state.auth==='firebase';},
   get accountDeletion(){return productionHost && client.state.auth==='firebase';},
   get inventoryCsvReferences(){return client.state.inventoryCsvReferences===true;},
+  get inventoryCsvLocations(){return client.state.inventoryCsvLocations===true;},
   publicRefresh: false,
  }),
  syncOnboarding, readNoticesStorageKey, syncReadNotices, fetchNotices: () => client.dispatch('getNotices'),
@@ -1956,9 +1989,15 @@ root.AppBackend = Object.freeze({
  finishRegistration:client.loginFirebase,
  get inventoryState(){return {phase:client.store.root.session.phase,uid:client.store.root.session.uid,revision:client.state.profile?.revision,generation:client.state.generation,inventoryState:client.state.inventoryState};},
  getInventoryLocationNames:()=>client.state.locations.map(location=>location.name).sort(), getInventoryRarityLabel:client.inventoryRarityLabel,
+ getLocationRows:()=>client.snapshot().allCards,
+ getInventoryLocations(){
+  const amounts=new Map();
+  for(const {locationId,quantity} of client.state.items.values())amounts.set(locationId,(amounts.get(locationId)??0n)+BigInt(quantity));
+  return client.state.locations.map(({id,name,isDeck=false})=>({id,name,isDeck,amount:amounts.get(id)??0n}));
+ },
  inventoryCsvEntry:client.inventoryCsvEntry,
  membershipEnabled:provider=>Boolean(client.state.firebaseUser && client.state.membershipProviders?.includes(provider)),
- identifyOwnedRow,
+ identifyOwnedRow, inventoryArtworkInfo,
  buildAuthPayload: () => ({}), refreshInventory: () => applyUserData(client.snapshot()),
  loadCatalog, prepareCatalogSearch, prepareSuggestions, rememberSuggestionCids, getCachedCardSuggestions:client.getCachedCardSuggestions,
  getCachedLocalCardSuggestions:client.getCachedLocalCardSuggestions, getCachedMainSuggestions:client.getCachedMainSuggestions, resolveRecentCardPresentation, preloadArtwork, preloadCard, inventoryArtworkUrl, inventoryArtworkPreview, getCardLinkData, getCardNumberLocale:client.getCardNumberLocale, galleryEntries, galleryLabel, onSelectionChange,applyPhotoIllustration,

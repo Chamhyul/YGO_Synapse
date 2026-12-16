@@ -281,20 +281,23 @@ function createLocalPreview({
   webRoot = process.env.TRANSITION_WEB_ROOT || '/app/web',
   upstreamOrigin = process.env.TRANSITION_REMOTE_API_ORIGIN || previewFirebaseOrigin,
   allowedOrigins = (process.env.TRANSITION_ALLOWED_ORIGINS || 'http://localhost:5005,http://127.0.0.1:5005').split(','),
+  tlsOptions,
   fetchImpl = fetch,
   fetchEncodedImpl = fetchEncodedResponse,
   logAutocompleteTiming = entry => process.stdout.write(JSON.stringify(entry) + '\n'),
 } = {}) {
-  // 데이터는 고정 Supabase 시험 API, 공지는 notices.cjs의 고정 공개 원본만 읽는다.
+
   if (upstreamOrigin === previewRequestOrigin) upstreamOrigin = previewOrigin;
   if (![previewOrigin, previewFirebaseOrigin].includes(upstreamOrigin)) throw Error('INVALID_PREVIEW_API_ORIGIN');
+  const inventory = process.env.TRANSITION_LOCAL_INVENTORY === '1'
+    ? require('./local-inventory.cjs').createLocalInventory({ webRoot, upstreamOrigin, fetchImpl }) : null;
   const findAsset = createPublicAssets(webRoot);
   const findStartupIndex = startupSuggestionIndex(findAsset);
   const readPriorityAsset = createPriorityAssetReader(findAsset);
   const localCardCandidates = createLocalCardCandidates(findAsset, findStartupIndex, readPriorityAsset);
   const appStyles = createAppStyles(findAsset);
   const readCardWorker = createCardWorker(findAsset);
-  const server = http.createServer(async (req, res) => {
+  const handleRequest = async (req, res) => {
     const received = timeMark();
     let remoteController, remoteDeadline;
     let traceId, upstreamStarted, upstreamHeaders;
@@ -327,6 +330,18 @@ function createLocalPreview({
     const json = (status, code) => { writeHeaders(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ success: false, code })); };
     try {
       const url = new URL(req.url, 'http://localhost');
+      if (url.pathname === '/__local/app-check' || url.pathname === '/__local/app-check.js') {
+        const host = req.headers.host;
+        if (!tlsOptions || req.method !== 'GET' || !host?.endsWith(':5005') ||
+            !allowedOrigins.includes('https://' + host) || url.search) return json(404, 'NOT_FOUND');
+        const script = url.pathname.endsWith('.js');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+        res.setHeader('Referrer-Policy', 'no-referrer');
+        res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+        res.setHeader('X-Robots-Tag', 'noindex');
+        const body = await readFile(__dirname + (script ? '/app-check/copy.js' : '/app-check/index.html'));
+        return res.writeHead(200, { 'Content-Type': script ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8' }).end(body);
+      }
       if (url.pathname === priorityAssetPath && ['GET', 'HEAD'].includes(req.method)) {
         const asset = await readPriorityAsset();
         if (!asset) return json(404, 'NOT_FOUND');
@@ -396,6 +411,10 @@ function createLocalPreview({
         res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Firebase-AppCheck' }); return res.end();
       }
       if (!['GET', 'POST'].includes(req.method)) return json(405, 'METHOD_NOT_ALLOWED');
+      if (inventory?.handles(url.pathname)) {
+        if (url.pathname === '/api/v2/environment') res.setHeader('X-Local-Inventory', '1');
+        return inventory.dispatch(req, res);
+      }
       const params = url.searchParams;
       const publicRead = req.method === 'GET' && req.headers.authorization === undefined;
       const cardAutocomplete = publicRead && url.pathname === '/api/v2/search' && params.get('mode') === 'autocomplete';
@@ -494,15 +513,23 @@ function createLocalPreview({
       res.removeListener('close', cancelRemote);
       remoteController?.abort();
     }
-  });
+  };
+  const server = tlsOptions ? https.createServer(tlsOptions, handleRequest) : http.createServer(handleRequest);
   server.headersTimeout = 15000;
   server.requestTimeout = 20000;
   server.once('listening', () => { void findStartupIndex('br, gzip').catch(() => {}); });
-  return { server, close: () => new Promise(resolve => server.close(resolve)) };
+  return { server, close: async () => {
+    await new Promise(resolve => server.close(resolve));
+    await inventory?.close();
+  } };
 }
 
 if (require.main === module) {
-  const app = createLocalPreview();
+  const { readFileSync } = require('node:fs');
+  const tlsOptions = process.env.TRANSITION_LOCAL_HTTPS === '1'
+    ? { key: readFileSync('/tls/server.key'), cert: readFileSync('/tls/server.pem'), minVersion: 'TLSv1.2' }
+    : undefined;
+  const app = createLocalPreview({ tlsOptions });
   app.server.listen(Number(process.env.PORT || 8080), '0.0.0.0', () => process.stdout.write('로컬 UI · Supabase 시험 API 연결 준비 완료\n'));
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => app.close().then(() => process.exit(0)));
 }

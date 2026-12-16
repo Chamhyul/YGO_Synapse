@@ -58,7 +58,7 @@
             const preloadArtwork = id => root.IllustrationImages.preload(cid, id, { gallery: true });
             gallery.replaceChildren();
             if (!items.length) { gallery.textContent = '표시할 수 있는 일러스트가 없습니다.'; return; }
-            gallery.innerHTML = '<div class="search-art-picture"></div><div class="search-art-caption"><button type="button" class="search-art-prev" aria-label="이전 일러스트">❮</button><div class="search-art-caption-meta"><span class="search-art-caption-label"></span><div class="search-art-region"><button type="button" class="ui-button ui-button--text color-text-000" aria-label="발매 지역" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg></button><div class="search-art-popup ui-overlay__panel ui-overlay--popup color-surface-002 color-text-001 shape-rounded003" hidden></div></div></div><button type="button" class="search-art-next" aria-label="다음 일러스트">❯</button></div><div class="search-art-strip-row"><div class="search-art-thumbs" role="group" aria-label="일러스트 목록"></div></div>';
+            gallery.innerHTML = '<div class="search-art-picture"></div><div class="search-art-caption"><button type="button" class="search-art-prev" aria-label="이전 일러스트">❮</button><div class="search-art-caption-meta"><span class="search-art-caption-label"></span><div class="search-art-region"><button type="button" class="ui-button ui-button--text color-text-000" aria-label="발매 지역" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg></button><div data-overlay-size="compact" class="search-art-popup ui-overlay__panel ui-overlay--popup color-surface-002 color-text-001 shape-rounded003" hidden></div></div></div><button type="button" class="search-art-next" aria-label="다음 일러스트">❯</button></div><div class="search-art-strip-row"><div class="search-art-thumbs" role="group" aria-label="일러스트 목록"></div></div>';
             for (const selector of ['.search-art-prev', '.search-art-next']) {
                 gallery.querySelector(selector).className += ' ui-button color-type001 color-disabled ui-control--disabled shape-capsule';
             }
@@ -159,7 +159,10 @@
             const region = gallery.querySelector('.search-art-region');
             const globe = region.querySelector('button');
             const popup = region.querySelector('.search-art-popup');
+            let leaveTimer, mouseHover = false;
             const showPopup = value => {
+                clearTimeout(leaveTimer);
+                if (globe.getAttribute('aria-expanded') === String(value)) return;
                 globe.setAttribute('aria-expanded', String(value));
                 if (window.AppOverlays) {
                     if (value) window.AppOverlays.openPopup(popup, globe, { centerElement: picture });
@@ -167,8 +170,17 @@
                 } else popup.hidden = !value;
             };
             globe.onclick = () => showPopup(globe.getAttribute('aria-expanded') !== 'true');
-            region.onpointerenter = event => { if (event.pointerType === 'mouse') showPopup(true); };
-            region.onpointerleave = event => { if (event.pointerType === 'mouse') showPopup(false); };
+            region.onpointerenter = event => {
+                mouseHover = event.pointerType === 'mouse';
+                if (mouseHover) showPopup(true);
+            };
+            // 지구본과 팝업 사이의 여백을 건너는 동안에는 닫지 않는다.
+            region.onmouseleave = () => {
+                if (!mouseHover) return;
+                mouseHover = false;
+                clearTimeout(leaveTimer);
+                leaveTimer = setTimeout(() => showPopup(false), 150);
+            };
             region.onfocusout = event => { if (!region.contains(event.relatedTarget)) showPopup(false); };
             gallery.addEventListener('keydown', event => { if (event.key === 'Escape') { showPopup(false); globe.focus(); } });
             let selected = 0, request = 0;

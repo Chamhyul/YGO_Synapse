@@ -27,7 +27,7 @@ DB 연결과 세션 서명은 Secret Manager의 `ygo-synapse-transition-db`, `yg
 
 ## 합성 데이터 로컬 데모
 
-저장소 루트에서 아래 명령으로 실행한 뒤 [로컬 데모](http://127.0.0.1:5021/)에 접속한다. 앱과 PostgreSQL은 내부 네트워크에 연결하고, 로컬 포트는 API로만 전달하는 게이트웨이에 연다. 기존 5005의 원격 시험 연결과는 별개다.
+저장소 루트에서 아래 명령으로 실행한 뒤 [로컬 데모](http://127.0.0.1:5021/)에 접속한다. 앱과 PostgreSQL은 내부 네트워크에 연결하고, 로컬 포트는 API로만 전달하는 게이트웨이에 연다. 5005의 영구 시험 DB과는 별개다.
 
 ```sh
 docker compose -f transition/compose.demo.yaml up -d --build --wait
@@ -40,13 +40,13 @@ bash transition/test/rehearse-backup.sh
 
 ## 로컬5005의 Supabase 연결
 
-`docker compose -f transition/compose.yaml up -d --no-deps api`로 실행한다. 서버 코드 변경 시 먼저 `docker compose -f transition/compose.yaml build api`를 실행한다. 호스트5005만 공개하며 이전5095는 제공하지 않는다. 기존 DB를 시작·재생성할 필요가 없다.
+[Docker 가이드](../docs/Development/guide_docker.md)에 따라 Bonjour 설정을 함께 사용하고 `api`와 의존 서비스 `inventory-db`를 실행한다. API 서버 변경 시 이미지를 다시 빌드한다.
 
-- Compose의 api는 `node local-preview.cjs`를 실행한다. HTML·CSS·브라우저 JS는 `public/`의 `/app/web/` 읽기 전용 마운트에서 직접 제공하며 `/api/v2/**`는 고정된 원격 시험 API로 전달한다. 공개 한글 자소 추천 중 `mode=autocomplete&view=candidates&source=local`로 요청한 메인 검색·이름 등록은 5005의 스냅샷에서 조회한다. `/healthz`는 원격의 공개 환경 경로(`/api/v2/environment`)로 연결 상태를 확인한다. 원격 API가 기존 전용 DB 계정으로 Supabase에 연결한다.
-- `TRANSITION_REMOTE_API_ORIGIN`은 고정 시험 Cloud Run 주소만 허용한다. 공개 자동완성과 팩 추천은 기존 시험 카탈로그로 연결한다. 브라우저는 같은 로컬 출처에서 요청한다.
-- 들어오는 Origin은 로컬 허용 목록으로 검사하고, 상태 변경 요청은 JSON16KiB 이내로 제한한다. Authorization은 기존 시험 API로 전달하고 쿠키·Host 등은 전달하지 않는다. 원격 상태 코드·JSON/이미지 본문을 유지하며 리다이렉트·통신 실패는502로 반환한다. 로컬 DB 폴백·자동 재시도는 없다.
-- 브라우저가 연결을 닫으면 해당 원격 요청·본문 전송도 취소한다. 응답 본문 전송이 시작된 뒤 시간 초과가 나면 해당 연결만 종료하고 서버는 다음 요청을 계속 받는다. 완료·실패한 요청의 시간 제한과 취소 이벤트는 정리한다.
-- 5005는 기존 Firebase Google·X 인증을 사용한다. 시험 API는 본인 Firebase ID 토큰과 App Check를 검증한 뒤, 고정 운영 가입 조회에서 등록 여부만 확인한다. 운영 가입 계정은 별도 약관 동의 없이 시험 보유 공간을 만든다. 카드 조회는 시험 경로를 사용한다. 보유 카드·수량·위치와 설정은 시험용 PostgreSQL에 저장하며 시험 인스턴스 교체 시 초기화된다.
+- API는 `public/`을 읽기 전용으로 제공하고 DB 컨테이너와 네트워크를 공유한다. PostgreSQL은 공유 루프백에서만 수신한다. 호스트에는 5005의 웹 포트만 공개한다. `/healthz`는 로컬 시험 DB 권한과 카탈로그를 검사한다.
+- 공개 카드·팩 조회는 기존 원격 시험 API를 사용한다. 메인 검색과 이름 등록의 로컬 자동완성 후보는 5005의 스냅샷을 사용한다.
+- 사용자 요청은 같은 출처에서 처리한다. 원격 시험 서버에 Firebase ID 토큰과 App Check를 보내 가입 여부만 조회하고 로컬에서 동일 토큰의 서명과 UID를 검증한다. 계정별 보유 정보·위치·설정과 가져오기 결과는 로컬 시험 PostgreSQL에 저장한다. 실패 시 원격 DB로 전환하지 않는다.
+- 외부 볼륨 `ygo-5005-inventory`은 최초에만 이미지의 시험 스키마와 카탈로그를 복사한다. 컨테이너를 교체해도 유지된다. 원격 시험 서버의 임시 DB와 동기화하지 않는다.
+
 - `TRANSITION_PREVIEW_INVENTORY_DB=1`은 `preview/demo`와 `preview/firebase`에서 허용된다. [시험 DB 이미지](preview-inventory/Dockerfile)는 팩 DB와 별도인 사용자 DB를 컨테이너 루프백으로 제공한다. UID 단위 RLS를 적용하고 공유 Supabase 연결은 카탈로그에 사용한다. 시험 서버는 인스턴스 한 개로 제한한다.
 - 샘플 DB 이미지를 다시 만들 때는 샘플 DB 추가 전 팩 DB 원본 이미지의 고정 digest를 `PACK_IMAGE`로 사용한다. 별도 빌드 컨텍스트에 Dockerfile과 `input/init.sh`, `input/sql/`의 `10-schema.sql`·`20-local-role.sql`·사용자 식별/인벤토리/가져오기 쓰기/멤버십 상태 SQL을 준비한다. [스냅샷 도구](preview-inventory/snapshot.py)로 비어 있는 `input/catalog/`를 채운다. 공개 카탈로그의 지정된 열을 읽기 전용으로 복사하며 기존 사용자 자료는 이미지에 포함하지 않는다.
 - 5005의 추천 색인은 스냅샷 도구의 `--suggestions-only --with-release-dates`로 시험 카탈로그의 이름·수록번호·CID와 공식 발매일을 임시 CSV로 내보낸 뒤, Docker에서 `scripts/build-card-suggestion-index.cjs <CSV 디렉터리>`로 생성한다. 발매일은 공식 수록 목록을 팩 ID와 로캘로 연결해 확인된 최신 수록판 날짜를 적용한다. 생성기는 짧은 입력의 상위 후보와 나머지 입력에 쓰는 압축 색인 파일을 `public/_local-card-suggestions/`에 쓰고 마지막에 매니페스트를 교체한다. 페이지 새로고침으로 새 색인을 사용한다. 생성 데이터는 로컬 5005 마운트에서 제공하며 Git·Hosting·컨테이너 배포 입력에서 제외한다.
@@ -189,7 +189,7 @@ Cloud Run Job `ygo-supabase-auto-full`은 한국 시간04:00에10개 언어, `yg
 
 ```sh
 docker compose -f transition/compose.yaml build api
-docker compose -f transition/compose.yaml up -d --no-deps api
+docker compose -f transition/compose.yaml -f transition/compose.mdns.yaml up -d api
 ```
 
 PostgreSQL 검사는 기본 CI와 같은 목록을 별도 Compose 프로젝트에서 실행한다.

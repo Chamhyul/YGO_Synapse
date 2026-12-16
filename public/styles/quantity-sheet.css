@@ -2,9 +2,10 @@
 .mobile-sheet-qty-overlay {
   position: fixed;
   inset: 0;
-  display: flex;
   flex-direction: column;
   justify-content: flex-end;
+  overscroll-behavior: contain;
+  overflow: visible;
   opacity: 0;
   pointer-events: none;
 }
@@ -16,11 +17,53 @@
 .qty-inline-input:not([hidden]) { display: block; }
 .qty-action-btn-container > .qty-round-btn:not([hidden]) { display: flex; }
 
-.qty-picker-scroll-area.is-direct-entry { overflow-y: hidden; }
+.qty-picker-scroll-area.is-direct-entry {
+  overflow-y: hidden;
+  overscroll-behavior-y: none;
+  touch-action: pinch-zoom;
+}
 
 .mobile-sheet-qty-overlay.active { opacity: 1; pointer-events: auto; }
 
-.qty-overlay-body {
+/* 배경막은 화면에 고정하고 키보드 이동은 패널에만 적용한다. */
+.mobile-sheet-qty-overlay > .ui-overlay__backdrop { position: absolute; }
+.mobile-sheet-qty-overlay > .qty-overlay-content {
+  position: relative;
+  bottom: auto;
+  overflow: visible;
+  flex: 0 0 calc(312px + env(safe-area-inset-bottom, 0px));
+  --qty-wheel-height: 244px;
+  --qty-step: 66px;
+  gap: 6px;
+  max-height: calc(var(--overlay-viewport-height, 100dvh) - 24px);
+  padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+}
+
+.mobile-sheet-qty-overlay.active > .qty-overlay-content {
+  transform: translateY(var(--qty-y, 0px));
+  transition: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mobile-sheet-qty-overlay.active > .qty-overlay-content {
+    transition: transform var(--qty-motion, 200ms) ease-out, var(--transition-colors);
+  }
+}
+
+/* 하단 주소창 뒤까지 배경만 잇는다. 소수점 좌표에서도 틈이 없도록 1px 겹친다. */
+.mobile-sheet-qty-overlay > .qty-overlay-content::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% - 1px);
+  height: 100lvh;
+  background-color: inherit;
+}
+
+.qty-header-actions { display: flex; gap: 8px; }
+.qty-overlay-content > .qty-overlay-body {
+  overflow: clip;
+
   position: relative;
   display: flex;
   flex-direction: column;
@@ -28,7 +71,7 @@
   justify-content: center;
 }
 
-.qty-scroll-picker { width: 100%; max-width: 300px; height: 300px; position: relative; overflow: hidden; }
+.qty-scroll-picker { flex: none; width: 100%; max-width: 300px; height: var(--qty-wheel-height); position: relative; overflow: hidden; }
 
 .qty-picker-scroll-area {
   height: 100%;
@@ -37,7 +80,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 100px 0;
+  padding: calc((var(--qty-wheel-height) - var(--qty-step)) / 2) 0;
   scrollbar-width: none;
   box-sizing: border-box;
 }
@@ -46,17 +89,95 @@
 
 .qty-picker-item {
   width: 100%;
-  height: 100px;
-  line-height: 100px;
-  font-size: 3.5rem;
-  text-align: center;
+  flex: 0 0 var(--qty-step);
   cursor: pointer;
   scroll-snap-align: center;
   box-sizing: border-box;
-  transition: font-weight 0.15s, var(--transition-colors);
+  transition: none;
 }
 
-.qty-picker-item.selected { font-weight: 700; }
+/* 행 중심이 ±3칸을 지나는 동안 자식 숫자만 변형해 스냅 좌표를 유지한다. */
+.qty-timeline + .qty-wheel-face { display: none; }
+.qty-timeline .qty-picker-item {
+  display: grid;
+  view-timeline-name: --qty-row;
+  view-timeline-inset: calc(50% - 2.5 * var(--qty-step));
+}
+
+/* 두 굵기를 같은 칸에 겹쳐 두고 위치와 투명도만 스크롤에 연동한다. */
+.qty-timeline .qty-picker-item > span,
+.qty-timeline .qty-picker-item::after {
+  grid-area: 1 / 1;
+  pointer-events: none;
+  user-select: none;
+  text-align: center;
+  line-height: var(--qty-step);
+  font-size: 3.5rem;
+  color: var(--text-001);
+  font-weight: 400;
+  animation: qty-roll auto linear both, qty-regular auto linear both;
+  animation-timeline: --qty-row;
+}
+
+.qty-timeline .qty-picker-item::after {
+  content: attr(data-val);
+  color: var(--theme-000);
+  font-weight: 700;
+  animation-name: qty-roll, qty-highlight;
+}
+
+.qty-timeline.is-direct-entry .qty-picker-selected > span,
+.qty-timeline.is-direct-entry .qty-picker-selected::after { visibility: hidden; }
+
+@keyframes qty-regular {
+  0%, 33.3333%, 66.6667%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+@keyframes qty-highlight {
+  0%, 33.3333%, 66.6667%, 100% { opacity: 0; }
+  50% { opacity: 1; }
+}
+
+/* 기존 32도 원통의 반 칸별 투영값. 이동량은 행 높이에 대한 보정 비율이다. */
+@keyframes qty-roll {
+  0%, 3.125% { transform: translateY(-102.2%) scale(0); }
+  8.3333% { transform: translateY(-73.671%) scale(.417, .174); }
+  16.6667% { transform: translateY(-39.072%) scale(.662, .438); }
+  25% { transform: translateY(-16.94%) scale(.818, .669); }
+  33.3333% { transform: translateY(-5.118%) scale(.921, .848); }
+  41.6667% { transform: translateY(-.647%) scale(.98, .961); }
+  50% { transform: translateY(0) scale(1); }
+  58.3333% { transform: translateY(.647%) scale(.98, .961); }
+  66.6667% { transform: translateY(5.118%) scale(.921, .848); }
+  75% { transform: translateY(16.94%) scale(.818, .669); }
+  83.3333% { transform: translateY(39.072%) scale(.662, .438); }
+  91.6667% { transform: translateY(73.671%) scale(.417, .174); }
+  96.875%, 100% { transform: translateY(102.2%) scale(0); }
+}
+
+/* 스크롤 타임라인 미지원 환경의 고정 투영면 */
+
+.qty-wheel-face {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.qty-wheel-face > span {
+  position: absolute;
+  inset-inline: 0;
+  top: calc((100% - var(--qty-step)) / 2);
+  line-height: var(--qty-step);
+  font-size: 3.5rem;
+  text-align: center;
+  transition: none;
+  font-weight: calc(400 + 300 * var(--qty-emphasis));
+  color: color-mix(in srgb, var(--theme-000) calc(100% * var(--qty-emphasis)), var(--text-001));
+}
+
+.qty-picker-scroll-area.is-direct-entry + .qty-wheel-face > .qty-wheel-center { visibility: hidden; }
 
 .qty-inline-input {
   position: absolute;
@@ -75,12 +196,18 @@ input[type="number"].qty-inline-input:not(.browser-default) {
   font-weight: 700;
 }
 
+input.qty-inline-input::placeholder {
+  color: inherit;
+  font: inherit;
+  opacity: 1;
+}
+
 .qty-inline-input::-webkit-outer-spin-button,
 .qty-inline-input::-webkit-inner-spin-button { appearance: none; margin: 0; }
 
 .qty-action-btn-container {
   position: absolute;
-  left: calc(50% + 150px - 40px);
+  left: min(calc(50% + 110px), 100% - 26px);
   top: 50%;
   transform: translate(-50%, -50%);
   display: flex;
@@ -94,5 +221,5 @@ input[type="number"].qty-inline-input:not(.browser-default) {
 .qty-round-btn .material-icons { font-size: 1.6rem; }
 
 @media (prefers-reduced-motion: reduce) {
-  .qty-picker-item, .qty-round-btn { transition: none; }
+  .qty-round-btn { transition: none; }
 }

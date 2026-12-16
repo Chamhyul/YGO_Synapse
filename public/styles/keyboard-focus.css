@@ -8,14 +8,6 @@ html.dark-mode:root {
   --mobile-card-copy-focus: var(--theme-001);
   --mobile-card-delete-focus: color-mix(in srgb, var(--red), var(--surface-000) 44%);
 }
-:root #manage-footer-left > .manage-location-action {
-  min-block-size: 36px;
-  padding-inline: 16px;
-  font-size: 0.85rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
 /* 실제 포커스는 유지하되 포인터 입력 뒤 원본·브라우저의 키보드 표시를 걷는다. */
 :root[data-pointer-focus] :is(
   :focus-visible, .ui-segment__input:focus-visible + .ui-segment__option,
@@ -84,6 +76,18 @@ html.dark-mode:root {
   [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
 ) {
   --border-highlight: transparent;
+}
+
+/* 팝업의 키보드 포커스는 고정된 입력 캡슐 전체에 표시한다. */
+@media (forced-colors: none) {
+  #stock-popup .stock-desktop input:has(~ .desktop-field-display):focus-visible { outline: none; }
+  :root:where(:not([data-pointer-focus])) #stock-popup .stock-desktop input:has(~ .desktop-field-display):focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: -2px;
+  }
+  :root .desktop-info-card--editable input:focus:is(
+    [data-pointer-focus="touch"] *, [data-pointer-focus="mouse"] :not(:hover)
+  ) ~ .desktop-field-display { border-color: transparent; }
 }
 
 /* 이전 키보드 강조와 탭이 남긴 브라우저 호버를 기본 색으로 되돌린다. */
@@ -162,7 +166,7 @@ html.dark-mode:root {
 
 /* 자체 포커스 표시가 있는 입력란과 버튼은 공통 포커스 선에서 제외한다. */
 :root:where(:not([data-pointer-focus])) :focus-visible:not(body, iframe, [tabindex="-1"], :where(
-  #card-search, #auto-location-input, #auto-location-trigger,
+  #card-search, #auto-location-input, .kind-options > button,
   .desktop-info-card--editable input[data-field], .desktop-info-card--editable .btn-card-action,
   .mobile-info-card .btn-card-action:is(.copy, .delete)
 )),
@@ -176,12 +180,10 @@ html.is-mobile-device:root:not([data-pointer-focus])
     > .mobile-search__surface,
   .search-input-wrapper:not(.active):has(> input:not(:where(#card-search)):focus-visible) > .dropdown-capsule__surface),
 :root:where(:not([data-pointer-focus])) :has(> input:focus-visible) > :is(
-  .dropdown-capsule__surface, .custom-dropdown, .auto-location__options
-) :is(.text-suggest, .recent-item-row, .auto-location__option, [role="option"]).selected:where(
+  .dropdown-capsule__surface, .custom-dropdown
+) :is(.text-suggest, .recent-item-row, [role="option"]).selected:where(
   :not(#custom-dropdown > .text-suggest)
 ),
-:root:where(:not([data-pointer-focus])) body:has(input:is(.search-input, .custom-input, [aria-activedescendant]):focus-visible)
-  .global-dropdown .custom-option.selected,
 :root:where(:not([data-pointer-focus])) .mobile-search__panel:has(#mobile-card-search:focus-visible)
   #mobile-custom-dropdown > .selected,
 :root:where(:not([data-pointer-focus])) :is(.registration-lookup__body, .manage-registration-inline__content):has(input:focus-visible)
@@ -195,7 +197,7 @@ html.is-mobile-device:root:not([data-pointer-focus])
 }
 
 :root :is(.ui-segment__input, .theme-switch input, .sheet-input-box > input,
-  .mobile-search__input-wrap > input, #wrap-auto-loc > :where(#auto-location-input, #auto-location-trigger),
+  .mobile-search__input-wrap > input, #wrap-auto-loc > #auto-location-input,
   .search-input-wrapper:not(.active) > input, .agree-row > input[type="checkbox"],
   .filter-option-item label > input[type="checkbox"]):focus-visible {
   outline: none;
@@ -209,7 +211,7 @@ html.is-mobile-device:root:not([data-pointer-focus])
 }
 
 /* 보관 위치 자동 입력은 Tab으로 이동했을 때 배경의 현재 모양을 따라 선을 그린다. */
-:root[data-tab-navigation] #wrap-auto-loc:has(> :is(#auto-location-input, #auto-location-trigger):focus-visible)
+:root[data-tab-navigation] #wrap-auto-loc:has(> #auto-location-input:focus-visible)
   > .dropdown-capsule__surface,
 :root[data-tab-navigation] #mobile-sheet-input-overlay[data-sheet-input-type="registration-auto-location"]
   .mobile-search__input-wrap:has(> input:focus-visible) > .mobile-search__surface {
@@ -225,31 +227,6 @@ html.is-mobile-device:root:not([data-pointer-focus])
 
 html.is-mobile-device:root:not(.modal-open, .nav-hidden):has(.app-mobile-dock, .admin-bottom-nav) {
   scroll-padding-block-end: calc(var(--navi-mobile-height) + env(safe-area-inset-bottom) + 4px);
-}
-
-/* 등록 탭은 보관 위치 입력란의 최대 폭을 유지하고 좁은 폭에서는 남은 공간을 쓴다. */
-html.is-mobile-device:root .manage-top-controls > #manage-auto-loc-container {
-  flex: 1 1 0;
-  min-inline-size: 0;
-  max-inline-size: 180px;
-}
-html.is-mobile-device:root #auto-location-trigger {
-  font-family: inherit;
-  cursor: pointer;
-  user-select: none;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-html.is-mobile-device:root #auto-location-trigger:focus {
-  background-color: transparent;
-}
-html.is-mobile-device:root #wrap-auto-loc:not(.has-value) > #auto-location-trigger {
-  color: var(--text-002);
-}
-html.is-mobile-device:root #wrap-auto-loc.has-value > #auto-location-trigger {
-  inline-size: calc(100% - var(--capsule-height) - 2px);
-  padding-inline: 8px;
 }
 
 /* 기존 모바일 입력란 추가의 외형을 키보드로도 실행할 수 있는 버튼에 사용한다. */
@@ -330,8 +307,8 @@ html.is-mobile-device:root:not([data-pointer-focus]) :is(#manage-move-wrapper, #
   outline-offset: -3px;
 }
 
-/* 모바일 등록에서 복제 아이콘의 오른쪽 끝을 보관 위치 글자에 맞춘다. */
-:root #mobile-cards-list-general .mobile-info-card .card-actions {
+/* 모바일 등록의 복제·행 삭제 버튼 간격을 이동 탭에도 적용한다. */
+:root :is(#mobile-cards-list-general, #mobile-cards-list-move) .mobile-info-card .card-actions {
   column-gap: 7px;
 }
 /* 모바일 카드의 복제·제거는 키보드 포커스에서만 버튼 면을 채운다. */

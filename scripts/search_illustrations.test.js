@@ -54,7 +54,7 @@ function galleryFixture() {
         preload: async (_cid, id) => ({ url: `/api/v2/artwork-sources/${id === firstArt ? '1' : '3'}.webp`, overframe:overframe && id === secondArt }),
         createOverframeChip: require('../public/illustration-images.js').createOverframeChip,
     } };
-    const context = vm.createContext({ document, window, fetch: () => {}, console });
+    const context = vm.createContext({ document, window, fetch: () => {}, console, setTimeout, clearTimeout });
     vm.runInContext(fs.readFileSync(require.resolve('../public/search-illustrations'), 'utf8'), context);
     const box = new Element('article');
     const fillDetails = () => {
@@ -105,6 +105,30 @@ test('늦은 카드 정보로 다시 마운트해도 열린 일러스트 모드�
     await f.box.querySelector('.search-art-toggle').onclick();
     assert.equal(f.box.querySelector('.search-card-details').hidden, false);
     assert.equal(f.box.querySelector('.search-art-gallery').hidden, true);
+});
+
+test('발매 지역은 마우스가 돌아오면 열린 상태를 유지하고 벗어나면 닫힌다', async () => {
+    const f = galleryFixture();
+    await f.mount();
+    const region = f.box.querySelector('.search-art-region');
+    const button = region.querySelector('button');
+    const popup = region.querySelector('.search-art-popup');
+    region.onpointerenter({ pointerType: 'touch' });
+    assert.equal(popup.hidden, true);
+    button.onclick();
+    region.onmouseleave();
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(popup.hidden, false);
+    button.onclick();
+    region.onpointerenter({ pointerType: 'mouse' });
+    region.onmouseleave();
+    region.onpointerenter({ pointerType: 'mouse' });
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(popup.hidden, false);
+    region.onmouseleave();
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(popup.hidden, true);
+    assert.equal(button.getAttribute('aria-expanded'), 'false');
 });
 
 test('순환 이동과 발매지역 팝업은 재사용 버튼 조합을 적용한 뒤에도 동작한다', async () => {

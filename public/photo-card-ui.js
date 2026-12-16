@@ -334,7 +334,7 @@
         if (!input || input.readOnly) return;
         const dropdown = document.createElement('ul');
         dropdown.id = 'photo-ui-manual-suggestions';
-        dropdown.className = 'global-dropdown custom-options desktop-card-dropdown border-basic color-surface-001 shape-rounded003 shadow-medium photo-ui-manual-name-dropdown';
+        dropdown.className = 'global-dropdown custom-options desktop-card-dropdown border-basic color-surface-001 shape-rounded003 shadow-large photo-ui-manual-name-dropdown';
         dropdown.dataset.cardSearchField = 'name';
         dropdown.setAttribute('role', 'listbox');
         dropdown.setAttribute('aria-label', '카드 이름 추천');

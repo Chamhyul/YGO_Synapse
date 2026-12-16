@@ -143,13 +143,15 @@ html.dark-mode .global-dropdown:where(:not(.border-basic)) {
   padding: 8px 5px;
 }
 
-.custom-option:where(:not(.desktop-card-dropdown *)):is(:hover, .selected) {
+:where(.global-dropdown:not(.desktop-card-dropdown)) > .custom-option.selected,
+:where(.global-dropdown:not(.desktop-card-dropdown)):where(:not(:has(> .selected))) > .custom-option:is(:hover, .is-current) {
   background-color: #fafafa;
   color: var(--theme-000);
   font-weight: 700;
 }
 
-:where(html.dark-mode) .custom-option:where(:not(.desktop-card-dropdown *)):is(:hover, .selected) {
+:where(html.dark-mode) :where(.global-dropdown:not(.desktop-card-dropdown)) > .custom-option.selected,
+:where(html.dark-mode) :where(.global-dropdown:not(.desktop-card-dropdown)):where(:not(:has(> .selected))) > .custom-option:is(:hover, .is-current) {
   background-color: #252525;
 }
 

@@ -429,6 +429,11 @@ test('이동·제거는 선택한 위치의 같은 변형 행에서 필요한 �
         ...card, currentLoc: source.name, targetLoc: target.name, moveQty: 3,
         selection: { locationId: source.id, variantId: '30' },
     }] };
+    const missing = await f.backend.request('moveCards', {}, { moves: [{ ...move.moves[0], targetLocationId:'missing' }] });
+    assert.equal(missing.operationResults[0].status, 'fail');
+    assert.equal(commands.length, 0);
+    move.moves[0].targetLocationId = target.id;
+    move.moves[0].targetLoc = '변경 전 이름';
     const partial = await f.backend.request('moveCards', {}, move);
     assert.equal(partial.operationResults[0].status, 'partial');
     assert.equal(partial.operationResults[0].failReason, 'unconfirmed_result');
@@ -436,7 +441,7 @@ test('이동·제거는 선택한 위치의 같은 변형 행에서 필요한 �
     assert.deepEqual(Array.from(partial.allCards.filter(row => row[4] === target.name), row => row[7]),
         [`moved-${commands[0].itemId}`]);
 
-    const moved = await f.backend.request('moveCards', {}, { moves: [{ ...move.moves[0], illustration: '9' }] });
+    const moved = await f.backend.request('moveCards', {}, { moves: [{ ...move.moves[0], targetLoc: target.name, illustration: '9' }] });
     assert.equal(moved.operationResults[0].status, 'success');
     assert.equal(moved.operationResults[0].qty, 3);
     assert.equal(commands.length, 3);

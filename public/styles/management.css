@@ -74,24 +74,38 @@ html.dark-mode .add-page-row-btn:hover {
 }
 
 /* ============================================
-   [통합] 카드 관리 공통 하단 푸터
+   카드 관리 작업 영역과 공통 하단 푸터
    ============================================ */
+.manage-workspace {
+  --manage-section-gap: 16px;
+  display: flex;
+  flex-direction: column;
+  row-gap: var(--manage-section-gap);
+  min-width: 0;
+  width: 100%;
+}
+
+html.is-mobile-device .manage-workspace { --manage-section-gap: 12px; }
+
+.manage-workspace > .manage-top-controls,
+.manage-workspace > #manage-mode-forms { margin-bottom: 0; }
+.manage-workspace > .manage-common-footer { padding-top: 0; }
+
+/* 모바일 버튼의 44px 터치 영역은 유지하고 실제 세그먼트 높이를 간격 기준으로 삼는다. */
+html.is-mobile-device .manage-workspace > .manage-top-controls {
+  min-block-size: 0;
+  block-size: var(--manage-segment-height, 42px);
+}
+
 .manage-common-footer {
   width: 100%;
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
   gap: 10px;
-  padding: 10px 0 20px 0;
+  padding: 10px 0 20px;
   /* 높이 트랜지션 제거: JS 대신 브라우저 엔진에 레이아웃을 맡김 */
   overflow: visible;
-}
-
-.manage-footer-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: nowrap;
 }
 
 .manage-footer-right {
@@ -101,14 +115,30 @@ html.dark-mode .add-page-row-btn:hover {
   flex-shrink: 0;
 }
 
-.manage-footer__primary {
+.manage-footer__primary,
+#stock-popup.ui-overlay--popup #stock-confirm {
     height: 36px;
     padding-inline: 16px;
-    border-radius: 2px;
     font-size: 14px;
     font-weight: 600;
     line-height: 36px;
     letter-spacing: 0.5px;
+}
+
+#manage-primary-btn,
+#stock-popup.ui-overlay--popup #stock-confirm {
+    --action-spacing: 2.5px;
+    padding-inline: 20px;
+    letter-spacing: var(--action-spacing);
+}
+
+#stock-popup.ui-overlay--popup #stock-confirm { padding-block: 0; }
+
+/* 마지막 글자 뒤의 자간만 상쇄하고 버튼의 포커스 선과 클릭 영역은 유지한다. */
+#manage-primary-btn > span,
+#stock-popup.ui-overlay--popup #stock-confirm > span {
+    margin-inline-end: calc(-1 * var(--action-spacing));
+    pointer-events: none;
 }
 
 /* 모드 전환 중 인터랙션 제어 */
@@ -116,7 +146,6 @@ html.dark-mode .add-page-row-btn:hover {
   pointer-events: none;
 }
 
-.manage-common-footer.is-updating .manage-footer-left,
 .manage-common-footer.is-updating .manage-footer-right {
   opacity: 0.6;
   /* 시각적으로 비활성화된 느낌 부여 */
@@ -205,6 +234,8 @@ html.dark-mode .add-page-row-btn:hover {
 
 #manage-mode-forms {
   margin-bottom: 15px;
+  /* 스크롤 끝에서도 탭 전환 높이와 문서의 스크롤 단위를 맞춘다. */
+  height: calc-size(auto, round(up, size, 1px));
 }
 
 #inventory-mode-forms {
@@ -233,15 +264,17 @@ html.dark-mode .add-page-row-btn:hover {
    [모바일 개편] 카드 뷰 등록 모드 스타일
    ========================================= */
 
-/* 모바일 상태에서만 모바일 카드 뷰를 보여준다. */
+/* 카드 목록과 점선 영역은 작업 영역의 세로 간격을 공유한다. */
+.desktop-cards-wrapper,
 html.is-mobile-device .mobile-cards-wrapper {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  row-gap: var(--manage-section-gap);
 }
 
 .mobile-cards-wrapper {
   display: none;
   width: 100%;
-  margin-top: 15px;
 }
 
 /* 목록은 행 관리와 배치만 담당한다. 외형은 개별 카드에 조합한다. */
@@ -366,7 +399,6 @@ html.is-mobile-device .mobile-cards-wrapper {
   font-size: 0.95rem;
   background-color: transparent;
   transition: all 0.2s ease, var(--transition-colors);
-  margin-top: 12px;
 }
 
 .mobile-add-dashed-card:where(:not(.manage-registration-add__controls)) {
@@ -444,7 +476,6 @@ html.is-mobile-device .desktop-cards-wrapper,
 .desktop-cards-list {
   display: grid;
   width: 100%;
-  margin-top: 12px;
 }
 
 .desktop-info-card {
@@ -482,7 +513,6 @@ html.dark-mode .mobile-info-card .material-icons:where(:not(.btn-card-action.ui-
 /* 4. 카드 추가를 위한 점선 카드 버튼 (데스크톱 전용) */
 .desktop-add-dashed-card-container {
   width: 100%;
-  margin-top: 16px;
 }
 
 .desktop-info-card .card-num-badge {
@@ -507,21 +537,4 @@ html.dark-mode .mobile-info-card .material-icons:where(:not(.btn-card-action.ui-
   display: inline-flex;
   align-items: center;
   justify-content: center;
-}
-
-/* Chrome, Safari, Edge, Opera - 스피너 비활성화 */
-.desktop-card-qty::-webkit-outer-spin-button,
-.desktop-card-qty::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
-}
-/* Firefox - 스피너 비활성화 */
-.desktop-card-qty {
-  -moz-appearance: textfield;
-}
-
-/* 수량 필드가 비활성(readonly)일 때는 스피너와 '장' 텍스트 숨김 */
-.desktop-card-qty[readonly] ~ span,
-.desktop-card-qty[readonly] ~ .desktop-qty-controls {
-  display: none;
 }
