@@ -5,7 +5,7 @@ const http = require('node:http');
 const { brotliDecompressSync, gunzipSync } = require('node:zlib');
 const { createServer } = require('../server.cjs');
 
-test('팩 상세는 Brotli·gzip을 협상하며 압축 해제 결과는 기존 응답과 같다', async t => {
+test('작은 팩 상세도 Brotli·gzip으로 압축하고 CID 요약은 압축하지 않는다', async t => {
   const app = createServer({
     config: { webRoot: '/missing-web-root' },
     database: { close: async () => {} },
@@ -24,21 +24,19 @@ test('팩 상세는 Brotli·gzip을 협상하며 압축 해제 결과는 기존 
       res.on('error', reject);
     }).on('error', reject);
   });
-  const plain = await get('cards', 'br;q=0, *;q=1, gzip;q=0');
-  const encoded = await get('cards', 'br;q=0.5, gzip;q=0.8');
-  const brotli = await get('cards', 'gzip, br');
+  // 헤더 우선순위와 거부 조합은 catalog-responses.test.cjs에서 공통 검사한다.
+  const plain = await get('cards', 'identity');
   assert.equal(plain.status, 200);
-  assert.equal(encoded.status, 200);
+  assert.ok(plain.body.length < 1024);
   assert.equal(plain.headers['content-encoding'], undefined);
-  assert.equal(encoded.headers['content-encoding'], 'gzip');
   assert.match(plain.headers.vary, /Accept-Encoding/i);
-  assert.match(encoded.headers.vary, /Accept-Encoding/i);
-  assert.deepEqual(gunzipSync(encoded.body), plain.body);
-  assert.equal(brotli.status, 200);
-  assert.equal(brotli.headers['content-encoding'], 'br');
-  assert.match(brotli.headers.vary, /Accept-Encoding/i);
-  assert.deepEqual(brotliDecompressSync(brotli.body), plain.body);
-  assert.equal((await get('cards', 'br;q=0, gzip')).headers['content-encoding'], 'gzip');
+  for (const [encoding, decode] of [['gzip', gunzipSync], ['br', brotliDecompressSync]]) {
+    const response = await get('cards', encoding);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers['content-encoding'], encoding);
+    assert.match(response.headers.vary, /Accept-Encoding/i);
+    assert.deepEqual(decode(response.body), plain.body);
+  }
   const summary = await get('cids', 'br, gzip');
   assert.equal(summary.status, 200);
   assert.equal(summary.headers['content-encoding'], undefined);

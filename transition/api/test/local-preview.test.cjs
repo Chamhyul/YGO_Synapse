@@ -30,7 +30,6 @@ test('로컬 자산을 그대로 제공하고 DB 연결·원격 요청 없이 �
   assert.equal(response.status, 200);
   assert.equal(await response.text(), '<main>최신 로컬 UI</main>');
   assert.match(response.headers.get('content-security-policy'), /connect-src [^;]*'self'/);
-  assert.equal((await fetch(f.origin + '/asset-manifest.json')).status, 404);
   assert.equal(f.requests.length, 0);
 });
 
@@ -644,6 +643,7 @@ test('마운트한 원본 수정·새 자산을 재생성 없이 제공하고 �
   assert.match((await fetch(f.origin + '/palette/specimen.html')).headers.get('content-security-policy'), /frame-ancestors 'self'/);
   assert.match((await fetch(f.origin + '/palette/')).headers.get('content-security-policy'), /frame-ancestors 'none'/);
   assert.equal((await fetch(f.origin + '/styles/example.css', { method: 'HEAD' })).status, 200);
+  await fs.writeFile(path.join(f.webRoot, 'asset-manifest.json'), '{}');
   await fs.writeFile(path.join(f.webRoot, '.secret.json'), '{}');
   await fs.mkdir(path.join(f.webRoot, 'private')); await fs.writeFile(path.join(f.webRoot, 'private/test.json'), '{}');
   const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'synapse-outside-'));

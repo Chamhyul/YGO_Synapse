@@ -120,9 +120,9 @@ test('관리자 전달은 카드 작업과 회원·공지 작업을 분리하고
   for (const value of ['__proto__', 'getUserData', 'https://invalid.example']) assert.throws(() => resolve(value), /허용되지/);
 });
 
-test('모듈 분해 후 기존 58개 함수 등록·별칭·실행 옵션을 유지한다', () => {
+test('카드·사용자 함수의 별칭·라우트 연결과 실행 옵션을 유지한다', () => {
   const functions = require('../index');
-  assert.deepEqual(Object.keys(functions).sort(), require('./functionExports.fixture.json'));
+  // 전체 함수 목록은 functionStartup.test.js에서 기동 환경별로 대조한다.
   assert.equal(functions.searchPackNew, functions.searchPack);
   assert.equal(functions.crawlPackBatchNew, functions.crawlPackCardsBatch);
   assert.equal(functions.getCardFullMetaByCid, functions.getCardMetadata);

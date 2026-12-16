@@ -5,19 +5,51 @@ const fixture=sharedLoginFixture();
 const account={inventoryCatalogVersion:1,inventoryCatalogBatchVersion:1};
 async function payload(f){return f.page.evaluate(()=>({snapshot:fixture.lastSnapshot,names:CardDataStore.allCardNames,numbers:CardDataStore.allCardNumbers,master:CardDataStore.masterJSON,
  metadata:[...cidMetaMemoryCache].map(([id,{cachedAt,...value}])=>[id,value])}));}
-test('1000종은 40개 기존 요청과 같은 전체 결과·순서를 10개 요청으로 만들고 하위 동시 작업은 2개다',async()=>{
- const values=[];
- for(const combined of [false,true]){
-  const f=await fixture({inventoryCount:1000,account:combined?account:{inventoryCatalogVersion:1},detailDelay:2});
-  try{await signIn(f);await ready(f);values.push(await payload(f));
-   assert.equal(requests(f,'catalog/inventory-batches').length,combined?10:0);
-   assert.equal(requests(f,'catalog/registration').length,combined?0:40);
-   assert.equal(f.traffic.peak,2);assert.equal(f.traffic.rejected,0);assert(f.traffic.batchSizes.every(size=>size<=25));
-   if(combined){assert.equal(f.traffic.workPeak,2);assert.equal(f.traffic.groupCompleted,40);assert(f.traffic.bundleSizes.every(size=>size===4));
-    assert(requests(f,'catalog/inventory-batches').every(call=>call.appCheck==='synthetic-app-check'&&!call.authorization));}
-  }finally{await f.close();}
- }
- assert.deepEqual(values[1],values[0]);
+// 한 전송 방식당 새 페이지에서 한 번만 로그인한다. 비교에는 결과 데이터만 재사용한다.
+const sharedAccount = { ...account, inventoryCatalogWireVersion: 1 };
+async function loadCatalog({ versions, batches, shared = false, inlineCatalog = false }) {
+  const f = await fixture({ inventoryCount: 1000, account: versions, inlineCatalog, detailDelay: 2 });
+  const formats = [];
+  f.page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/v2/catalog/inventory-batches') {
+      formats.push(request.postDataJSON().wireFormat);
+    }
+  });
+  try {
+    await signIn(f);
+    await ready(f);
+    const calls = requests(f, 'catalog/inventory-batches');
+    assert.equal(calls.length, batches);
+    assert.equal(requests(f, 'catalog/registration').length, batches ? 0 : 40);
+    assert.equal(requests(f, 'registration').length, 1);
+    assert.equal(requests(f, 'registration')[0].appCheck, 'synthetic-app-check');
+    assert.equal(requests(f, 'bootstrap').length, 0);
+    assert.equal(await f.page.evaluate(() => fixture.indexCalls), 1);
+    assert.deepEqual(formats, Array(batches).fill(shared ? 'shared-rarities-v1' : undefined));
+    assert(calls.every(call => call.appCheck === 'synthetic-app-check' && !call.authorization));
+    assert.equal(f.traffic.peak, 2);
+    assert.equal(f.traffic.rejected, 0);
+    assert(f.traffic.batchSizes.every(size => size <= 25));
+    if (batches) {
+      assert.equal(f.traffic.workPeak, 2);
+      assert.equal(f.traffic.groupCompleted, batches * 4);
+      assert(f.traffic.bundleSizes.every(size => size === 4));
+    }
+    return await payload(f);
+  } finally {
+    await f.close();
+  }
+}
+
+test('보유 1000종의 결과·순서·색인과 요청 수를 전송 방식별로 비교한다', async t => {
+  const baseline = await loadCatalog({ versions: { inventoryCatalogVersion: 1 }, batches: 0 });
+  for (const [name, options] of [
+    ['40회 개별 요청을 10회로 묶고 동시 작업을 2개로 제한한다', { versions: account, batches: 10 }],
+    ['지원 표식이 있으면 레어도를 공유해 10회 요청한다', { versions: sharedAccount, batches: 10, shared: true }],
+    ['초기 100종을 포함하면 추가 요청은 9회다', { versions: sharedAccount, batches: 9, shared: true, inlineCatalog: true }],
+  ]) {
+    await t.test(name, async () => assert.deepEqual(await loadCatalog(options), baseline));
+  }
 });
 test('뒤 HTTP 응답이 먼저 끝나도 25종 묶음의 원래 순서로 한 번만 반영한다',async()=>{
  const f=await fixture({inventoryCount:200,account,detailDelay:1,detailDelays:[120,1,1,1,1,1,1,1]});
