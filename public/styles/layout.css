@@ -197,9 +197,17 @@ html.dark-mode .synapse-logo-container {
   top: calc(50% - 26px);
   width: 170px;
   height: 50px;
-  overflow: visible;
   color: var(--logo-ink);
   transition: opacity 0.18s ease 0.13s, var(--transition-colors);
+}
+
+/* 같은 좌표계에 겹치고 Materialize의 svg:not(:root) 잘림을 방지한다. */
+.synapse-text-logo > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
 
 .synapse-text-logo text {
@@ -208,7 +216,8 @@ html.dark-mode .synapse-logo-container {
   fill: currentColor;
 }
 
-.synapse-text-logo text:not(.title-beta) {
+/* Safari에서도 글로우가 표시되도록 BETA를 제외한 최상위 SVG에 적용한다. */
+.synapse-wordmark {
   filter:
     drop-shadow(0 0 1px color-mix(in srgb, var(--theme-000) 75%, transparent))
     drop-shadow(0 0 2.5px color-mix(in srgb, var(--theme-000) 45%, transparent))

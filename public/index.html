@@ -257,7 +257,7 @@
     <link rel="stylesheet" href="styles/photo-card-ui.css?v=20261130-candidate-strip">
     <link rel="stylesheet" href="styles/search-results.css?v=20261214-location-cleanup">
     <link rel="stylesheet" href="styles/home.css?v=20261216-home-first-paint">
-    <link rel="stylesheet" href="styles/layout.css?v=20261217-synapse-logo">
+    <link rel="stylesheet" href="styles/layout.css?v=20261217-logo-webkit">
     <link rel="stylesheet" href="styles/overlays.css?v=20261215-shell-focus">
     <link rel="stylesheet" href="styles/card-info-sheet.css?v=20261215-stock-remove">
     <link rel="stylesheet" href="styles/quantity-sheet.css?v=20261215-qty-opacity">
@@ -464,11 +464,15 @@
                         </defs>
                     </svg>
                     <img class="synapse-mark" src="/android-chrome-512x512.png" width="74" height="74" alt="">
-                    <svg class="synapse-text-logo" viewBox="0 0 170 50" focusable="false">
-                        <text class="title-ygo" x="4" y="13">YGO</text>
-                        <text class="title-beta" x="169.1" y="13" text-anchor="end">BETA</text>
-                        <text x="0" y="48.875" dy="0 0 0 0 -0.38 0.38" textLength="169" lengthAdjust="spacingAndGlyphs">YNAPSE</text>
-                    </svg>
+                    <span class="synapse-text-logo">
+                        <svg class="synapse-wordmark" viewBox="0 0 170 50" focusable="false">
+                            <text class="title-ygo" x="4" y="13">YGO</text>
+                            <text x="0" y="48.875" dy="0 0 0 0 -0.38 0.38" textLength="169" lengthAdjust="spacingAndGlyphs">YNAPSE</text>
+                        </svg>
+                        <svg viewBox="0 0 170 50" focusable="false">
+                            <text class="title-beta" x="169.1" y="13" text-anchor="end">BETA</text>
+                        </svg>
+                    </span>
                 </span>
             </a>
 
