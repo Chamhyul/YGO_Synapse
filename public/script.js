@@ -1138,8 +1138,7 @@ function refreshAdUnit(slotId) {
  * 현재 활성화된 모드에 맞는 광고들을 갱신합니다.
  */
 function refreshPageAds(mode) {
-    // 사이드바는 항상 갱신 대상 (시간 체크 통과 시)
-    refreshAdUnit('sidebar-ad-container');
+    refreshAdUnit('desktop-right-ad');
 
     // 모바일 앵커 (모바일 환경 확인 후)
     if (document.documentElement.classList.contains('is-mobile-device')) {

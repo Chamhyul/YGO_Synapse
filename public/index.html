@@ -3,6 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
+    <meta name="google-adsense-account" content="ca-pub-2358258042309830">
     <script src="backend/inventory-state.js?v=20261211-artwork-v2" defer></script>
     <script id="card-autocomplete-matching" src="card-name-autocomplete.js?v=20261209-shared-priority" defer></script>
     <script src="backend/supabase.js?v=20261216-search-login-ready" defer></script>
@@ -76,7 +77,7 @@
             document.head.append(usageScript, controllerScript);
         })();
     </script>
-    <link rel="preload" as="script" href="script.js?v=20261216-search-ready" fetchpriority="high">
+    <link rel="preload" as="script" href="script.js?v=20261217-desktop-ad" fetchpriority="high">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
@@ -256,7 +257,7 @@
     <link rel="stylesheet" href="styles/photo-card-ui.css?v=20261130-candidate-strip">
     <link rel="stylesheet" href="styles/search-results.css?v=20261214-location-cleanup">
     <link rel="stylesheet" href="styles/home.css?v=20261216-home-first-paint">
-    <link rel="stylesheet" href="styles/layout.css?v=20261216-semantics">
+    <link rel="stylesheet" href="styles/layout.css?v=20261217-desktop-ad">
     <link rel="stylesheet" href="styles/overlays.css?v=20261215-shell-focus">
     <link rel="stylesheet" href="styles/card-info-sheet.css?v=20261215-stock-remove">
     <link rel="stylesheet" href="styles/quantity-sheet.css?v=20261215-qty-opacity">
@@ -302,13 +303,6 @@
             <span class="app-navi-item__label">보유 현황</span>
         </button>
         <div class="app-sidebar__spacer"></div>
-
-        <!-- 사이드바 광고 슬롯 -->
-        <div id="sidebar-ad-container" class="ad-slot sidebar-ad-slot color-surface-000 color-text-003" hidden>
-            <!-- [AD] sidebar_banner -->
-            <ins class="adsbygoogle" data-ad-client="ca-pub-2358258042309830"
-                data-ad-slot="1729996200" data-ad-format="auto" data-full-width-responsive="true"></ins>
-        </div>
 
         <button type="button" class="ui-button app-navi-item color-navi app-navi-item--sidebar" onclick="switchToMode('settings')" data-mode="settings">
             <i class="material-icons app-navi-item__icon">settings</i>
@@ -2237,6 +2231,11 @@
             </div>
 
         </div>
+        <!-- 승인 전에는 비노출. 본문 오른쪽 여백에만 배치한다. -->
+        <aside id="desktop-right-ad" class="ad-slot desktop-right-ad" aria-label="광고" hidden>
+            <ins class="adsbygoogle" data-ad-client="ca-pub-2358258042309830"
+                data-ad-slot="1729996200"></ins>
+        </aside>
     </main>
 
     <footer id="main-footer" class="app-footer app-content-frame color-text-003">
@@ -2714,7 +2713,7 @@
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
     <script src="registration-lookup.js?v=20261205-catalog-identity" defer></script>
-    <script src="script.js?v=20261216-search-ready" defer></script>
+    <script src="script.js?v=20261217-desktop-ad" defer></script>
     <script src="management-locations.js?v=20261216-semantics" defer></script>
   <template id="manage-location-card">
       <li class="manage-location-card color-surface-001 shape-rounded003 shadow-medium">

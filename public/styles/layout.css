@@ -109,6 +109,7 @@ html.dark-mode .title-beta {
 }
 
 .app-page-content {
+  --app-body-width: 700px;
   width: auto;
   max-width: 100%;
   margin: 30px var(--app-content-gutter) 0;
@@ -394,7 +395,6 @@ html.modal-open.last-sheet-closing:not(.nav-hidden) .app-mobile-dock {
 }
 
 .ad-slot-inline,
-.sidebar-ad-slot,
 .mobile-ad-anchor {
   align-items: center;
   justify-content: center;
@@ -421,12 +421,45 @@ html.modal-open.last-sheet-closing:not(.nav-hidden) .app-mobile-dock {
   margin-top: 30px;
 }
 
-.sidebar-ad-slot {
-  display: flex;
+.desktop-right-ad {
+  display: none;
+}
+
+/* 좌우 여백을 동일하게 두고 본문과 같은 행에서 함께 스크롤한다. */
+@media (min-width: 1366px) and (hover: hover) and (pointer: fine) {
+  html:not(.is-mobile-device) .app-page-content:has(> .desktop-right-ad:not([hidden])) {
+    display: grid;
+    grid-template-columns: 1fr var(--app-body-width) 1fr;
+    align-items: start;
+  }
+
+  #user-sync-status,
+  #app-search-masthead {
+    grid-column: 1 / -1;
+  }
+
+  #app-page-stack {
+    grid-area: 3 / 2;
+  }
+
+  html:not(.is-mobile-device) .desktop-right-ad:not([hidden]) {
+    display: block;
+    grid-area: 3 / 3;
+    margin-left: 24px;
+    width: var(--desktop-ad-width, 160px);
+    height: 600px;
+  }
+}
+
+@media (min-width: 1680px) {
+  .desktop-right-ad {
+    --desktop-ad-width: 300px;
+  }
+}
+
+.desktop-right-ad > .adsbygoogle {
   width: 100%;
-  min-height: 100px;
-  margin: 15px 0;
-  overflow: hidden;
+  height: 100%;
 }
 
 .mobile-ad-anchor {
@@ -441,7 +474,6 @@ html.modal-open.last-sheet-closing:not(.nav-hidden) .app-mobile-dock {
 }
 
 .ad-slot-inline::before,
-.sidebar-ad-slot::before,
 .mobile-ad-anchor::before {
   content: "AD Slot";
   font-size: 0.65rem;
@@ -787,7 +819,7 @@ html.is-mobile-device #auth-capsule-btn:not(.is-logged-in) .auth-text {
 #app-page-stack {
   position: relative;
   width: 100%;
-  max-width: 700px;
+  max-width: var(--app-body-width);
   margin: 0 auto;
   display: flex;
   flex-direction: column;
