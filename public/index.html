@@ -77,7 +77,7 @@
             document.head.append(usageScript, controllerScript);
         })();
     </script>
-    <link rel="preload" as="script" href="script.js?v=20261217-desktop-ad" fetchpriority="high">
+    <link rel="preload" as="script" href="script.js?v=0.40.0" fetchpriority="high">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
@@ -257,7 +257,7 @@
     <link rel="stylesheet" href="styles/photo-card-ui.css?v=20261130-candidate-strip">
     <link rel="stylesheet" href="styles/search-results.css?v=20261214-location-cleanup">
     <link rel="stylesheet" href="styles/home.css?v=20261216-home-first-paint">
-    <link rel="stylesheet" href="styles/layout.css?v=20261217-desktop-ad">
+    <link rel="stylesheet" href="styles/layout.css?v=20261217-synapse-logo">
     <link rel="stylesheet" href="styles/overlays.css?v=20261215-shell-focus">
     <link rel="stylesheet" href="styles/card-info-sheet.css?v=20261215-stock-remove">
     <link rel="stylesheet" href="styles/quantity-sheet.css?v=20261215-qty-opacity">
@@ -444,15 +444,32 @@
 
         <div id="app-search-masthead">
             <a class="app-title-container" href="./" aria-label="YGO Synapse 홈" onclick="event.preventDefault(); switchToMode('home');">
-                <span class="title-ygo">YGO</span>
-                <div class="synapse-logo-container">
-                    <div class="logo-bg-wrapper">
-                        <div class="bg-triangle-top"></div>
-                        <div class="bg-triangle-bottom"></div>
-                    </div>
-                    <span class="synapse-text-logo">SYNAPSE</span>
-                </div>
-                <span class="title-beta">BETA</span>
+                <span class="synapse-logo-container" aria-hidden="true">
+                    <svg width="0" height="0" focusable="false">
+                        <defs>
+                            <!-- 파비콘의 흰 S만 분리하고 반투명 삼각형과 가장자리는 보존한다. -->
+                            <filter id="synapse-initial" color-interpolation-filters="sRGB">
+                                <feColorMatrix type="matrix" values="0 0 0 0 0
+                                    0 0 0 0 0
+                                    0 0 0 0 0
+                                    1.4326 0 0 0 -0.4326" result="letter"/>
+                                <feComponentTransfer in="SourceAlpha" result="opaque">
+                                    <feFuncA type="linear" slope="5" intercept="-4"/>
+                                </feComponentTransfer>
+                                <feComposite in="opaque" in2="letter" operator="in" result="glyph"/>
+                                <feFlood class="synapse-ink" result="ink"/>
+                                <feComposite in="ink" in2="glyph" operator="in" result="paint"/>
+                                <feComposite in="paint" in2="SourceGraphic" operator="over"/>
+                            </filter>
+                        </defs>
+                    </svg>
+                    <img class="synapse-mark" src="/android-chrome-512x512.png" width="74" height="74" alt="">
+                    <svg class="synapse-text-logo" viewBox="0 0 170 50" focusable="false">
+                        <text class="title-ygo" x="4" y="13">YGO</text>
+                        <text class="title-beta" x="169.1" y="13" text-anchor="end">BETA</text>
+                        <text x="0" y="48.875" dy="0 0 0 0 -0.38 0.38" textLength="169" lengthAdjust="spacingAndGlyphs">YNAPSE</text>
+                    </svg>
+                </span>
             </a>
 
             <div class="search-box" role="search" aria-label="카드 검색">
@@ -2713,7 +2730,7 @@
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
     <script src="registration-lookup.js?v=20261205-catalog-identity" defer></script>
-    <script src="script.js?v=20261217-desktop-ad" defer></script>
+    <script src="script.js?v=0.40.0" defer></script>
     <script src="management-locations.js?v=20261216-semantics" defer></script>
   <template id="manage-location-card">
       <li class="manage-location-card color-surface-001 shape-rounded003 shadow-medium">

@@ -1,80 +1,3 @@
-.synapse-text-logo {
-  position: relative;
-  z-index: 2;
-  font-size: 2.6rem;
-  font-weight: 900;
-  color: #000000;
-  letter-spacing: 2px;
-  line-height: 1;
-  transition: var(--transition-colors);
-}
-
-.logo-bg-wrapper {
-  --logo-gradient-start: rgba(0, 150, 136, 0.8);
-  position: absolute;
-  top: 1px;
-  bottom: 1px;
-  left: 0;
-  right: 0;
-  z-index: 1;
-}
-
-.bg-triangle-top,
-.bg-triangle-bottom {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(var(--logo-gradient-direction), var(--logo-gradient-start), color-mix(in srgb, var(--theme-000) 60%, transparent) 50%, transparent);
-}
-
-.bg-triangle-top {
-  --logo-gradient-direction: to right;
-  clip-path: polygon(0 0, 100% 0, 100% 100%);
-}
-
-.bg-triangle-bottom {
-  --logo-gradient-direction: to left;
-  clip-path: polygon(0 0, 100% 100%, 0 100%);
-}
-
-.title-ygo {
-  position: absolute;
-  top: -20px;
-  left: 0;
-  width: 100%;
-  text-align: center;
-  font-size: 1rem;
-  font-weight: 700;
-  color: var(--text-000);
-  letter-spacing: 2px;
-  opacity: 0.8;
-  transition: opacity 0.3s ease, var(--transition-colors);
-}
-
-.title-beta {
-  position: absolute;
-  bottom: -25px;
-  left: 0;
-  width: 100%;
-  text-align: center;
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: #f44336;
-  letter-spacing: 3px;
-  transition: opacity 0.3s ease, var(--transition-colors);
-}
-
-html.dark-mode .synapse-text-logo {
-  color: #ffffff;
-}
-
-html.dark-mode .logo-bg-wrapper {
-  --logo-gradient-start: rgba(77, 182, 172, 0.5);
-}
-
-html.dark-mode .title-beta {
-  color: #ef5350;
-}
-
 /* 앱 셸·내비게이션·헤더·검색 영역 배치·푸터.
  * 앞쪽 좁은 폭 헤더 보정을 포함하여 원래 규칙의 상대 순서를 유지한다.
  * 로고 그래픽과 전역 전환 정책을 포함한다. */
@@ -212,36 +135,23 @@ body.mode-compact #app-search-masthead {
   margin-top: 0;
 }
 
-body.mode-compact .app-title-container {
-  top: 25px;
-  left: 10px;
+/* 모바일은 홈 위치에서 로고 영역 전체를 접는다. */
+html:not(.is-mobile-device) body.mode-compact .app-title-container {
+  top: calc(22px + (var(--search-controls-height, 46px) - 2.6rem) / 2);
+  left: 1px;
   margin-left: 0;
-  width: 3.9rem;
+  width: 58px;
 }
 
 body.mode-compact .search-box {
   top: 22px;
-  left: 80px;
-  width: calc(100% - 90px);
+  left: 62px;
+  width: calc(100% - 72px);
   align-items: flex-start;
 }
 
 body.mode-compact .search-row {
   margin: 0;
-}
-
-body.mode-compact .synapse-logo-container {
-  max-width: 3.9rem;
-  width: 3.9rem;
-}
-
-body.mode-compact .synapse-text-logo {
-  opacity: 0;
-}
-
-body.mode-compact .title-ygo,
-body.mode-compact .title-beta {
-  display: none;
 }
 
 body.mode-compact .search-header-row {
@@ -251,14 +161,80 @@ body.mode-compact .search-header-row {
   margin: 0;
 }
 
+/* 검색 영역의 기존 배치와 전환 기준 높이를 유지한다. */
 .synapse-logo-container {
+  --logo-ink: var(--surface-white);
   position: relative;
-  display: inline-block;
-  max-width: 250px;
-  overflow: hidden;
-  white-space: nowrap;
-  transition: max-width 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), width 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), var(--transition-colors);
-  vertical-align: middle;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 2.6rem;
+  pointer-events: none;
+}
+
+html.dark-mode .synapse-logo-container {
+  --logo-ink: var(--text-000);
+}
+
+.synapse-ink {
+  flood-color: var(--logo-ink);
+  transition-property: flood-color;
+}
+
+.synapse-mark {
+  position: absolute;
+  left: -7px;
+  width: 74px;
+  height: 74px;
+  filter: url("#synapse-initial");
+  transition: all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
+  pointer-events: auto;
+}
+
+.synapse-text-logo {
+  position: absolute;
+  left: 51px;
+  top: calc(50% - 26px);
+  width: 170px;
+  height: 50px;
+  overflow: visible;
+  color: var(--logo-ink);
+  transition: opacity 0.18s ease 0.13s, var(--transition-colors);
+}
+
+.synapse-text-logo text {
+  font: 800 40px Pretendard, sans-serif;
+  text-rendering: geometricPrecision;
+  fill: currentColor;
+}
+
+.synapse-text-logo text:not(.title-beta) {
+  filter:
+    drop-shadow(0 0 1px color-mix(in srgb, var(--theme-000) 75%, transparent))
+    drop-shadow(0 0 2.5px color-mix(in srgb, var(--theme-000) 45%, transparent))
+    drop-shadow(0 0 5px color-mix(in srgb, var(--theme-000) 30%, transparent));
+}
+
+.synapse-text-logo .title-ygo,
+.synapse-text-logo .title-beta {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 2px;
+}
+
+.synapse-text-logo .title-beta {
+  fill: var(--red);
+}
+
+html:not(.is-mobile-device) body.mode-compact .synapse-mark {
+  left: calc(50% - 25px);
+  width: 50px;
+  height: 50px;
+}
+
+html:not(.is-mobile-device) body.mode-compact .synapse-text-logo {
+  opacity: 0;
+  transition-delay: 0s;
 }
 
 .app-sidebar {
@@ -1399,35 +1375,6 @@ html.is-mobile-device body.mode-compact #app-search-masthead {
 /* 기존 모바일 compact 본문의 컨테이닝 블록 동작은 유지한다. */
 html.is-mobile-device body.mode-compact .app-page-content {
   transform: none;
-}
-
-/* 홈 이탈 중에도 로고 위치·크기를 유지하여 헤더 이동·축소를 방지한다. */
-html.is-mobile-device body .app-title-container {
-  position: absolute;
-  top: 30px;
-  left: 50%;
-  width: 220px;
-  margin-left: -110px;
-}
-
-html.is-mobile-device body .synapse-logo-container {
-  width: 186px;
-  max-width: 186px;
-  text-align: center;
-}
-
-html.is-mobile-device body .synapse-text-logo {
-  opacity: 1;
-}
-
-html.is-mobile-device body .title-ygo {
-  display: block;
-  opacity: 0.8;
-}
-
-html.is-mobile-device body .title-beta {
-  display: block;
-  opacity: 1;
 }
 
 /* 즉시 이동 중에도 모바일 검색과 등록 행 추가 버튼·펼쳐진 수량 영역은 자체 전환을 유지한다. */

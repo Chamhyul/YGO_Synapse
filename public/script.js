@@ -85,7 +85,7 @@ if (!window.YgoDiscordPopup?.isCallback && typeof firebase !== 'undefined' && fi
     appCheck.activate(provider, true);
 }
 
-const CLIENT_VERSION = "ver. 0.33.1";
+const CLIENT_VERSION = "ver. 0.40.0";
 
 const STORAGE_KEY = 'yugioh_spreadsheet_id';
 const RECENT_KEY = 'recent_card_searches';
