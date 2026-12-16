@@ -20,7 +20,7 @@
 
 - 편집·통합 검증 원본은 기존 `YGO_Synapse` 저장소 하나다. 기존 미커밋 변경·UI 수정과 `card-service/src/`의 모듈 경계를 보존한다.
 - 개발·검증은 이 저장소에서만 진행한다. 별도 `YGO_Synapse_Service`·`YGO_Synapse_Cards` 복제본과 `main-service/`·분리 게시 템플릿은 현재 구성에 포함하지 않으며, 별도 승인 없이 재생성·동기화하지 않는다. `card-service/src/`와 Functions용 생성 패키지는 현행 모듈이므로 유지한다.
-- 확정 이전 방향은 Supabase(PostgreSQL)이며 프론트엔드 편집·실행 원본은 `public/` 하나다.5005는 같은 원본과 Supabase 시험 API를 사용한다. 미연결 기능의 기존 Firebase·RTDB 구현은 보존하고 실제 인증·Storage·관리자 등의 연결은 기능별로 진행한다. [개발 가이드](docs/Development/guide_development.md)의 현재 연결 경계와 [기존 사용자 저장소 계약](docs/Data/guide_user_storage.md)을 구분한다.
+- 운영 데이터는 Supabase(PostgreSQL)에 저장하며 프론트엔드 편집·실행 원본은 `public/` 하나다. 5005는 같은 원본과 시험 API, 로컬 보유 DB를 사용한다. Firebase Auth·UID·App Check·Hosting·Storage와 미연결 기능의 기존 Firebase·RTDB 구현을 보존한다. [개발 가이드](docs/Development/guide_development.md)의 현재 연결 경계와 [구형 저장소 계약](docs/Data/guide_user_storage.md)을 구분한다.
 - 첫 운영 전환부터 기존 전체 기능·API·데이터 호환을 유지한다. 부분 이전 상태를 운영 완료로 처리하지 않는다. 파일 수정 승인은 DB 생성·데이터 이전·IAM·배포 승인이 아니다.
 
 ## 문서 역할과 분야별 기준
@@ -29,11 +29,12 @@
 
 | 분야 | 확인 문서·범위 |
 |---|---|
-| 개발 | [개발 가이드](docs/Development/guide_development.md): 구조·실행·포트·로컬/운영 접속·설정/시크릿·인증/세션/관리자/가입·검증/팔레트. [Docker 가이드](docs/Development/guide_docker.md): 로컬 호스팅·자동 테스트·데이터 보존 |
+| 개발 | [개발 가이드](docs/Development/guide_development.md): 구조·실행·포트·로컬/운영 접속·설정/시크릿·인증/세션/관리자/가입·검증. [Docker 가이드](docs/Development/guide_docker.md): 로컬 호스팅·자동 테스트·데이터 보존 |
 | 보안 | [보안 개선 가이드](docs/Development/guide_security.md): 개선 목표·유지할 동작·대상별 이유와 수단·단계별 완료 기준 |
-| UI | [디자인 가이드](docs/UI/guide_design.md): 디자인·CSS 책임/정비·접근성·검증. [Design.md](docs/UI/Design.md): 토큰·조합·화면별 사양과 조회용 구현값. 구현 조회값을 전역 규격으로 확대하지 않음 |
-| 데이터 | [사용자 저장소 설계](docs/Data/guide_user_storage.md): 같은 프로젝트의 Firestore·RTDB 역할과 호환 조건. [데이터 가이드](docs/Data/guide_data.md): 카드/인벤토리 저장·변환·버전·식별자·조회/동시성·데이터 보존 |
-| 일러스트 | [일러스트 가이드](docs/Illustrations/guide_illustration.md): 잠정 CIID·수집/매핑·증분 동기화·경로/제공·운영 경계 |
+| UI | [디자인 가이드](docs/UI/guide_design.md): 디자인·CSS 책임/정비·접근성·검증·팔레트. [Design.md](docs/UI/Design.md): 공통 적용 원칙·화면별 사양과 예외. [팔레트](docs/UI/Design.md#palette)에서 토큰·조합·형태 확인. 구현 조회값을 전역 규격으로 확대하지 않음 |
+| 데이터 | [데이터 가이드](docs/Data/guide_data.md)에서 카드 모듈·인벤토리·입출력·동시성을, [카드 API 가이드](docs/API/guide_card_api.md)에서 제삼자 조회·키 관리를 확인한다. |
+| 운영·복구 | [배포·복구](docs/Development/guide_user_storage_deployment.md)와 [클라우드 인증](docs/Development/guide_cloud_auth.md)은 현행 운영 기준이다. [구형 Firebase 계약](docs/Data/guide_user_storage.md)은 보관 자료와 호환 검사에 사용한다. |
+| 일러스트 | [일러스트 가이드](docs/Illustrations/guide_illustration.md): 공식 CIID·지역별 판본·WebP 배포·호환 경로 |
 | 사진 검색 | [사진 검색 가이드](docs/PhotoSearch/guide_photo_search.md): 현재 Draw2 처리·입출력/자원·검색/등록 연결·실험 평가와 서비스 검증 구분 |
 | 공개·고지 | [공개 가이드](docs/Publication/guide_publication.md): 원본/웹 고지·생성·운영 소스/스테이징·공개 경로/검증 |
 
