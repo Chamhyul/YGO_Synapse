@@ -1,5 +1,4 @@
 'use strict';
-const { load } = require('cheerio');
 const deck = require('../../functions/scrapers/deckScraper.js');
 const { requestProduction } = require('../../functions/services/publicReadTransport.js');
 const photoBodyLimit = 2 * 1024 * 1024;
@@ -23,7 +22,8 @@ function createDeckSource(fetchImpl=fetch) {
     }
     return Buffer.concat(chunks).toString('utf8');
   }
-  const options={loadHtml,parseHtml:load};
+  // 덱 HTML을 실제로 받은 경우에만 파서를 로드한다. 이후 호출은 Node 모듈 캐시를 사용한다.
+  const options={loadHtml,parseHtml:html=>require('cheerio').load(html)};
   return {
     async search(code,locale) {
       if (!/^[a-z0-9_-]{1,64}$/i.test(code||'') || !['ko','ja','ae','cn','en','de','fr','it','es','pt'].includes(locale)) throw fail('INVALID_QUERY',400);

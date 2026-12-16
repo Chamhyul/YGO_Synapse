@@ -9,6 +9,26 @@ const norm = value => String(value).replace(/\s+/g, '').toLowerCase();
 const appSource = fs.readFileSync(path.join(__dirname, '../public/script.js'), 'utf8');
 const backendSource = fs.readFileSync(path.join(__dirname, '../public/backend/supabase.js'), 'utf8');
 
+test('검색 준비는 익명으로 한 번만 요청하고 실패해도 다음 검색을 막지 않는다', async () => {
+    let now = 0;
+    const calls = [];
+    const context = vm.createContext({
+        performance: { now: () => now }, AbortSignal,
+        fetch: async (url, options) => { calls.push({ url, options }); throw Error('offline'); },
+    });
+    vm.runInContext(backendSource.slice(backendSource.indexOf('let lastSearchWarmup'), backendSource.indexOf('function readAuthEnvironment')), context);
+    assert.equal(context.prepareSearchServer(), undefined);
+    context.prepareSearchServer();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, '/api/v2/environment?prepare=search');
+    assert.equal(calls[0].options.credentials, 'omit');
+    assert.equal(calls[0].options.referrerPolicy, 'no-referrer');
+    assert.equal(calls[0].options.headers, undefined);
+    now = 60001;
+    context.prepareSearchServer();
+    assert.equal(calls.length, 2);
+});
+
 function fixture(names = [], numbers = [], owned = []) {
     const context = vm.createContext({ CatalogFilters, URLSearchParams, normalizeStr: norm, searchSequence: 1,
         findCidByNameOrNo: () => null, getCardNameByNumber: () => '', cidMetaMemoryCache: new Map(),

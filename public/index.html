@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <script src="backend/inventory-state.js?v=20261211-artwork-v2" defer></script>
     <script id="card-autocomplete-matching" src="card-name-autocomplete.js?v=20261209-shared-priority" defer></script>
-    <script src="backend/supabase.js?v=20261216-management-cleanup" defer></script>
+    <script src="backend/supabase.js?v=20261216-search-login-ready" defer></script>
     <!-- 기존 OAuth 복귀 주소는 유지하고, 팝업만 일반 앱 부팅 전에 분리한다. -->
     <script>
         (function () {
@@ -76,7 +76,7 @@
             document.head.append(usageScript, controllerScript);
         })();
     </script>
-    <link rel="preload" as="script" href="script.js?v=20261216-management-cleanup" fetchpriority="high">
+    <link rel="preload" as="script" href="script.js?v=20261216-search-ready" fetchpriority="high">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
@@ -158,9 +158,72 @@
     <script defer src="/__/firebase/13.0.0/firebase-app-check-compat.js"></script>
     <script defer src="/__/firebase/init.js"></script>
     <script src="auth-bootstrap.js?v=3-discord-popup" defer></script>    </template>
+    <script>
+        // 앱 초기화 전에 파일만 받는다. 환경 확인과 SDK 실행은 기존 인증 모듈이 맡는다.
+        (() => {
+            if (window.YgoDiscordPopup?.isCallback || window.firebase) return;
+            const production = ['ygo-synapse.web.app', 'ygo-synapse.firebaseapp.com'].includes(location.hostname);
+            if (!production && document.documentElement.dataset.localCardCandidates !== '1') return;
+            const template = document.querySelector('template[data-unconnected-service="firebase-auth"]');
+            for (const script of template.content.querySelectorAll('script[src^="/__/firebase/"]')) {
+                const link = document.createElement('link');
+                link.rel = 'preload';
+                link.as = 'script';
+                link.href = script.getAttribute('src');
+                document.head.append(link);
+            }
+        })();
+    </script>
 
 
     <title>YGO 시냅스 - 유희왕 카드 관리 시스템</title>
+    <link rel="canonical" href="https://ygo-synapse.web.app/">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "WebSite",
+          "@id": "https://ygo-synapse.web.app/#website",
+          "url": "https://ygo-synapse.web.app/",
+          "name": "YGO Synapse",
+          "alternateName": "YGO 시냅스",
+          "inLanguage": "ko-KR"
+        },
+        {
+          "@type": "WebPage",
+          "@id": "https://ygo-synapse.web.app/#webpage",
+          "url": "https://ygo-synapse.web.app/",
+          "name": "YGO 시냅스 - 유희왕 카드 관리 시스템",
+          "inLanguage": "ko-KR",
+          "isPartOf": {
+            "@id": "https://ygo-synapse.web.app/#website"
+          },
+          "mainEntity": {
+            "@id": "https://ygo-synapse.web.app/#app"
+          }
+        },
+        {
+          "@type": "WebApplication",
+          "@id": "https://ygo-synapse.web.app/#app",
+          "url": "https://ygo-synapse.web.app/",
+          "name": "YGO Synapse",
+          "alternateName": "YGO 시냅스",
+          "inLanguage": "ko-KR",
+          "description": "YGO Synapse는 유희왕 오피셜 카드게임의 실물 카드를 검색하고 등록하여 보유 수량, 레어도, 보관 위치 등을 관리할 수 있는 비공식 웹 애플리케이션입니다.",
+          "featureList": [
+            "카드 검색 및 등록",
+            "사진으로 카드 검색",
+            "팩 단위 일괄 등록",
+            "Yu-Gi-Oh! NEURON 덱 불러오기",
+            "보관 위치 관리 및 카드 이동",
+            "보유 현황 및 통계 확인",
+            "보유 데이터 내보내기"
+          ]
+        }
+      ]
+    }
+    </script>
     <meta name="description"
         content="유희왕 오피셜 카드게임에서 사용하는 실물 유희왕 카드의 효율적인 관리를 보조하는 웹 애플리케이션입니다. 사용자가 보유한 카드들을 전산화하여 등록하는 것으로 보다 빠르고 편하게 실물 카드를 관리할 수 있게 해줍니다.">
     <meta name="keywords" content="유희왕, 유희왕 카드, 카드 관리, 유희왕 카드 리스트, YGO Synapse, 유희왕 시냅스, 실물 카드 관리, 유희왕 덱 관리">
@@ -192,7 +255,7 @@
     <link rel="stylesheet" href="styles/search.css?v=20261215-shell-focus">
     <link rel="stylesheet" href="styles/photo-card-ui.css?v=20261130-candidate-strip">
     <link rel="stylesheet" href="styles/search-results.css?v=20261214-location-cleanup">
-    <link rel="stylesheet" href="styles/home.css?v=20261125-shared-css">
+    <link rel="stylesheet" href="styles/home.css?v=20261216-home-first-paint">
     <link rel="stylesheet" href="styles/layout.css?v=20261216-semantics">
     <link rel="stylesheet" href="styles/overlays.css?v=20261215-shell-focus">
     <link rel="stylesheet" href="styles/card-info-sheet.css?v=20261215-stock-remove">
@@ -218,6 +281,8 @@
             var hash = window.location.hash.substring(1).split('?')[0];
             if (hash && hash !== 'home') {
                 document.body.classList.add('mode-compact');
+            } else if (!window.YgoDiscordPopup?.isCallback && !location.search) {
+                document.body.classList.add('home-first-paint');
             }
         })();
     </script>
@@ -427,7 +492,8 @@
                         <h2 id="home-intro-title" class="visually-hidden">서비스 안내</h2>
                         <p>
                             유희왕 오피셜 카드게임에서 사용하는 실물 유희왕 카드의 효율적인 관리를 보조하는 웹 애플리케이션입니다.<br>
-                            사용자가 보유한 카드들을 전산화하여 등록하는 것으로 보다 빠르고 편하게 실물 카드를 관리할 수 있게 해줍니다.
+                            사용자가 보유한 카드들을 전산화하여 등록하는 것으로 보다 빠르고 편하게 실물 카드를 관리할 수 있게 해줍니다.<br>
+                            <a class="ui-link color-text-theme color-highlight-theme" href="/landing/">YGO Synapse 서비스 소개</a>
                         </p>
                         <p class="color-text-002">
                             저장된 데이터는 서비스 제공만을 위해 사용되며, 제 3자에 제공되는 등의 행위는 일체 없습니다.<br>
@@ -2648,7 +2714,7 @@
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
     <script src="registration-lookup.js?v=20261205-catalog-identity" defer></script>
-    <script src="script.js?v=20261216-management-cleanup" defer></script>
+    <script src="script.js?v=20261216-search-ready" defer></script>
     <script src="management-locations.js?v=20261216-semantics" defer></script>
   <template id="manage-location-card">
       <li class="manage-location-card color-surface-001 shape-rounded003 shadow-medium">

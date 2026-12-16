@@ -265,6 +265,29 @@ test('5005의 로컬 사진 검출 워커에만 실행 권한을 부여한다', 
   for (const [pathname] of workers) assert.doesNotMatch(await scriptPolicy(pathname, 'localhost:5060'), /unsafe-eval/);
 });
 
+test('검색 준비는 검색과 동일한 시험 서버의 공개 환경만 요청한다', async t => {
+  const saved = { TRANSITION_LOCAL_INVENTORY: process.env.TRANSITION_LOCAL_INVENTORY, TRANSITION_ENV: process.env.TRANSITION_ENV };
+  process.env.TRANSITION_LOCAL_INVENTORY = '1';
+  process.env.TRANSITION_ENV = 'local';
+  let f;
+  try {
+    f = await fixture(t, undefined, undefined, 'https://firebase-login---ygo-supabase-transition-e4pt3uwcya-du.a.run.app');
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+  const local = await fetch(f.origin + '/api/v2/environment');
+  assert.equal(local.headers.get('X-Local-Inventory'), '1');
+  assert.equal(f.requests.length, 0);
+  await fetch(f.origin + '/api/v2/environment?prepare=search', {headers: {cookie:'fixture', 'x-firebase-appcheck':'fixture'}});
+  await fetch(f.origin + '/api/v2/search?q=test');
+  const [warmup, search] = f.requests;
+  assert.equal(warmup.url.href, search.url.origin + '/api/v2/environment');
+  assert.deepEqual(Object.keys(warmup.options.headers), ['Accept']);
+});
+
 test('검색·이미지·health 요청은 고정 시험 API로만 연결한다', async t => {
   const f = await fixture(t, (url) => url.pathname.endsWith('.webp')
     ? new Response(new Uint8Array([0, 1, 255]), { headers: { 'Content-Type': 'image/webp', 'Cache-Control': 'private,no-store' } })

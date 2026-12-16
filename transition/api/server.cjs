@@ -1,4 +1,6 @@
 'use strict';
+const { performance } = require('node:perf_hooks');
+const moduleStart = performance.now();
 const { readPublicNotices } = require('./notices.cjs');
 const { createPackPreviewDatabase } = require('./pack-preview-db.cjs');
 const http = require('node:http');
@@ -8,7 +10,7 @@ const { gzip, brotliCompress, constants } = require('node:zlib');
 const { readFile } = require('node:fs/promises');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
-const { performance } = require('node:perf_hooks');
+const { once } = require('node:events');
 const gzipJson = promisify(gzip);
 const brotliJson = promisify(brotliCompress);
 const jsonBrotliOptions = { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } };
@@ -121,6 +123,10 @@ async function readBody(req, maxBytes = 16384) {
   try { const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(!body||typeof body!=='object'||Array.isArray(body))throw Error();return body; }
   catch (_) { throw Object.assign(Error('INVALID_COMMAND'), { status: 400 }); }
 }
+function createCatalogDatabase(config) {
+  return createDatabase(config.databaseUrl, config.poolMax, config.databaseRole, {prepareCatalog:true});
+}
+
 function createServer({ config, database, authentication, repository, loadNotices = readPublicNotices, readSheet = readPublicSheet,
   deckSource=createDeckSource(), classifyPhoto=analyzePhoto, membershipWriter, cardDetailNow=()=>performance.now(),
   packPreviewDatabase, previewInventoryDatabase, artworkAssets, readArtworkObject,
@@ -133,7 +139,7 @@ function createServer({ config, database, authentication, repository, loadNotice
   if (previewFirebase && (!previewInventoryDatabase?.ensureUser || membershipWriter)) {
     throw Error('PREVIEW_FIREBASE_REQUIRES_ISOLATED_DATA');
   }
-  database ||= createDatabase(config.databaseUrl, config.poolMax, config.databaseRole, {prepareCatalog:true});
+  database ||= createCatalogDatabase(config);
   authentication ||= createAuthentication(config);
   repository ||= createRepository(previewInventoryDatabase ? previewInventoryDatabase.bind(database) : database);
   const assetFor = ({ cid, id, locale, ciid }) => {
@@ -567,34 +573,86 @@ function createServer({ config, database, authentication, repository, loadNotice
   server.headersTimeout=15000; server.requestTimeout=20000;
   return { server, database, close: async()=>{ await new Promise(resolve=>server.close(resolve)); await database.close(); } };
 }
-async function start() {
-  const config=configuration();
-  const readArtworkObject=createArtworkObjectReader(config);
-  const artworkAssets=await loadArtworkAssets(config,readArtworkObject);
-  const writer=config.membershipDatabaseUrl ? createDatabase(config.membershipDatabaseUrl,2,undefined,{prepareMembership:true}) : null;
-  const membershipWriter=writer ? {database:writer,providers:createMembershipProviders({database:writer,discord:config.discord})} : undefined;
-  const packPreviewDatabase=createPackPreviewDatabase(config.environment,process.env.TRANSITION_PACK_PREVIEW_DB);
-  const previewInventoryDatabase=createPreviewInventoryDatabase(config,process.env.TRANSITION_PREVIEW_INVENTORY_DB);
-  const app=createServer({config,membershipWriter,packPreviewDatabase,previewInventoryDatabase,artworkAssets,readArtworkObject});
-  async function ready(){
-    await packPreviewDatabase?.ready();
-    await previewInventoryDatabase?.ready();
-    await app.database.ready();
-    if(writer){
-      const {rows:[role]}=await writer.pool.query(`select rolsuper,rolbypassrls,
-        pg_has_role(current_user,'synapse_membership_writer','usage') as writer,
-        has_table_privilege(current_user,'app.inventory_items','SELECT,INSERT,UPDATE,DELETE') as inventory
-        from pg_roles where rolname=current_user`);
-      if(!role?.writer || role.rolsuper || role.rolbypassrls || role.inventory)throw Error('멤버십 DB 계정 권한을 확인해 주세요.');
+
+async function verifyMembershipWriter(writer) {
+  const {rows:[role]}=await writer.pool.query(`select rolsuper,rolbypassrls,
+    pg_has_role(current_user,'synapse_membership_writer','usage') as writer,
+    has_table_privilege(current_user,'app.inventory_items','SELECT,INSERT,UPDATE,DELETE') as inventory
+    from pg_roles where rolname=current_user`);
+  if(!role?.writer || role.rolsuper || role.rolbypassrls || role.inventory)throw Error('멤버십 DB 계정 권한을 확인해 주세요.');
+}
+
+// 기동 시 한 번만 실행한다. 다른 작업이 실패해도 진행 중인 연결과 검증이 끝난 뒤 정리한다.
+async function prepareStartup({database,writer,packPreviewDatabase,previewInventoryDatabase,loadArtwork}, phases) {
+  async function run(name, work) {
+    const start = performance.now();
+    const phase = {startMs:Math.round(start)};
+    phases[name] = phase;
+    try {
+      return await work();
+    } catch (error) {
+      phase.failed = true;
+      throw error;
+    } finally {
+      phase.durationMs = Math.round(performance.now()-start);
     }
   }
-  async function close(){await app.close();await writer?.close();await packPreviewDatabase?.close();await previewInventoryDatabase?.close();}
-  ready().then(()=>app.server.listen(config.port,'0.0.0.0',()=>process.stdout.write('전환 API 준비 완료\n')))
-    .catch(async()=>{process.stderr.write('전환 DB 연결 또는 스키마를 확인해 주세요.\n');process.exitCode=1;await close();});
-  for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>close().then(()=>process.exit(0)));
+  // Storage 모듈의 동기 로딩 전에 DB 연결부터 시작한다.
+  const checks = [run('catalog', () => database.ready())];
+  if (writer) checks.push(run('membership', () => verifyMembershipWriter(writer)));
+  if (packPreviewDatabase) checks.push(run('packs', () => packPreviewDatabase.ready()));
+  if (previewInventoryDatabase) checks.push(run('inventory', () => previewInventoryDatabase.ready()));
+  const results = await Promise.allSettled([run('artwork', loadArtwork), ...checks]);
+  const failure = results.find(result => result.status === 'rejected');
+  if (failure) throw failure.reason;
+  return results[0].value;
 }
-if (require.main === module) start().catch(()=>{
-  process.stderr.write('전환 API 설정 또는 일러스트 매니페스트를 확인해 주세요.\n');
-  process.exitCode=1;
-});
-module.exports={createServer};
+
+async function start() {
+  const phases = {modules:{startMs:Math.round(moduleStart),durationMs:Math.round(performance.now()-moduleStart)}};
+  const report = success => process.stdout.write(JSON.stringify({
+    event:'api_startup_timing', success, totalMs:Math.round(performance.now()), phases,
+  })+'\n');
+  let database, writer, packPreviewDatabase, previewInventoryDatabase, app;
+  async function close() {
+    // 진행 중인 요청을 먼저 마친 뒤 보조 연결을 닫는다.
+    try {
+      if (app) await app.close();
+      else await database?.close();
+    } finally {
+      await Promise.allSettled([writer?.close(), packPreviewDatabase?.close(), previewInventoryDatabase?.close()]);
+    }
+  }
+  try {
+    const config=configuration();
+    const readArtworkObject=createArtworkObjectReader(config);
+    database=createCatalogDatabase(config);
+    writer=config.membershipDatabaseUrl ? createDatabase(config.membershipDatabaseUrl,2,undefined,{prepareMembership:true}) : null;
+    packPreviewDatabase=createPackPreviewDatabase(config.environment,process.env.TRANSITION_PACK_PREVIEW_DB);
+    previewInventoryDatabase=createPreviewInventoryDatabase(config,process.env.TRANSITION_PREVIEW_INVENTORY_DB);
+    const artworkAssets=await prepareStartup({
+      database, writer, packPreviewDatabase, previewInventoryDatabase,
+      loadArtwork:()=>loadArtworkAssets(config,async object=>{
+        const start=performance.now();
+        try { return await readArtworkObject(object); }
+        finally { phases.artworkRead={startMs:Math.round(start),durationMs:Math.round(performance.now()-start)}; }
+      }),
+    }, phases);
+    const startServer=performance.now();
+    const membershipWriter=writer ? {database:writer,providers:createMembershipProviders({database:writer,discord:config.discord})} : undefined;
+    app=createServer({config,database,membershipWriter,packPreviewDatabase,previewInventoryDatabase,artworkAssets,readArtworkObject});
+    app.server.listen(config.port,'0.0.0.0');
+    await once(app.server,'listening');
+    phases.listen={startMs:Math.round(startServer),durationMs:Math.round(performance.now()-startServer)};
+    for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>close().then(()=>process.exit(0)));
+    process.stdout.write('전환 API 준비 완료\n');
+    report(true);
+  } catch {
+    report(false);
+    process.stderr.write('전환 API 설정, 일러스트 매니페스트, DB 연결 및 권한을 확인해 주세요.\n');
+    process.exitCode=1;
+    await close();
+  }
+}
+if (require.main === module) void start();
+module.exports={createServer,prepareStartup};

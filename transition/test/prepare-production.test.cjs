@@ -54,11 +54,18 @@ test('Hosting은 기존 경로를 유지하고 운영 API 리비전으로만 연
   assert.throws(() => configuration({ ...settings, TRANSITION_ENV: 'prod' }));
 });
 
-test('Cloud Run 시작 점검은 DB 준비 후 열리는 API 포트를 확인한다', () => {
+test('Cloud Run은 DB 준비 후 열리는 API 포트를 1초마다 최대 60초간 확인한다', () => {
   const [container] = plan.api.spec.template.spec.containers;
   assert.deepEqual(container.startupProbe, {
-    tcpSocket: { port: container.ports[0].containerPort }, periodSeconds: 5, failureThreshold: 12,
+    tcpSocket: { port: container.ports[0].containerPort }, periodSeconds: 1, timeoutSeconds: 1, failureThreshold: 60,
   });
+});
+
+test('운영 API는 기본 자원과 인스턴스 상한을 유지하고 기동 시 CPU를 부스트한다', () => {
+  const { metadata, spec } = plan.api.spec.template;
+  assert.equal(metadata.annotations['run.googleapis.com/startup-cpu-boost'], 'true');
+  assert.equal(metadata.annotations['autoscaling.knative.dev/maxScale'], '1');
+  assert.deepEqual(spec.containers[0].resources.limits, { cpu: '1', memory: '256Mi' });
 });
 
 test('Job은 폐기한 DB 연결을 만들지 않고 여섯 SQL 전용 연결의 검사를 통과한다', () => {

@@ -445,7 +445,10 @@ function createLocalPreview({
         res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Firebase-AppCheck' }); return res.end();
       }
       if (!['GET', 'POST'].includes(req.method)) return json(405, 'METHOD_NOT_ALLOWED');
-      if (inventory?.handles(url.pathname)) {
+      // 검색 준비만 실제 목록 검색과 같은 시험 API로 보낸다. 인증 환경은 계속 로컬에서 처리한다.
+      const searchWarmup = req.method === 'GET' && url.pathname === '/api/v2/environment'
+        && url.search === '?prepare=search' && !req.headers.authorization;
+      if (!searchWarmup && inventory?.handles(url.pathname)) {
         if (url.pathname === '/api/v2/environment') res.setHeader('X-Local-Inventory', '1');
         return inventory.dispatch(req, res);
       }
@@ -491,7 +494,7 @@ function createLocalPreview({
         if (!photoCardNames) headers.Origin = photo ? productionPhotoOrigin : previewRequestOrigin;
       }
       // Hosting은 /api/**만 원격 API로 제공하므로 health는 공개 환경 경로로 확인한다.
-      const upstreamPath = photoCardNames ? registrationCatalogPath : photoAuthAsset || (url.pathname === '/healthz' ? '/api/v2/environment' : url.pathname + (firebaseAsset||photo?'':url.search));
+      const upstreamPath = photoCardNames ? registrationCatalogPath : photoAuthAsset || (searchWarmup || url.pathname === '/healthz' ? '/api/v2/environment' : url.pathname + (firebaseAsset||photo?'':url.search));
       remoteController = new AbortController();
       remoteDeadline = setTimeout(() => remoteController.abort(new DOMException('Preview API timeout', 'TimeoutError')), photo?45000:25000);
       res.once('close', cancelRemote);

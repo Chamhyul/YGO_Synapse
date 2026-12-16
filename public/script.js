@@ -1374,6 +1374,7 @@ async function initApp() {
         let isSearchComposing = false;
         let searchEditPending = false;
         const handleFocusOrClick = () => {
+            globalThis.AppBackend?.prepareSearchServer?.();
             if (searchEditPending || document.getElementById('custom-dropdown')?._catalogIndexPending) return;
             const val = searchInput.value.trim();
             if (isSearchComposing && !val) return;
@@ -2012,6 +2013,7 @@ function setModePanelActive(element, active) {
 }
 
 function setActivePage(page) {
+    document.body.classList.remove('home-first-paint');
     document.querySelectorAll('#app-page-stack > .content-section').forEach(section => {
         setViewActive(section, section === page);
     });
@@ -12772,6 +12774,7 @@ function openMobileSearch() {
     const overlay = document.getElementById('mobile-search-overlay');
     const input = document.getElementById('mobile-card-search');
     if (!overlay || !input) return;
+    globalThis.AppBackend?.prepareSearchServer?.();
     cancelAnimationFrame(mobileSearchOpenFrame);
     clearTimeout(mobileSearchCloseTimer);
 

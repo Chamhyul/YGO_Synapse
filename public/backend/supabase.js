@@ -1286,6 +1286,7 @@ function prepareFirebaseSdkDownloads(){
   !hasDefaultFirebaseApp(sdk) && firebaseScripts.config,
  ];
  for(const path of paths)if(path&&!preloadedFirebaseScripts.has(path)){
+  if(document.querySelector?.(`link[rel="preload"][as="script"][href="${path}"]`))continue;
   const link=document.createElement('link');link.rel='preload';link.as='script';link.href=path;
   preloadedFirebaseScripts.add(path);document.head.append(link);
  }
@@ -1783,7 +1784,21 @@ function observeFirebaseAuth(auth, environmentReady){
   openFirebaseSession(user).catch(()=>{});
  });
 }
+// 운영에서는 첫 인증 환경 조회도 검색과 같은 서버에 도달한다.
+let lastSearchWarmup = -Infinity;
+function prepareSearchServer(){
+ const now=performance.now();
+ if(now-lastSearchWarmup<60000)return;
+ lastSearchWarmup=now;
+ try{
+  fetch('/api/v2/environment?prepare=search',{
+   credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',
+   signal:AbortSignal.timeout(5000),
+  }).then(response=>response.body?.cancel()).catch(()=>{});
+ }catch(_){} // 사전 요청과 무관하게 입력과 검색은 계속한다.
+}
 function readAuthEnvironment(){
+ if(productionHost)lastSearchWarmup=performance.now();
  return fetch('/api/v2/environment',{signal:AbortSignal.timeout(30000)}).then(async response=>response.ok
   ? {...await response.json(),localInventory:!productionHost && response.headers?.get?.('X-Local-Inventory')==='1'}:null).catch(()=>null);
 }
@@ -1999,7 +2014,7 @@ root.AppBackend = Object.freeze({
   publicRefresh: false,
  }),
  syncOnboarding, readNoticesStorageKey, syncReadNotices, fetchNotices: () => client.dispatch('getNotices'),
- ready: client.ready, request: client.dispatch, initAuth, prepareSignIn, signIn, retrySignIn, signOut, refreshInitialData, notifyUnavailable,
+ ready: client.ready, request: client.dispatch, initAuth, prepareSignIn, prepareSearchServer, signIn, retrySignIn, signOut, refreshInitialData, notifyUnavailable,
  finishRegistration:client.loginFirebase,
  get inventoryState(){return {phase:client.store.root.session.phase,uid:client.store.root.session.uid,revision:client.state.profile?.revision,generation:client.state.generation,inventoryState:client.state.inventoryState};},
  getInventoryRarityLabel:client.inventoryRarityLabel,

@@ -9,6 +9,17 @@
   font-size: 0.95rem;
 }
 
+/* 첫 화면의 본문 높이를 미리 확보한다. 활성화 전에는 inert와
+   비활성 페이지의 visibility를 유지하고 공개 안내만 먼저 그린다. */
+.home-first-paint #app-page-home {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.home-first-paint #app-page-home .home-intro {
+  visibility: visible;
+}
+
 /* 좁은 데스크톱에서는 홈 본문만 가로 스크롤하고 모바일 너비는 유지한다. */
 html:not(.is-mobile-device) .home-page.active {
   overflow-x: auto;

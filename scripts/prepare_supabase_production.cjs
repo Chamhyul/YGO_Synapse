@@ -78,7 +78,10 @@ function prepare(input, hosting) {
       'run.googleapis.com/invoker-iam-disabled': 'true',
     } },
     spec: { template: {
-      metadata: { annotations: { 'autoscaling.knative.dev/maxScale': '1' } },
+      metadata: { annotations: {
+        'autoscaling.knative.dev/maxScale': '1',
+        'run.googleapis.com/startup-cpu-boost': 'true',
+      } },
       spec: {
         serviceAccountName: `synapse-transition-prod@${project}.iam.gserviceaccount.com`,
         containerConcurrency: 8, timeoutSeconds: 60,
@@ -86,7 +89,7 @@ function prepare(input, hosting) {
           image: image('supabase-transition/api', input.apiImageDigest),
           ports: [{ containerPort: 8080 }],
           resources: { limits: { cpu: '1', memory: '256Mi' } },
-          startupProbe: { tcpSocket: { port: 8080 }, periodSeconds: 5, failureThreshold: 12 },
+          startupProbe: { tcpSocket: { port: 8080 }, periodSeconds: 1, timeoutSeconds: 1, failureThreshold: 60 },
           env: [...env({
             TRANSITION_ENV: 'production',
             TRANSITION_AUTH_MODE: 'firebase',
