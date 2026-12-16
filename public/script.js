@@ -1340,6 +1340,7 @@ function checkLegacyMigrationQuery() {
  * 애플리케이션 통합 초기화 함수
  */
 async function initApp() {
+    if (window.YgoDiscordPopup?.isCallback) return;
     document.querySelectorAll('#auto-location-input, #stock-popup .desktop-card-input, #manage-location-name')
         .forEach(bindDesktopFieldDisplay);
     if (document.documentElement?.dataset?.backend === 'supabase' && !globalThis.AppBackend) {
@@ -1347,7 +1348,6 @@ async function initApp() {
         showToast('데이터 연결 모듈을 불러오지 못했습니다. 새로고침해 주세요.', 'toast-error');
         return;
     }
-    if (window.YgoDiscordPopup?.isCallback) return;
     window.YgoLoginTiming?.mark('ui_init_start');
     initFirebaseAuth();
     if (globalThis.AppBackend?.discordReturnSession) handleDiscordOAuthCallback();
