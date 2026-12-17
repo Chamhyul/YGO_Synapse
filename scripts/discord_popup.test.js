@@ -2,7 +2,8 @@
 const test = require('node:test'), assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs');
 const source = fs.readFileSync('public/discord-popup.js', 'utf8');
 const main = fs.readFileSync('public/script.js', 'utf8');
-const rootRouter = fs.readFileSync('public/index.html', 'utf8').match(/<script>\s*([\s\S]*?)<\/script>/)[1];
+const inlineScripts = fs.readFileSync('public/index.html', 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g);
+const rootRouter = [...inlineScripts].find(([, code]) => code.includes('ygo_discord_popup_callback'))[1];
 const state = 'a'.repeat(64), origin = 'https://synthetic.invalid';
 const url = () => 'https://discord.com/oauth2/authorize?' + new URLSearchParams({ state, redirect_uri: origin + '/' });
 function fixture({ mobile = false, blocked = false, marker, search = '', hash = '', path = '/', opener = true } = {}) {

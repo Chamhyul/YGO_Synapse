@@ -4,7 +4,8 @@ const { chromium } = require('playwright');
 const main = fs.readFileSync('public/script.js', 'utf8'), transport = fs.readFileSync('public/discord-popup.js', 'utf8');
 const start = main.indexOf('let discordMembershipStarting = false;'), end = main.indexOf('/**\n * 멤버십 인증 메시지', start);
 const init = main.slice(main.indexOf('async function initApp()'), main.indexOf('// 애플리케이션 단일 초기화'));
-const rootRouter = fs.readFileSync('public/index.html', 'utf8').match(/<script>\s*([\s\S]*?)<\/script>/)[1];
+const inlineScripts = fs.readFileSync('public/index.html', 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g);
+const rootRouter = [...inlineScripts].find(([, code]) => code.includes('ygo_discord_popup_callback'))[1];
 const origin = 'https://synthetic.invalid';
 const state = 'a'.repeat(64);
 function parentHtml(blocked = false, delayed = false) {
