@@ -69,7 +69,7 @@ html.is-mobile-device .app-main-shell {
   max-width: 700px;
   margin: 20px auto;
   height: max(220px, calc(150px + var(--search-controls-height, 69px)));
-  transition: height 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), margin-top 0.4s ease, var(--transition-colors);
+  transition: height 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), margin-top 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), var(--transition-colors);
   z-index: 100;
   overflow: visible;
 }
@@ -87,8 +87,7 @@ html.is-mobile-device .app-main-shell {
   width: 220px;
   margin: 0;
   top: 30px;
-  left: 50%;
-  margin-left: -110px;
+  left: calc(50% - 110px);
   transition: all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), var(--transition-colors);
 }
 
@@ -137,9 +136,8 @@ body.mode-compact #app-search-masthead {
 
 /* 모바일은 홈 위치에서 로고 영역 전체를 접는다. */
 html:not(.is-mobile-device) body.mode-compact .app-title-container {
-  top: calc(22px + (var(--search-controls-height, 46px) - 2.6rem) / 2);
+  top: calc(22px + (var(--search-row-height, 46px) - 2.6rem) / 2);
   left: 1px;
-  margin-left: 0;
   width: 58px;
 }
 
@@ -236,7 +234,8 @@ html.dark-mode .synapse-logo-container {
 }
 
 html:not(.is-mobile-device) body.mode-compact .synapse-mark {
-  left: calc(50% - 25px);
+  /* 전환 중 변하는 부모 너비 대신 축약 상태의 중앙 여백을 사용한다. */
+  left: 4px;
   width: 50px;
   height: 50px;
 }

@@ -1738,6 +1738,10 @@ function initFluidControlSizing() {
                 target.parentElement.style.setProperty('--manage-segment-height', `${height}px`);
             } else if (target.id === 'region-wrapper' || target.id === 'search-wrapper') {
                 target.style.setProperty('--measured-capsule-height', `${height}px`);
+                // 사용법 행이 사라져도 로고의 정렬 기준은 검색 입력 행 높이로 유지한다.
+                if (target.id === 'search-wrapper') {
+                    document.getElementById('app-search-masthead')?.style.setProperty('--search-row-height', `${height}px`);
+                }
             }
         }
         syncMembershipHeader();
