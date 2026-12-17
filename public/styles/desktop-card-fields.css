@@ -1,6 +1,7 @@
 /* 데스크톱 카드 관리의 행·입력·추천 목록 배치와 상태 */
 .desktop-info-card--editable :is(.card-row-top, .card-row-bottom) {
     --card-field-gap: 12px;
+    --card-input-start: 10px;
     --card-row-end-width: 72px;
     display: flex;
     align-items: center;
@@ -13,7 +14,9 @@
 }
 
 .desktop-info-card--editable .card-row-top {
-    --card-number-width: 120px;
+    /* 긴 번호도 이름란과 작업 버튼 사이의 간격을 침범하지 않는다. */
+    --card-number-width: clamp(120px, var(--card-number-value-width, 120px),
+        100% - var(--card-row-end-width) - 2 * var(--card-field-gap) - 90px);
     position: relative;
 }
 
@@ -43,6 +46,10 @@
 .desktop-info-card--editable .card-num-divider {
     left: 22px;
     margin: 0;
+}
+
+.desktop-cards-list .desktop-info-card--editable :is(.custom-select-wrapper, .desktop-qty-wrapper) {
+    top: var(--card-capsule-y, 0px);
 }
 
 .desktop-info-card--editable .custom-select-wrapper {
@@ -81,7 +88,8 @@
 }
 
 .desktop-info-card--editable [data-card-field="name"] > :is(.desktop-card-name, .desktop-field-display) {
-    padding-inline: 8px calc(var(--card-name-clear-inset) + var(--card-name-clear-size) + 2 * var(--card-name-clear-padding) + 2px);
+    padding-inline: var(--card-input-start) calc(var(--card-name-clear-inset) + var(--card-name-clear-size) + 2 * var(--card-name-clear-padding) + 2px);
+    text-align: left;
     font-weight: 700;
 }
 
@@ -106,8 +114,9 @@
 }
 
 .desktop-info-card--editable [data-card-field="rare"] {
-    width: 90px;
-    flex: none;
+    width: fit-content;
+    min-width: 70px;
+    flex: 0 1 auto;
 }
 
 .desktop-info-card--editable :is([data-card-field="loc"], [data-card-field="to"]) {
@@ -126,11 +135,13 @@
     justify-content: flex-end;
     flex: none;
     max-width: 320px;
-    gap: 6px;
+    gap: 2px;
 }
 
 .desktop-card-move-locations .loc-arrow {
     flex-shrink: 0;
+    /* 보관 위치의 삼각형 오른쪽 여백을 고려해 양쪽 시각 간격을 맞춘다. */
+    margin-inline-start: 7px;
     font-size: 1rem;
 }
 
@@ -168,7 +179,7 @@
     visibility: visible;
 }
 
-.desktop-info-card--editable .desktop-card-input {
+.desktop-info-card--editable :is(.desktop-card-input, .desktop-card-choice) {
     width: 100%;
     height: 30px;
     line-height: normal;
@@ -189,14 +200,44 @@
     opacity: 0.82;
 }
 
-.desktop-info-card--editable :is(.desktop-card-name, .desktop-card-rare, .desktop-card-illust),
-.desktop-info-card--editable :is(.desktop-card-name, .desktop-card-rare, .desktop-card-illust) ~ .desktop-field-display {
+.desktop-info-card--editable :is(.desktop-card-rare, .desktop-card-illust) {
     text-align: left;
     padding: 0 8px;
 }
 
-.desktop-info-card--editable .desktop-card-illust {
+.desktop-info-card--editable .desktop-card-choice {
+    appearance: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: stretch;
+    min-width: 0;
+    font-weight: 400;
+    line-height: 30px;
+    color: var(--text-table);
+}
+
+.desktop-card-choice > span {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
     text-overflow: ellipsis;
+    text-box-trim: trim-both;
+    text-box-edge: text;
+    translate: 0 var(--desktop-field-offset);
+}
+
+.desktop-card-choice:is(:not([value]), [value=""]) > span {
+    opacity: .82;
+}
+
+/* 기존 실측 너비의 여유분을 버튼 안쪽 여백으로 유지한다. */
+.desktop-info-card--editable .desktop-card-choice.desktop-card-rare {
+    padding-right: 24px;
+}
+
+.desktop-info-card--editable [data-card-field="rare"]:not(.no-arrow, .no-option, .single-option) > .desktop-card-choice {
+    padding-right: 31px;
 }
 
 .desktop-info-card--editable [data-card-field="illust"]:not(.no-arrow, .no-option, .single-option) > :is(.desktop-card-illust, .desktop-field-display) {
@@ -211,12 +252,11 @@
 .desktop-info-card--editable :is(.desktop-card-no, .desktop-card-loc, .desktop-card-to),
 .desktop-info-card--editable :is(.desktop-card-no, .desktop-card-loc, .desktop-card-to) ~ .desktop-field-display {
     text-align: right;
-    padding-inline: 8px 24px;
+    padding-inline: var(--card-input-start) 24px;
 }
 
 .desktop-info-card--editable .desktop-card-no,
 .desktop-info-card--editable .desktop-card-no ~ .desktop-field-display {
-    padding-inline-start: 2px;
     text-transform: uppercase;
 }
 
@@ -342,15 +382,15 @@ input:placeholder-shown ~ .desktop-field-display > span { opacity: .82; }
 .desktop-qty-wrapper > .desktop-card-qty:is([readonly], :placeholder-shown) + span { display: none; }
 
 /* 편집 중인 글자와 평상시 표시값, 수량 단위에 같은 글꼴 비례 보정을 사용한다. */
-:is(.custom-select-wrapper, #manage-location-name-field):has(> .desktop-field-display) {
+:is(.custom-select-wrapper, .desktop-cards-list .desktop-qty-wrapper, #manage-location-name-field):has(> .desktop-field-display, > .desktop-card-choice) {
     --desktop-field-offset: -0.04em;
 }
 
-/* 숫자와 한글의 획을 같은 기준으로 그리고 편집 전후에 같은 글꼴 비례 보정을 적용한다. */
-.desktop-qty-wrapper:has(> .desktop-field-display) {
+/* 위치 팝업은 숫자와 단위를 하나로 묶어 가운데 배치하므로 기존 보정을 유지한다. */
+.stock-desktop .desktop-qty-wrapper:has(> .desktop-field-display) {
     --desktop-field-offset: .06em;
 }
-.desktop-qty-wrapper :is(.desktop-card-qty, span) {
+.stock-desktop .desktop-qty-wrapper :is(.desktop-card-qty, span) {
     text-rendering: geometricPrecision;
 }
 

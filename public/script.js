@@ -1342,6 +1342,7 @@ async function initApp() {
     if (window.YgoDiscordPopup?.isCallback) return;
     document.querySelectorAll('#auto-location-input, #stock-popup .desktop-card-input, #manage-location-name')
         .forEach(bindDesktopFieldDisplay);
+    observeDesktopCardAlignment();
     if (document.documentElement?.dataset?.backend === 'supabase' && !globalThis.AppBackend) {
         showLoading(false);
         showToast('데이터 연결 모듈을 불러오지 못했습니다. 새로고침해 주세요.', 'toast-error');
@@ -1644,8 +1645,8 @@ async function initApp() {
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
             if (modalStates.size) return;
             const activeEl = document.activeElement;
-            // 포커스가 input이나 textarea 등에 있을 때만 동작
-            if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.isContentEditable)) {
+            // 카드 선택 버튼에서도 기존 입력 중 실행 단축키를 유지한다.
+            if (activeEl && (activeEl.matches('input, textarea, .desktop-card-choice') || activeEl.isContentEditable)) {
                 if (UIStore.mode === 'add') {
                     e.preventDefault();
                     if (typeof submitPageEntries === 'function') submitPageEntries();
@@ -3082,8 +3083,13 @@ function resetDiscardRow(row, level) {
     if (rareWrap) { rareWrap.classList.remove('single-option'); rareWrap.classList.add('no-option'); }
     if (locWrap) { locWrap.classList.remove('single-option'); locWrap.classList.add('no-option'); }
     if (level === 'no') {
-        setIllustrationValue(illustInp, ""); illustInp.setAttribute('readonly', true); if (illustWrap) illustWrap.dataset.options = "[]";
-        rareInp.value = ""; rareInp.setAttribute('readonly', true); if (rareWrap) rareWrap.dataset.options = "[]"; delete rareInp.dataset.raw;
+        setIllustrationValue(illustInp, "");
+        if (illustInp.tagName !== 'BUTTON') illustInp.readOnly = true;
+        if (illustWrap) illustWrap.dataset.options = "[]";
+        rareInp.value = "";
+        if (rareInp.tagName !== 'BUTTON') rareInp.readOnly = true;
+        if (rareWrap) rareWrap.dataset.options = "[]";
+        delete rareInp.dataset.raw;
         locInp.value = ""; if (locWrap) locWrap.dataset.options = "[]"; delete locInp.dataset.raw; qtyInput.value = '';
     }
 
@@ -3105,7 +3111,8 @@ function updateDiscardIllusts(row, matches) {
     const validIllusts = uniqueIllusts.filter(illust => checkDiscardIllustAvailability(cardNo, illust, row));
     const options = validIllusts.map(i => ({ val: i, text: i }));
     illustWrap.dataset.options = JSON.stringify(options);
-    illustInp.readOnly = true; illustWrap.classList.remove('no-option');
+    if (illustInp.tagName !== 'BUTTON') illustInp.readOnly = true;
+    illustWrap.classList.remove('no-option');
     setupDropdownForField(illustInp, illustWrap);
     const currentVal = getIllustrationValue(illustInp); const isValid = options.some(o => o.val === currentVal);
     if (isValid) { handleDiscardIllustChange(illustInp); } else {
@@ -3189,7 +3196,8 @@ function updateDiscardRarities(row, matches) {
 
     const options = validRares.map(r => ({ val: r, text: getLocalizedRarity(r) }));
     rareWrap.dataset.options = JSON.stringify(options);
-    rareInp.removeAttribute('readonly'); rareWrap.classList.remove('no-option');
+    if (rareInp.tagName !== 'BUTTON') rareInp.removeAttribute('readonly');
+    rareWrap.classList.remove('no-option');
     setupDropdownForField(rareInp, rareWrap);
     const currentVal = rareInp.value;
     const currentRaw = rareInp.dataset.raw || currentVal;
@@ -3656,13 +3664,13 @@ async function fetchCardByName(input, force = false, confirmedCid = null, unreso
 
     if (rareInp) { 
         rareInp.value = ""; 
-        rareInp.setAttribute('readonly', true); 
+        if (rareInp.tagName !== 'BUTTON') rareInp.setAttribute('readonly', true);
         const wrap = rareInp.closest('.custom-select-wrapper');
         if (wrap) { wrap.dataset.options = "[]"; wrap.classList.remove('single-option'); wrap.classList.add('no-option'); }
     }
     if (illustInp) { 
         setIllustrationValue(illustInp, "");
-        illustInp.setAttribute('readonly', true); 
+        if (illustInp.tagName !== 'BUTTON') illustInp.setAttribute('readonly', true);
         const wrap = illustInp.closest('.custom-select-wrapper');
         if (wrap) { wrap.dataset.options = "[]"; wrap.classList.remove('single-option'); wrap.classList.add('no-option'); }
     }
@@ -3924,9 +3932,9 @@ function updateSubCellsFromCache(cardNo, row_or_container) {
     const rarityInp = container.querySelector('[data-field="rare"]');
     const rarityWrap = rarityInp ? rarityInp.closest('.custom-select-wrapper') : null;
 
-    if (rarityInp) { rarityInp.value = ""; rarityInp.setAttribute('readonly', true); }
+    if (rarityInp) { rarityInp.value = ""; if (rarityInp.tagName !== 'BUTTON') rarityInp.setAttribute('readonly', true); }
     if (rarityWrap) { rarityWrap.dataset.options = "[]"; rarityWrap.classList.remove('single-option'); rarityWrap.classList.add('no-option'); }
-    if (anotherInp) { setIllustrationValue(anotherInp, ""); anotherInp.setAttribute('readonly', true); }
+    if (anotherInp) { setIllustrationValue(anotherInp, ""); if (anotherInp.tagName !== 'BUTTON') anotherInp.setAttribute('readonly', true); }
     if (illustrationWrap) { illustrationWrap.dataset.options = "[]"; illustrationWrap.classList.remove('single-option'); illustrationWrap.classList.add('no-option'); }
 }
 
@@ -4485,7 +4493,7 @@ function getUniqueLocationsFromInventory() {
 function syncCardIdentityFieldLocks(container) {
     const locked = !container.querySelector('[data-field="name"]')?.value.trim()
         && !container.querySelector('[data-field="no"]')?.value.trim();
-    for (const input of container.querySelectorAll('input:is([data-field="illust"], [data-field="rare"], [data-field="loc"])')) {
+    for (const input of container.querySelectorAll('[data-field="illust"], [data-field="rare"], [data-field="loc"]')) {
         if (input.disabled !== locked) input.disabled = locked;
     }
     return locked;
@@ -4494,6 +4502,7 @@ function syncCardIdentityFieldLocks(container) {
 function initCardWidgets(container) {
     if (!container) return;
     container.querySelectorAll('.desktop-card-input').forEach(bindDesktopFieldDisplay);
+    container.querySelectorAll('.desktop-card-choice').forEach(bindDesktopCardChoice);
 
     // 1. 이름 입력창 및 자동완성 바인딩
     const nameInput = container.querySelector('[data-field="name"]') || 
@@ -4549,6 +4558,9 @@ function initCardWidgets(container) {
         locWrap.dataset.options = JSON.stringify(locs.map(l => ({ val: l, text: l })));
         if (locs.length > 0) locWrap.classList.remove('no-option');
         setupDropdownForField(locInput, locWrap);
+    } else if (toWrap && locInput) {
+        // 이동 전 보관 위치는 카드 선택 후에 드롭다운이 연결되므로 빈 상태도 먼저 측정한다.
+        updateInputAutoWidth(locInput);
     }
 }
 
@@ -7678,8 +7690,8 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
         wrapper._dropdown = dropdown;
     }
     if (isDesktopCardSearch) dropdown.dataset.cardSearchField = field;
-    if (fitsSuggestions && !CSS.supports('field-sizing', 'content')) {
-        bindDesktopCardNameWidth(input, wrapper);
+    if (isDesktopCardSearch && (field === 'no' || !CSS.supports('field-sizing', 'content'))) {
+        bindDesktopCardSearchWidth(input, wrapper);
     }
     const resetSuggestionWidth = () => {
         if (fitsSuggestions) desktopCardGeometryRules.get(wrapper)?.style.removeProperty('--card-suggestion-width');
@@ -8066,6 +8078,7 @@ function releaseDesktopCardGeometry(element) {
 }
 
 function releaseDesktopCardFields(card) {
+    releaseDesktopCardGeometry(card.querySelector('.card-row-top'));
     for (const wrapper of card.querySelectorAll('.custom-select-wrapper')) {
         if (wrapper._dropdown) {
             releaseDesktopCardGeometry(wrapper._dropdown);
@@ -8104,12 +8117,12 @@ function positionDropdown(localDropdown, wrapper, useCardStyle = false, measureS
     }
 }
 
-const inputAutoWidthMinimums = { name: 0, rare: 70, loc: 120, to: 120 };
+const inputAutoWidthMinimums = { name: 0, no: 120, loc: 120, to: 120 };
 
 function onInputValueAssigned(input, callback) {
     // 값 복원이나 조회 결과 대입에서는 input 이벤트가 발생하지 않는다.
     const descriptor = Object.getOwnPropertyDescriptor(input, 'value')
-        || Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+        || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value');
     Object.defineProperty(input, 'value', {
         ...descriptor,
         set(value) {
@@ -8117,6 +8130,19 @@ function onInputValueAssigned(input, callback) {
             callback();
         }
     });
+}
+
+// 조회, 복제, 탭 복원에서 대입한 표시값과 저장용 data-raw를 구분한다.
+function bindDesktopCardChoice(button) {
+    const text = button.querySelector('span');
+    const label = button.dataset.field === 'rare' ? '레어도' : '일러스트';
+    const sync = () => {
+        if (!button.value) delete button.dataset.raw;
+        text.textContent = button.value || label;
+        button.setAttribute('aria-label', button.value ? `${label} 선택, ${button.value}` : `${label} 선택`);
+    };
+    onInputValueAssigned(button, sync);
+    sync();
 }
 
 // 표시할 때만 글꼴 여백을 자른다. 편집·선택·IME·키보드 조작은 원래 input이 맡는다.
@@ -8143,7 +8169,46 @@ function bindDesktopFieldDisplay(input) {
     sync();
 }
 
-function bindDesktopCardNameWidth(input, wrapper) {
+function observeDesktopCardAlignment() {
+    const page = document.getElementById('app-page-manage');
+    if (!page || typeof ResizeObserver === 'undefined') return;
+    const lists = page.querySelectorAll('.desktop-cards-list');
+    // 행 높이와 캡슐 간격은 정수이므로 목록마다 한 번만 소수점 오차를 구한다.
+    const align = () => {
+        if (page.inert || document.documentElement.classList.contains('is-mobile-device')) return;
+        for (const list of lists) {
+            if (!list.childElementCount || list.closest('[inert]')) continue;
+            const { top, height } = list.getBoundingClientRect();
+            if (!height) continue;
+            const style = getDesktopCardGeometry(list);
+            const offset = `${Math.round(top) - top}px`;
+            if (style.getPropertyValue('--card-capsule-y') !== offset) {
+                style.setProperty('--card-capsule-y', offset);
+            }
+        }
+    };
+    const observer = new ResizeObserver(align);
+    observer.observe(page);
+    lists.forEach(list => observer.observe(list));
+    page.querySelectorAll('.content-title, .content-subtitle, .manage-top-controls').forEach(el => observer.observe(el));
+    const activation = new MutationObserver(align);
+    for (const view of [page, ...page.querySelectorAll('.mode-form')]) {
+        activation.observe(view, { attributeFilter: ['inert'] });
+    }
+    let rootFontSize = getComputedStyle(document.documentElement).fontSize;
+    window.addEventListener('resize', () => {
+        align();
+        const nextSize = getComputedStyle(document.documentElement).fontSize;
+        if (nextSize === rootFontSize) return;
+        rootFontSize = nextSize;
+        page.querySelectorAll('.desktop-card-no').forEach(updateInputAutoWidth);
+    });
+    page.addEventListener('transitionend', event => {
+        if (event.propertyName === 'transform' && event.target.matches('.mode-form, .page-transition-inner, #app-page-manage')) align();
+    });
+}
+
+function bindDesktopCardSearchWidth(input, wrapper) {
     const resize = (reposition = false) => {
         if (!input.isConnected) return;
         updateInputAutoWidth(input);
@@ -8152,7 +8217,8 @@ function bindDesktopCardNameWidth(input, wrapper) {
     };
 
     onInputValueAssigned(input, () => resize(true));
-    input.addEventListener('input', () => resize());
+    // 번호는 input 처리 중 대문자 값이 다시 대입될 때 측정한다.
+    if (input.dataset.field === 'name') input.addEventListener('input', () => resize());
     new MutationObserver(() => resize(true)).observe(input, { attributeFilter: ['placeholder', 'value'] });
     resize();
     if (document.fonts?.status === 'loading') document.fonts.ready.then(() => resize(true));
@@ -8166,19 +8232,18 @@ function createInputWidthTester() {
 
 function readInputWidth(input, wrapper) {
     const styles = window.getComputedStyle(input);
-    const arrow = wrapper.querySelector('.arrow-icon');
-    const hasArrow = arrow && window.getComputedStyle(arrow).display !== 'none';
     const paddingLeft = parseFloat(styles.paddingLeft) || 0;
     const paddingRight = parseFloat(styles.paddingRight) || 0;
-    const extraSpace = input.dataset.field === 'name'
-        ? (parseFloat(styles.borderLeftWidth) || 0) + (parseFloat(styles.borderRightWidth) || 0) + 1
-        : (hasArrow ? 15 : 8);
+    // 카드 번호와 두 위치란은 오른쪽 패딩에 화살표 공간이 이미 포함되어 있다.
+    let extraSpace = (parseFloat(styles.borderLeftWidth) || 0) + (parseFloat(styles.borderRightWidth) || 0);
+    if (input.dataset.field === 'name') extraSpace += 1;
     return {
         wrapper,
-        text: input.value || input.placeholder || '',
+        text: input.dataset.field === 'no' ? input.value.toUpperCase() : (input.value || input.placeholder || ''),
         font: [styles.fontSize, styles.fontFamily, styles.fontWeight, styles.letterSpacing],
         extraSpace: paddingLeft + paddingRight + extraSpace,
-        minWidth: inputAutoWidthMinimums[input.dataset.field]
+        minWidth: wrapper.parentElement?.classList.contains('desktop-card-move-locations')
+            ? 0 : inputAutoWidthMinimums[input.dataset.field]
     };
 }
 
@@ -8189,12 +8254,18 @@ function setInputWidthTester(span, { text, font }) {
 }
 
 function applyInputWidth({ wrapper, extraSpace, minWidth }, textWidth) {
+    if (wrapper.dataset.cardField === 'no') {
+        // 이름란의 최대 너비와 번호란이 같은 실측값을 사용한다.
+        const row = getDesktopCardGeometry(wrapper.parentElement);
+        row.setProperty('--card-number-value-width', `${Math.max(minWidth, Math.ceil(textWidth + extraSpace))}px`);
+        return;
+    }
     const geometry = getDesktopCardGeometry(wrapper);
     if (wrapper.dataset.cardField === 'name') {
         geometry.setProperty('--card-name-value-width', `${Math.ceil(textWidth + extraSpace)}px`);
         return;
     }
-    geometry.width = `${Math.max(textWidth + extraSpace + 10, minWidth)}px`;
+    geometry.width = `${Math.max(textWidth + extraSpace, minWidth)}px`;
 }
 
 const deferredCardWidths = new WeakSet();
@@ -8530,13 +8601,15 @@ function openIllustrationPicker(input, wrapper) {
 }
 
 function setupIllustrationField(wrapper, changeCallback) {
-    const input = wrapper.querySelector('input');
+    const input = wrapper.querySelector('[data-field="illust"]');
     wrapper._changeCallback = changeCallback;
-    input.readOnly = true;
-    input.inputMode = 'none';
-    input.setAttribute('role', 'button');
-    input.setAttribute('aria-label', '일러스트 선택');
-    input.placeholder = '일러스트';
+    if (input.tagName !== 'BUTTON') {
+        input.readOnly = true;
+        input.inputMode = 'none';
+        input.setAttribute('role', 'button');
+        input.setAttribute('aria-label', '일러스트 선택');
+        input.placeholder = '일러스트';
+    }
     input.setAttribute('aria-haspopup', 'dialog');
     if (!input.hasAttribute('aria-expanded')) input.setAttribute('aria-expanded', 'false');
     setIllustrationValue(input, getIllustrationValue(input));
@@ -8550,6 +8623,7 @@ function setupIllustrationField(wrapper, changeCallback) {
         openIllustrationPicker(input, wrapper);
     });
     input.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) return;
         if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) {
             event.preventDefault();
             openIllustrationPicker(input, wrapper);
@@ -8635,6 +8709,73 @@ function getMobileAutoLocationOptions(query) {
         !normalized || Hangul.search(normalizeStr(value), normalized) !== -1);
 }
 
+let desktopRarityListId = 0;
+
+function bindDesktopRarityButton(button, wrapper, list, render, close, select) {
+    list.id = `desktop-rarities-${++desktopRarityListId}`;
+    list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-label', '레어도');
+    button.setAttribute('aria-controls', list.id);
+    const options = () => JSON.parse(wrapper.dataset.options || '[]');
+    const isOpen = () => list.classList.contains('active');
+    let index = -1;
+    const highlight = next => {
+        index = next;
+        updateHighlight([...list.children], index, list);
+        button.setAttribute('aria-activedescendant', list.children[index].id);
+    };
+    const open = () => {
+        if (button.disabled || isOpen()) return;
+        const items = options();
+        if (items.length < 2) {
+            if (items.length && !button.value) select(items[0]);
+            return;
+        }
+        UIStore.activeDropdownInput?.blur();
+        UIStore.activeDropdownInput = button;
+        wrapper.classList.add('active');
+        button.setAttribute('aria-expanded', 'true');
+        render();
+        index = -1;
+        if (!button.value) highlight(0);
+    };
+    button.addEventListener('focus', open);
+    button.addEventListener('click', () => {
+        // 마우스 클릭으로 버튼에 포커스가 가지 않는 브라우저도 바깥 클릭으로 닫는다.
+        if (document.activeElement !== button) button.focus({ preventScroll: true });
+        else open();
+    });
+    button.addEventListener('blur', close);
+    button.addEventListener('keydown', event => {
+        const key = event.key;
+        if (key === 'Enter' && (event.ctrlKey || event.metaKey)) return;
+        if (key === 'Tab') {
+            if (isOpen() && index >= 0 && !event.shiftKey) list.children[index].click();
+            close();
+            return;
+        }
+        if (key === 'Escape' && isOpen()) {
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+            return;
+        }
+        if (!['Enter', ' ', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) return;
+        event.preventDefault();
+        if (!isOpen()) { open(); return; }
+        if (key === 'Enter' || key === ' ') {
+            if (index >= 0) list.children[index].click();
+            else close();
+            return;
+        }
+        const count = list.childElementCount;
+        if (key === 'Home') highlight(0);
+        else if (key === 'End') highlight(count - 1);
+        else if (key === 'ArrowDown') highlight((index + 1) % count);
+        else highlight(index <= 0 ? count - 1 : index - 1);
+    });
+}
+
 function setupCustomDropdown(wrapper, changeCallback) {
     if (wrapper.id === 'wrap-auto-loc' && document.documentElement.classList.contains('is-mobile-device')) {
         setupMobileAutoLocation(wrapper);
@@ -8655,7 +8796,8 @@ function setupCustomDropdown(wrapper, changeCallback) {
     const isAutoLocation = wrapper.id === 'wrap-auto-loc';
     const input = isAutoLocation
         ? wrapper.querySelector('.auto-location__input')
-        : wrapper.querySelector('.custom-input');
+        : wrapper.querySelector('.custom-input') || wrapper.querySelector('.desktop-card-rare');
+    const rarityButton = input.tagName === 'BUTTON' && input.dataset.field === 'rare';
     const optionClass = isAutoLocation ? 'auto-location__option color-type000' : 'custom-option';
     const isFreeType = wrapper.dataset.type === 'free';
     const isRarity = input.dataset.field === 'rare';
@@ -8703,6 +8845,10 @@ function setupCustomDropdown(wrapper, changeCallback) {
     const closeDropdown = () => {
         wrapper.classList.remove('active');
         localDropdown.classList.remove('active');
+        if (rarityButton) {
+            input.setAttribute('aria-expanded', 'false');
+            input.removeAttribute('aria-activedescendant');
+        }
         if (UIStore.activeDropdownInput === input) {
             currentFocusIdx = -1;
             UIStore.activeDropdownInput = null;
@@ -8833,6 +8979,11 @@ function setupCustomDropdown(wrapper, changeCallback) {
             filtered.forEach((opt) => {
                 const li = document.createElement('li');
                 li.className = optionClass;
+                if (rarityButton) {
+                    li.id = `${localDropdown.id}-${localDropdown.childElementCount}`;
+                    li.setAttribute('role', 'option');
+                    li.setAttribute('aria-selected', String(opt === selected));
+                }
                 // 현재 값은 배경으로만 표시한다. selected는 방향키로 이동한 후보에만 붙인다.
                 if (opt === selected) li.classList.add('is-current');
                 li.innerText = opt.suggested ? opt.text + ' · 새 이름 추천' : opt.text;
@@ -8875,6 +9026,10 @@ function setupCustomDropdown(wrapper, changeCallback) {
         updateInputAutoWidth(input);
         if (wrapper._changeCallback) wrapper._changeCallback(input);
     };
+    if (rarityButton) {
+        bindDesktopRarityButton(input, wrapper, localDropdown, () => renderGlobalDropdown(false), closeDropdown, selectOption);
+        return;
+    }
     const updateFromLocOptionsDynamic = (wrap) => {
         const row = getRowFromInput(wrap);
         if (!row) return;
@@ -9071,8 +9226,13 @@ function resetMoveRow(row, level) {
 
     if (qtyInput) qtyInput.setAttribute('readonly', true);
     if (level === 'no') { 
-        setIllustrationValue(illustInp, ""); illustInp.setAttribute('readonly', true); if (illustWrap) illustWrap.dataset.options = "[]";
-        rareInp.value = ""; rareInp.setAttribute('readonly', true); if (rareWrap) rareWrap.dataset.options = "[]"; delete rareInp.dataset.raw; 
+        setIllustrationValue(illustInp, "");
+        if (illustInp.tagName !== 'BUTTON') illustInp.readOnly = true;
+        if (illustWrap) illustWrap.dataset.options = "[]";
+        rareInp.value = "";
+        if (rareInp.tagName !== 'BUTTON') rareInp.readOnly = true;
+        if (rareWrap) rareWrap.dataset.options = "[]";
+        delete rareInp.dataset.raw;
         fromInp.value = ""; if (fromWrap) fromWrap.dataset.options = "[]"; delete fromInp.dataset.raw; qtyInput.value = ''; 
     }
 
@@ -9093,7 +9253,8 @@ function updateMoveIllusts(row, matches) {
     const validIllusts = uniqueIllusts.filter(illust => checkMoveIllustAvailability(cardNo, illust, row));
     const options = validIllusts.map(i => ({ val: i, text: i }));
     illustWrap.dataset.options = JSON.stringify(options);
-    illustInp.readOnly = true; illustWrap.classList.remove('no-option');
+    if (illustInp.tagName !== 'BUTTON') illustInp.readOnly = true;
+    illustWrap.classList.remove('no-option');
     setupDropdownForField(illustInp, illustWrap);
     const currentVal = getIllustrationValue(illustInp); const isValid = options.some(o => o.val === currentVal);
     if (isValid) { handleMoveIllustChange(illustInp); } else { if (options.length === 0) { setIllustrationValue(illustInp, ""); illustWrap.classList.add('no-option'); } else if (options.length === 1) { illustWrap.classList.add('single-option'); setIllustrationValue(illustInp, options[0].val); handleMoveIllustChange(illustInp); } else { setIllustrationValue(illustInp, ""); illustWrap.classList.remove('single-option'); handleMoveIllustChange(illustInp); } }
@@ -9136,7 +9297,8 @@ function updateMoveRarities(row, matches) {
     const validRares = uniqueRares.filter(rare => checkMoveRareAvailability(cardNo, illust, rare, row));
     const options = validRares.map(r => ({ val: r, text: getLocalizedRarity(r) }));
     rareWrap.dataset.options = JSON.stringify(options);
-    rareInp.removeAttribute('readonly'); rareWrap.classList.remove('no-option');
+    if (rareInp.tagName !== 'BUTTON') rareInp.removeAttribute('readonly');
+    rareWrap.classList.remove('no-option');
     setupDropdownForField(rareInp, rareWrap);
     const currentVal = rareInp.dataset.raw || rareInp.value;
     const isValid = options.some(o => o.val === currentVal);
@@ -14628,6 +14790,15 @@ function renderDesktopCards() {
 
 
 function getDesktopCardHtml(mode, idx, nextNum) {
+    const choiceFields = `
+        <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="illust">
+            <button type="button" class="desktop-card-choice desktop-card-illust color-text-table shape-capsule border-cardinput" data-field="illust" aria-label="일러스트 선택" aria-haspopup="dialog" aria-expanded="false"><span>일러스트</span></button>
+            <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
+        </div>
+        <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="rare">
+            <button type="button" class="desktop-card-choice desktop-card-rare color-text-table shape-capsule border-cardinput" data-field="rare" role="combobox" aria-label="레어도" aria-haspopup="listbox" aria-expanded="false"><span>레어도</span></button>
+            <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
+        </div>`;
     const quantityField = `
         <div class="desktop-qty-wrapper color-text-table">
             <input type="number" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-qty qty-input"
@@ -14658,14 +14829,7 @@ function getDesktopCardHtml(mode, idx, nextNum) {
                     </div>
                 </div>
                 <div class="card-row-bottom">
-                    <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="illust">
-                        <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-illust custom-input" data-field="illust" inputmode="none" role="button" aria-label="일러스트 선택" aria-haspopup="dialog" aria-expanded="false" placeholder="일러스트" readonly>
-                        <i class="material-icons arrow-icon">arrow_drop_down</i>
-                    </div>
-                    <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="rare">
-                        <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-rare custom-input" data-field="rare" placeholder="레어도" readonly>
-                        <i class="material-icons arrow-icon">arrow_drop_down</i>
-                    </div>
+                    ${choiceFields}
                     <div class="desktop-card-move-locations">
                         <div class="custom-select-wrapper no-option" data-type="strict" id="desktop-wrap-move-from-${nextNum}" data-card-field="loc">
                             <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-loc custom-input" data-field="loc" placeholder="보관 위치" readonly>
@@ -14716,14 +14880,7 @@ function getDesktopCardHtml(mode, idx, nextNum) {
                 </div>
             </div>
             <div class="card-row-bottom">
-                <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="illust">
-                    <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-illust custom-input" data-field="illust" inputmode="none" role="button" aria-label="일러스트 선택" aria-haspopup="dialog" aria-expanded="false" placeholder="일러스트" readonly>
-                    <i class="material-icons arrow-icon">arrow_drop_down</i>
-                </div>
-                <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="rare">
-                    <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-rare custom-input" data-field="rare" placeholder="레어도" readonly>
-                    <i class="material-icons arrow-icon">arrow_drop_down</i>
-                </div>
+                ${choiceFields}
                 <div class="custom-select-wrapper${mode === 'discard' ? ' no-option' : ''}" data-type="${mode === 'add' ? 'free' : 'strict'}" id="desktop-wrap-${mode}-${idx}" data-card-field="loc">
                     <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-loc custom-input" data-field="loc" placeholder="${locPlaceholder}" ${locReadonly}>
                     <i class="material-icons arrow-icon">arrow_drop_down</i>

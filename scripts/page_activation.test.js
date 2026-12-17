@@ -149,6 +149,35 @@ function fixture({ initialPage = 'home' } = {}) {
   return { context, document, pages, shell, nodes, element, frames, cancelledFrames, flushFrames };
 }
 
+test('이동 탭의 두 위치만 최소 너비 없이 측정하고 화살표 여백을 중복해서 더하지 않는다', () => {
+  const geometry = { setProperty(key, value) { this[key] = value; } };
+  const context = vm.createContext({
+    window: { getComputedStyle: element => element.styles },
+    inputAutoWidthMinimums: { no: 120, loc: 120, to: 120 },
+    getDesktopCardGeometry: () => geometry,
+  });
+  vm.runInContext(source.slice(source.indexOf('function readInputWidth('), source.indexOf('function getQueryTarget(')), context);
+  function width(field, textWidth, display, move = false) {
+    const styles = { paddingLeft: '10px', paddingRight: '24px', borderLeftWidth: '1px', borderRightWidth: '1px' };
+    const wrapper = { dataset: { cardField: field }, querySelector: () => ({ styles: { display } }) };
+    wrapper.parentElement = { classList: { contains: name => move && name === 'desktop-card-move-locations' } };
+    const data = context.readInputWidth({ dataset: { field }, styles, value: 'hgp04-kr004' }, wrapper);
+    if (field === 'no') assert.equal(data.text, 'HGP04-KR004');
+    context.applyInputWidth(data, textWidth);
+    return field === 'no' ? geometry['--card-number-value-width'] : geometry.width;
+  }
+  for (const display of ['none', 'block']) {
+    assert.equal(width('no', 91, display), '127px');
+    assert.equal(width('no', 70, display), '120px');
+    for (const field of ['loc', 'to']) {
+      assert.equal(width(field, 69, display), '120px');
+      assert.equal(width(field, 69, display, true), '105px');
+      assert.equal(width(field, 133, display, true), '169px');
+      assert.equal(width(field, 133, display), '169px');
+    }
+  }
+});
+
 test('숨은 등록 행의 너비는 읽지 않고 페이지가 처음 보일 때 적용한다', () => {
   let hidden = true;
   let reads = 0;

@@ -543,12 +543,56 @@ for (const mode of ['move', 'discard']) {
             assert.deepEqual(errors, []);
             assert.equal(await row.locator('[data-field="name"]').inputValue(), '단일 카드');
             assert.deepEqual(await optionValues(row, 'illust'), ['1'], number);
-            assert.equal(await row.locator('[data-field="illust"]').inputValue(), '기본');
-            assert.equal(await row.locator('[data-field="rare"]').inputValue(), 'UR');
+            assert.equal(await row.locator('button[data-field="illust"]').textContent(), '기본');
+            assert.equal(await row.locator('button[data-field="rare"]').textContent(), 'UR');
             assert.equal(await row.locator('[data-field="loc"]').inputValue(), 'A');
             assert.equal(await row.locator('[data-field="qty"]').getAttribute('max'), '5');
             await row.evaluate(el => el.remove());
         }
+    });
+
+    test(`데스크톱 ${mode} 연속 Tab과 레어도 버튼의 너비·선택·취소`, async browser => {
+        const { page, addRow, errors } = await managementFixture(browser, mode);
+        for (const file of ['field-controls.css', 'desktop-card-fields.css']) {
+            await page.addStyleTag({ path: path.join(__dirname, '../public/styles', file) });
+        }
+        const row = await addRow();
+        const rarity = row.locator('button[data-field="rare"]');
+        const illustration = row.locator('button[data-field="illust"]');
+        assert.ok(await rarity.isDisabled());
+        assert.ok(await illustration.isDisabled());
+        const number = row.locator('[data-field="no"]');
+        await number.fill('kr001');
+        await page.locator('.custom-options.active').getByText('TEST-KR001', { exact: true }).waitFor();
+        await number.press('Tab');
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('Tab');
+        assert.equal(await illustration.textContent(), '기본');
+        assert.equal(await rarity.textContent(), 'UR');
+        assert.equal(await illustration.evaluate(button => button.offsetWidth), 65);
+        const long = '쿼터 센추리 시크릿 레어';
+        await rarity.evaluate((button, label) => {
+            button.parentElement.dataset.options = JSON.stringify([{ val: 'UR', text: 'UR' }, { val: 'Q', text: label }]);
+        }, long);
+        await rarity.focus();
+        await page.keyboard.type('abc');
+        assert.equal(await rarity.textContent(), 'UR');
+        await rarity.press('End');
+        await rarity.press('Escape');
+        assert.equal(await rarity.getAttribute('aria-expanded'), 'false');
+        assert.equal(await rarity.textContent(), 'UR');
+        await rarity.press('Enter');
+        await rarity.press('End');
+        await rarity.press('Tab');
+        assert.equal(await rarity.textContent(), long);
+        assert.equal(await row.evaluate(el => getDesktopCardData(el).rarity), 'Q');
+        assert.ok(await rarity.evaluate(button => button.offsetWidth > 70 &&
+            button.firstElementChild.scrollWidth <= button.firstElementChild.clientWidth));
+        await rarity.focus();
+        await rarity.press('Home');
+        await rarity.press('Enter');
+        assert.equal(await rarity.textContent(), 'UR');
+        assert.deepEqual(errors, []);
     });
 
     test(`데스크톱 ${mode} 혼합 번호의 복수 일러스트, 레어도와 위치 선택`, async browser => {
@@ -629,7 +673,7 @@ for (const mode of ['move', 'discard']) {
                 await input.press('Enter');
             }
             await input.blur();
-            assert.equal(await row.locator('[data-field="illust"]').inputValue(), '기본', method);
+            assert.equal(await row.locator('button[data-field="illust"]').textContent(), '기본', method);
             assert.equal(await row.locator('[data-field="qty"]').getAttribute('max'), '5', method);
             await row.evaluate(el => el.remove());
         }
