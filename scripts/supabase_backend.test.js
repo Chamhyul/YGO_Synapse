@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { randomUUID, webcrypto } = require('node:crypto');
 
-function fixture(cardOverrides = {}, sessionToken = null) {
+function fixture(cardOverrides = {}, sessionToken = null, pathname = '/') {
     const requests = [];
     const legacyRequest = () => { throw Error('기존 서버 호출 금지'); };
     const card = { cid: '4007', name: '합성 카드', type: 'Monster', properties: ['Normal'],
@@ -17,7 +17,7 @@ function fixture(cardOverrides = {}, sessionToken = null) {
     };
     const saved = new Map(sessionToken ? [['synapse-sql-ui-session',sessionToken]] : []);
     const context = vm.createContext({
-        location: { hostname: 'localhost' }, console, setTimeout, clearTimeout, URLSearchParams, TextEncoder, AbortSignal, AbortController, crypto:{randomUUID,subtle:webcrypto.subtle},
+        location: { hostname: 'localhost', pathname }, console, setTimeout, clearTimeout, URLSearchParams, TextEncoder, AbortSignal, AbortController, crypto:{randomUUID,subtle:webcrypto.subtle},
         loginInProgress: false, registrationCheckPending: false, serviceLoginFailureCode: null,
         setServiceLoginPending() {}, toggleLoginBtn() {}, checkAndHideInitialLoading() {},
         sessionStorage: {getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value),removeItem:key=>saved.delete(key)},
@@ -1037,4 +1037,14 @@ test('샘플 로그인 완료 알림은 유효한 인자를 사용하고 온보�
  f.context.sessionStorage.setItem=()=>{};
  f.context.fetch=async()=>({ok:true,json:async()=>({token:'synthetic-only',profile:{userId:'synthetic-only'},locations:[],items:[],preferences:{}})});
  await f.loginDemo();assert.deepEqual(calls,['샘플 계정으로 연결했습니다.',true]);assert.equal(f.context.UserStore.isUserDataSyncDone,true);
+});
+
+test('포트폴리오 체험은 저장된 세션과 무관하게 공개 카드만 익명으로 조회한다', async () => {
+    const { backend, requests } = fixture({}, 'synthetic', '/demo');
+    await backend.request('searchCardByName', { cid: '4007' });
+    backend.prepareSearchServer();
+    await assert.rejects(backend.request('updateNickname', {}, { nickname: '샘플' }), /체험 데이터/);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].options.credentials, 'omit');
+    assert.equal(requests[0].options.headers.Authorization, undefined);
 });

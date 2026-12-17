@@ -13,6 +13,7 @@ test('검색 준비는 익명으로 한 번만 요청하고 실패해도 다음 
     let now = 0;
     const calls = [];
     const context = vm.createContext({
+        portfolioDemo: false,
         performance: { now: () => now }, AbortSignal,
         fetch: async (url, options) => { calls.push({ url, options }); throw Error('offline'); },
     });

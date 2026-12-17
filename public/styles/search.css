@@ -338,6 +338,13 @@ input.search-input--mobile[type]:not(.browser-default) {
   pointer-events: auto;
 }
 
+/* 키보드에 맞춰 입력 영역이 줄어도 배경은 전체 화면을 덮는다. */
+.mobile-search__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+}
+
 /* 메인 검색만 하단 내비게이션이 보이는 동안 목록 아래에 자리를 남긴다. */
 html:not(.nav-hidden) #mobile-search-overlay::after {
   content: "";

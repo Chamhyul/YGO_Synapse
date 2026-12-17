@@ -79,6 +79,39 @@ test('모바일 검색과 카드 입력이 입력 셸의 가시 영역 안에 �
     }
 }));
 
+test('모바일 검색 배경은 키보드가 입력 영역을 줄여도 화면 전체를 덮는다', () => withMobileStyles(async page => {
+    const covered = await page.evaluate(() => {
+        const shell = document.getElementById('mobile-search-overlay');
+        shell.hidden = false;
+        shell.classList.add('active');
+        const backdrop = shell.querySelector('.mobile-search__backdrop');
+        const root = document.documentElement;
+        root.classList.add('nav-hidden');
+        root.style.setProperty('--overlay-viewport-top', '20px');
+        root.style.setProperty('--overlay-viewport-height', '260px');
+        const rect = backdrop.getBoundingClientRect();
+        return rect.top === 0 && rect.bottom === innerHeight
+            && document.elementsFromPoint(20, innerHeight - 1).includes(backdrop)
+            && getComputedStyle(backdrop).backgroundColor === getComputedStyle(shell.querySelector('.mobile-search__content')).backgroundColor;
+    });
+    assert.ok(covered);
+}));
+
+test('보관 위치별 수량 제목과 밑줄 없는 위치 관리 버튼의 세로 중심이 일치한다', () => withMobileStyles(async page => {
+    const heading = page.locator('.manage-location-heading');
+    const result = await heading.evaluate(row => {
+        const title = row.querySelector('h3').getBoundingClientRect();
+        const link = row.querySelector('a[href="#location"]');
+        const button = link.getBoundingClientRect();
+        return {
+            visible: title.height > 0 && button.height > 0,
+            aligned: Math.abs(title.y + title.height / 2 - button.y - button.height / 2) < 0.5,
+            decoration: getComputedStyle(link).textDecorationLine,
+        };
+    });
+    assert.deepEqual(result, { visible: true, aligned: true, decoration: 'none' });
+}));
+
 test('수량 휠 스크롤 타임라인은 양 끝과 중앙을 정렬하고 직접 입력 중 중앙만 숨긴다', () => withMobileStyles(async page => {
     await page.evaluate(() => {
         const shell = document.getElementById('mobile-sheet-qty-overlay');

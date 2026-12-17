@@ -83,6 +83,52 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
     const browser = await chromium.launch({ headless: true, args: [`--host-resolver-rules=MAP ${mdnsHost} 127.0.0.1`] });
     t.after(() => browser.close());
 
+    await t.test('포트폴리오 데모는 인증과 쓰기 요청 없이 동작하고 새로고침하면 초기화된다', async t => {
+        const page = await browser.newPage({ ignoreHTTPSErrors: true });
+        t.after(() => page.close());
+        const origin = 'https://127.0.0.1:5005';
+        const unexpected = [];
+        page.on('pageerror', error => unexpected.push(error.message));
+        await page.route('**/*', route => {
+            const request = route.request();
+            const url = new URL(request.url());
+            if (url.origin !== origin || request.method() !== 'GET' || request.headers().authorization
+                || url.pathname.startsWith('/__/') || url.pathname.startsWith('/api/v2/')) {
+                unexpected.push(url.pathname);
+                return route.abort();
+            }
+            return route.continue();
+        });
+        await page.goto(origin + '/demo#inventory');
+        const ready = () => page.waitForFunction(() => window.AppBackend?.inventoryState.phase === 'ready', null, { timeout: 8000 });
+        await ready();
+        assert.equal(page.url(), origin + '/demo#inventory');
+        const summary = () => page.evaluate(() => ({
+            sdk: typeof window.firebase, places: AppBackend.getInventoryLocations().length,
+            total: AppBackend.getLocationRows().reduce((n, row) => n + row[3], 0),
+        }));
+        const seed = { sdk: 'undefined', places: 3, total: 21 };
+        assert.deepEqual(await summary(), seed);
+        const results = await page.evaluate(async () => {
+            const row = AppBackend.getLocationRows()[0];
+            const request = (name, data) => AppBackend.request(name, {}, data);
+            const add = await request('addCards', { rows: [[...row.slice(0, 7)]] });
+            const target = AppBackend.getInventoryLocations().find(l => l.id !== row[10]);
+            const move = await request('moveCards', { moves: [{
+                selection: { locationId: row[10], variantId: row[9] }, targetLocationId: target.id, moveQty: 1,
+            }] });
+            const discard = await request('discardCards', { discards: [row] });
+            await request('addLocation', { name: '체험용 위치' });
+            return [add, move, discard].map(result => result.operationResults[0].status);
+        });
+        assert.deepEqual(results, ['success', 'success', 'success']);
+        assert.deepEqual(await summary(), { ...seed, places: 4 });
+        await page.reload();
+        await ready();
+        assert.deepEqual(await summary(), seed);
+        assert.deepEqual(unexpected, []);
+    });
+
     for (const host of ['127.0.0.1', 'localhost', mdnsHost]) {
         await t.test(host, async t => {
             const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block' });

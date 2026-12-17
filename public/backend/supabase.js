@@ -1,6 +1,7 @@
 /* public의 기본 데이터 연결. 미연결 기능은 기존 구현을 보존하고 API 폴백 없이 안내한다. */
 (function (root) {
 'use strict';
+const portfolioDemo=root.location.pathname==='/demo';
 const directLoginOrigin='https://ygo-supabase-production-e4pt3uwcya-du.a.run.app';
 const localPhotoPreview=['localhost','127.0.0.1'].includes(location.hostname) && location.port==='5005';
 const client=(()=>{
@@ -10,7 +11,7 @@ const client=(()=>{
 }
  const sessionKey='synapse-sql-ui-session';
  const store=root.YgoInventoryState.create();
- const state={token:sessionStorage.getItem(sessionKey),summaries:new Map(),ready:null,auth:null,pending:new Map()};
+ const state={token:portfolioDemo?null:sessionStorage.getItem(sessionKey),summaries:new Map(),ready:null,auth:null,pending:new Map()};
  for(const key of ['items','locations','profile','generation','preferences','account','inventoryState','hasProfile'])Object.defineProperty(state,key,{get:()=>store.aliases[key],set:value=>{store.aliases[key]=value;}});
  Object.defineProperty(state,'cards',{get:()=>[...store.root.catalog.cards.values()],set:cards=>{store.root.catalog.cards=new Map(cards.map(card=>[String(card.cid),card]));store.changed();}});
  const putCard=card=>{store.root.catalog.cards.set(String(card.cid),card);store.changed();};
@@ -70,6 +71,18 @@ const client=(()=>{
   if(!user || state.firebaseUser!==user || root.firebase.auth().currentUser!==user)throw Error('서비스 계정이 변경되었습니다.');
  }
  async function api(path,body,{includeToken=true,appCheck,signal,registrationOwner,preparedToken,resultStream}={}){
+  if(portfolioDemo){
+   // 공개 카탈로그 외에는 데모 어댑터에서만 처리한다. 미지원 요청은 서버로 넘기지 않는다.
+   const endpoint=path.split('?')[0];
+   const catalog=body===undefined && /^(search|cards\/\d+|packs|packs\/suggestions|packs\/\d+\/cards)$/.test(endpoint)
+    || endpoint==='catalog/registration' && body && !body.includeDetails;
+   if(!catalog){
+    if(endpoint==='notices')return {success:true,notices:[]};
+    if(!state.demoSession)throw Error('체험 데이터를 준비하고 있습니다.');
+    return state.demoSession.request(endpoint,body,state.cards);
+   }
+   includeToken=false;
+  }
   if(registrationOwner)requireRegistrationOwner(registrationOwner);
   const firebaseUser=state.firebaseUser;
   const token=registrationOwner ? (preparedToken ?? await awaitApiPreparation(firebaseUser.getIdToken(),signal))
@@ -88,6 +101,7 @@ const client=(()=>{
    && new URLSearchParams(path.slice(path.indexOf('?')+1)).get('initialView')==='inventory-v1';
   const direct=initialLoginRead && productionHost && state.auth==='firebase' && state.directLoginRead===true;
   const res=await run('http',()=>fetch((direct?directLoginOrigin:'')+'/api/v2/'+path,{method:body===undefined?'GET':'POST',signal,
+   ...(portfolioDemo?{credentials:'omit',redirect:'error'}:{}),
    ...(direct?{mode:'cors',credentials:'omit',redirect:'error'}:{}),
    headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(token?{Authorization:'Bearer '+token}:{}),...(appCheck?{'X-Firebase-AppCheck':appCheck}:{}),...(resultStream?{Accept:'application/x-ndjson'}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}));
   const value=await run('response_json',()=>res.ok && resultStream ? resultStream.read(res) : res.json());
@@ -812,8 +826,17 @@ const client=(()=>{
  async function ready(){return state.ready ||=Promise.resolve().then(index);}
  async function login(){
   await ready();let value;
-  if(state.token){try{value=await api('bootstrap');}catch(error){if(error.status!==401)throw error;state.token=null;}}
-  if(!state.token){value=await api('demo/session',{});state.token=value.token;sessionStorage.setItem(sessionKey,state.token);}
+  if(portfolioDemo){
+   const {createDemo}=await import('../demo/session.js');
+   state.demoSession=await createDemo();
+   for(const card of state.demoSession.cards)if(!cardFor(card.cid))putCard(card);
+   index();
+   value=state.demoSession.request('bootstrap');
+   state.token=value.profile.userId;
+  }else{
+   if(state.token){try{value=await api('bootstrap');}catch(error){if(error.status!==401)throw error;state.token=null;}}
+   if(!state.token){value=await api('demo/session',{});state.token=value.token;sessionStorage.setItem(sessionKey,state.token);}
+  }
   return finishLogin(value,{uid:value.profile.userId,displayName:'체험 계정',providerData:[],getIdTokenResult:async()=>({claims:{}})});
  }
  async function loginFirebase(user,isCurrent=()=>true,initialData){
@@ -890,7 +913,7 @@ const client=(()=>{
   updateUserInfoCard(user,{Nickname:state.profile.nickname,createdAt:state.profile.createdAt});renderLinkedAccounts(user);showLoading(false);getAppModal(document.getElementById('auth-modal'))?.close();
   store.root.session.phase='ready';
   endRender?.(true);root.YgoLoginTiming?.current()?.checkpoint('inventory_ready');
-  if(!firebaseUser)showToast('샘플 계정으로 연결했습니다.','');
+  if(!firebaseUser)showToast(portfolioDemo?'체험 모드입니다. 새로고침하면 샘플 데이터로 돌아갑니다.':'샘플 계정으로 연결했습니다.','');
   if(typeof OnboardingManager !== 'undefined')OnboardingManager.authChanged(true);return user;
  }
  async function command(input,pendingKey){
@@ -1258,6 +1281,7 @@ const client=(()=>{
    const appCheck=state.auth==='demo'?undefined:await getRegistrationAppCheck();
    return api(action+'?'+new URLSearchParams(params),undefined,{appCheck});
   }
+  if(portfolioDemo && action==='searchCardByImage')return {...unavailable(),message:'체험 모드에서는 사진 검색을 지원하지 않습니다.'};
   if(action==='searchCardByImage'){
    const signal=AbortSignal.timeout(45000);
    const appCheck=localPhotoPreview ? await getPreviewPhotoAppCheckToken(signal) : await getRegistrationAppCheck(signal);
@@ -1278,7 +1302,7 @@ const firebaseScripts=Object.freeze({app:'/__/firebase/13.0.0/firebase-app-compa
 const hasDefaultFirebaseApp=sdk=>Boolean(sdk?.apps?.some(app=>app.name==='[DEFAULT]'));
 const googleApiLoaderUrl='https://apis.google.com/js/api.js';
 function prepareFirebaseSdkDownloads(){
- if(!productionHost || root.YgoDiscordPopup?.isCallback)return;
+ if(portfolioDemo || !productionHost || root.YgoDiscordPopup?.isCallback)return;
  const sdk=root.firebase,paths=[
   !sdk && firebaseScripts.app,
   !sdk?.auth && firebaseScripts.auth,
@@ -1787,6 +1811,7 @@ function observeFirebaseAuth(auth, environmentReady){
 // 운영에서는 첫 인증 환경 조회도 검색과 같은 서버에 도달한다.
 let lastSearchWarmup = -Infinity;
 function prepareSearchServer(){
+ if(portfolioDemo)return;
  const now=performance.now();
  if(now-lastSearchWarmup<60000)return;
  lastSearchWarmup=now;
@@ -1818,9 +1843,20 @@ function prepareDiscordRestore(){
   unsubscribe?.();
  }};
 }
-let discordRestore=prepareDiscordRestore();
+let discordRestore=portfolioDemo?null:prepareDiscordRestore();
 function initAuth() {
  if(authEnvironment)return authEnvironment;
+ if(portfolioDemo){
+  client.state.auth='demo';
+  initialAuthPending=false;
+  setSessionRestoring(true);
+  authEnvironment=Promise.resolve(null);
+  serviceUiReady.then(()=>client.login()).catch(()=>{
+   showLoading(false);
+   showToast('체험 데이터를 불러오지 못했습니다. 새로고침해 주세요.','toast-warn');
+  }).finally(()=>setSessionRestoring(false));
+  return authEnvironment;
+ }
  initialAuthPending=true;
  document.getElementById('home-unauth-content').hidden=false;document.getElementById('home-auth-content').hidden=true;UserStore.isUserDataSyncDone=true;
  const resume=discordRestore;
@@ -1962,6 +1998,7 @@ async function retrySignIn(){
  return openFirebaseSession(user);
 }
 function clearClientSession({preserveLogin=false}={}){
+ if(portfolioDemo)client.state.demoSession=null;
  locationCache=undefined;
  clearServiceRegistration();
  firebaseLoginTask=null;
@@ -2001,7 +2038,7 @@ function getInventoryLocations(){
 }
 
 root.AppBackend = Object.freeze({
- id: 'supabase', cacheName: 'YgoSynapseSqlTrialDB',
+ id: 'supabase', cacheName: portfolioDemo?'YgoSynapsePortfolioDB':'YgoSynapseSqlTrialDB',
  get initialAuthPending(){return initialAuthPending;},
  get restoringSession(){return restoringSession;},
  capabilities: Object.freeze({

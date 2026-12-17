@@ -4,9 +4,28 @@
 <head>
     <meta charset="UTF-8">
     <meta name="google-adsense-account" content="ca-pub-2358258042309830">
+    <script>
+        if (location.pathname === '/' && location.search === '?portfolio-demo') {
+            history.replaceState(null, '', '/demo' + location.hash);
+        }
+        if (location.pathname === '/demo') {
+            // 최근 검색·온보딩·인증 복귀 정보가 실제 서비스 탭과 섞이지 않도록 한다.
+            for (const key of ['localStorage', 'sessionStorage']) {
+                const data = new Map();
+                Object.defineProperty(window, key, { value: {
+                    get length() { return data.size; },
+                    key: index => [...data.keys()][index] ?? null,
+                    getItem: name => data.get(String(name)) ?? null,
+                    setItem: (name, value) => { data.set(String(name), String(value)); },
+                    removeItem: name => data.delete(String(name)),
+                    clear: () => data.clear()
+                } });
+            }
+        }
+    </script>
     <script src="backend/inventory-state.js?v=20261211-artwork-v2" defer></script>
     <script id="card-autocomplete-matching" src="card-name-autocomplete.js?v=20261209-shared-priority" defer></script>
-    <script src="backend/supabase.js?v=20261216-search-login-ready" defer></script>
+    <script src="backend/supabase.js?v=20261217-portfolio-demo" defer></script>
     <!-- 기존 OAuth 복귀 주소는 유지하고, 팝업만 일반 앱 부팅 전에 분리한다. -->
     <script>
         (function () {
@@ -69,12 +88,14 @@
                 ? Promise.resolve() : scriptReady(matchingScript);
             const usageScript = document.createElement('script');
             usageScript.src = '/card-suggestion-usage.js?v=20261209-local-bootstrap';
-            const usageReady = scriptReady(usageScript);
+            const trackUsage = location.pathname !== '/demo';
+            const usageReady = trackUsage ? scriptReady(usageScript) : Promise.resolve();
             window.YgoCardSuggestionStartup = { worker, manifest, priority, matchingReady, usageReady };
             const controllerScript = document.createElement('script');
             controllerScript.src = '/card-suggestion-index.js?v=20261209-suggestion-dispatch';
             controllerScript.fetchPriority = 'high';
-            document.head.append(usageScript, controllerScript);
+            if (trackUsage) document.head.append(usageScript);
+            document.head.append(controllerScript);
         })();
     </script>
     <link rel="preload" as="script" href="script.js?v=0.40.0-move-arrow" fetchpriority="high">
@@ -162,7 +183,7 @@
     <script>
         // 앱 초기화 전에 파일만 받는다. 환경 확인과 SDK 실행은 기존 인증 모듈이 맡는다.
         (() => {
-            if (window.YgoDiscordPopup?.isCallback || window.firebase) return;
+            if (location.pathname === '/demo' || window.YgoDiscordPopup?.isCallback || window.firebase) return;
             const production = ['ygo-synapse.web.app', 'ygo-synapse.firebaseapp.com'].includes(location.hostname);
             if (!production && document.documentElement.dataset.localCardCandidates !== '1') return;
             const template = document.querySelector('template[data-unconnected-service="firebase-auth"]');
@@ -252,8 +273,8 @@
     <link rel="stylesheet" href="styles/desktop-card-fields.css?v=20261217-move-arrow-24">
     <link rel="stylesheet" href="styles/card-row-actions.css?v=20261125-form-actions">
     <link rel="stylesheet" href="styles/settings.css?v=20261216-semantics">
-    <link rel="stylesheet" href="styles/dashboard.css?v=20261216-semantics">
-    <link rel="stylesheet" href="styles/search.css?v=20261215-shell-focus">
+    <link rel="stylesheet" href="styles/dashboard.css?v=20261217-heading">
+    <link rel="stylesheet" href="styles/search.css?v=20261217-backdrop">
     <link rel="stylesheet" href="styles/photo-card-ui.css?v=20261130-candidate-strip">
     <link rel="stylesheet" href="styles/search-results.css?v=20261214-location-cleanup">
     <link rel="stylesheet" href="styles/home.css?v=20261216-home-first-paint">
@@ -418,6 +439,7 @@
 
     <!-- 모바일 전용 검색 오버레이 -->
     <div id="mobile-search-overlay" class="mobile-search ui-input-shell color-surface-000" hidden>
+        <div class="mobile-search__backdrop color-surface-001" aria-hidden="true"></div>
         <div class="mobile-search__panel">
             <div class="mobile-search__toolbar color-surface-000 border-section-000">
                 <button type="button" class="ui-button ui-button--text color-text-000 mobile-search__back" aria-label="검색 닫기" onclick="closeMobileSearch()"><i
@@ -1973,7 +1995,7 @@
                                     <section class="dash-section" aria-labelledby="inv-location-heading">
                                         <div class="manage-location-heading">
                                             <h3 id="inv-location-heading">보관 위치별 수량</h3>
-                                            <a class="ui-link color-text-theme" href="#location">위치 관리</a>
+                                            <a class="ui-button ui-button--text color-text-theme color-highlight-theme" href="#location">위치 관리</a>
                                         </div>
                                         <div id="inv-location-stats" data-session-panel class="stat-list color-surface-001 shape-rounded-lg">
                                             <div class="loading-spinner-small color-theme-002" role="img" aria-label="보관 위치별 수량 불러오는 중"></div>

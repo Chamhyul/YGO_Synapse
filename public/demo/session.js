@@ -1,0 +1,123 @@
+// 공개 카탈로그에서 고른 한국어 판본만 포함한다. 세션마다 새 인벤토리를 만든다.
+export async function createDemo() {
+    const response = await fetch(new URL('./cards.json', import.meta.url), { credentials: 'omit' });
+    if (!response.ok) throw Error('샘플 카드 로드 실패');
+    const cards = await response.json();
+    const profile = { userId: 'portfolio-demo', nickname: '체험 계정', revision: '1', createdAt: '2026-01-01T00:00:00Z' };
+    const preferences = { hideMembershipVerify: true };
+    const membership = { status: 'inactive' };
+    const locations = [];
+    const items = new Map();
+
+    let nextPosition = 0;
+    function place(name, isDeck = false) {
+        let location = locations.find(entry => entry.name === name);
+        if (!location) {
+            location = { id: crypto.randomUUID(), name, isDeck, position: nextPosition++ };
+            locations.push(location);
+        }
+        return location;
+    }
+
+    function put(source, location, quantity) {
+        const existing = [...items.values()].find(item =>
+            item.variantId === source.variantId && item.locationId === location.id);
+        if (existing) {
+            existing.quantity += quantity;
+            return existing;
+        }
+        const item = { ...source, id: crypto.randomUUID(), locationId: location.id, locationName: location.name, quantity };
+        items.set(item.id, item);
+        return item;
+    }
+
+    function add(card, variant, location, quantity) {
+        const printing = card.printings.find(p => p.id === variant.printingId);
+        return put({ ...variant, variantId: variant.id, name: card.name, cid: card.cid,
+            number: printing.number, locale: printing.locale }, location, quantity);
+    }
+
+    const binder = place('컬렉션 바인더');
+    const deck = place('푸른 눈 덱', true);
+    const box = place('교환용 박스');
+    for (const card of cards) {
+        add(card, card.variants[0], binder, 1);
+        if (['4007', '4842', '4342'].includes(card.cid)) add(card, card.variants[0], deck, card.cid === '4007' ? 3 : 1);
+        if (['4041', '4088', '4844'].includes(card.cid)) add(card, card.variants[0], box, 2);
+    }
+
+    function update(result) {
+        const fromRevision = profile.revision;
+        profile.revision = String(Number(fromRevision) + 1);
+        return { ...result, fromRevision, revision: profile.revision };
+    }
+
+    function handle(path, body, catalog) {
+        if (path === 'bootstrap') return { profile, preferences, membership, locations, items: [...items.values()],
+            generation: '1', inventoryState: 'active', hasProfile: true };
+        if (path === 'membership') return { membership };
+        if (path === 'preferences') return { preferences: Object.assign(preferences, body) };
+        if (path === 'profile') {
+            profile.nickname = body.nickname;
+            return { profile };
+        }
+        if (path === 'inventory/add-batch') {
+            const changed = new Map();
+            const operationResults = body.rows.map(({ variantId, location, quantity }, requestIndex) => {
+                const card = catalog.find(c => c.variants.some(v => v.id === variantId));
+                if (!card || !location || !Number.isSafeInteger(quantity) || quantity < 1) {
+                    return { requestIndex, status: 'fail', failReason: !card ? 'invalid_no' : !location ? 'no_loc' : 'invalid_qty', qty: 0 };
+                }
+                const item = add(card, card.variants.find(v => v.id === variantId), place(location), quantity);
+                changed.set(item.id, item);
+                return { requestIndex, status: 'success', qty: quantity };
+            });
+            return update({ changed: [...changed.values()], locations, operationResults });
+        }
+        if (path === 'inventory/commands') {
+            const { itemId, quantity, action, locationId, requestId } = body;
+            const item = items.get(itemId);
+            const destination = locations.find(l => l.id === locationId);
+            if (!item || !Number.isSafeInteger(quantity) || quantity < 1 || item.quantity < quantity ||
+                !(action === 'discard' || (action === 'move' && destination && locationId !== item.locationId))) {
+                throw Error('이동·제거할 수량과 위치를 확인해 주세요.');
+            }
+            const changed = [], deleted = [];
+            item.quantity -= quantity;
+            if (item.quantity) changed.push(item);
+            else {
+                items.delete(itemId);
+                deleted.push(itemId);
+            }
+            if (action === 'move') changed.push(put(item, destination, quantity));
+            return update({ requestId, changed, deleted });
+        }
+        if (path === 'locations') return update({ location: place(body.name, body.isDeck) });
+        if (/^locations\/(rename|delete|move|merge)$/.test(path)) {
+            const source = locations.find(l => l.id === body.locationId);
+            const destination = locations.find(l => l.id === body.destinationId);
+            if (!source || (['locations/move', 'locations/merge'].includes(path) && (!destination || destination === source))) {
+                throw Error('보관 위치를 확인해 주세요.');
+            }
+            const contents = [...items.values()].filter(item => item.locationId === source.id);
+            if (path === 'locations/rename') {
+                if (locations.some(l => l !== source && l.name === body.name)) {
+                    throw Error('이미 사용 중인 위치 이름입니다.');
+                }
+                Object.assign(source, { name: body.name, isDeck: body.isDeck });
+                for (const item of contents) item.locationName = source.name;
+            } else {
+                for (const item of contents) {
+                    if (destination) put(item, destination, item.quantity);
+                    items.delete(item.id);
+                }
+                if (path !== 'locations/move') locations.splice(locations.indexOf(source), 1);
+            }
+            return update({ locationId: source.id });
+        }
+        throw Error('체험 모드에서는 지원하지 않는 기능입니다.');
+    }
+
+    // 화면에서 응답을 수정해도 세션에 저장한 수량과 위치는 유지한다.
+    return { cards, request: (...args) => structuredClone({ success: true, ...handle(...args) }) };
+}

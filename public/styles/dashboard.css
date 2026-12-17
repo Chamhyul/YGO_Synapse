@@ -16,14 +16,16 @@
 }
 
 .dash-section > h3 {
-  margin-top: .7666666667rem;
+  margin: 0 0 12px;
 }
 
 .dash-section h3 {
+  display: flex;
+  align-items: center;
+  min-height: 1.9rem;
   line-height: 1.1;
   font-size: 1rem;
   font-weight: 700;
-  margin-bottom: 12px;
   padding-left: 5px;
 }
 
