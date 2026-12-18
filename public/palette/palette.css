@@ -1,5 +1,12 @@
 /* 팔레트 뷰어의 배치만 담당한다. 서비스에서 불러오지 않는 문서용 스타일. */
 * { box-sizing: border-box; }
+/* 뷰어는 앱 레이아웃을 제외하고 공통 토큰만 불러온다. */
+::-webkit-scrollbar { width: var(--scrollbar-size); height: var(--scrollbar-size); background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 4px; }
+::-webkit-scrollbar-corner { background: transparent; }
+@supports not selector(::-webkit-scrollbar) {
+  :where(*) { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }
+}
 body[data-palette-viewer] { margin: 0; background: var(--surface-000); color: var(--text-000); font: 14px/1.6 Pretendard, sans-serif; }
 [data-palette-header] { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 32px 36px 24px; }
 [data-palette-header] h1 { margin: 3px 0 4px; font-size: 30px; letter-spacing: -1px; }

@@ -27,8 +27,6 @@
         buttons.forEach(button => {
             const active = Number(button.dataset.trendDays) === days;
             button.setAttribute('aria-pressed', String(active));
-            button.classList.toggle('color-theme', active);
-            button.classList.toggle('color-type000', !active);
         });
         if (!data) return;
         const selected = data.daily.slice(-days);
@@ -67,7 +65,7 @@
             document.getElementById('admin-traffic-'+metric).textContent=data.current[metric].toLocaleString('ko-KR');
             document.getElementById('admin-previous-'+metric).textContent=`어제 ${data.previous[metric].toLocaleString('ko-KR')}${units[i]}`;
         });
-        source.textContent=`GA4 · ${data.hostname} 일반 페이지 · 조회 ${queriedAt} (한국 시간)`;
+        source.textContent=`GA4 · ${data.hostnames?.length === 3 ? '운영 도메인 3개' : data.hostname} 일반 페이지 · 조회 ${queriedAt} (한국 시간)`;
         status.textContent=data.limited?'GA4의 데이터 제한 또는 표본 추출이 적용된 결과입니다. 오늘 수치는 집계 중입니다.'
             :'GA4 수집 결과입니다. 수집되지 않은 날짜는 0으로 표시하며 집계 지연이 있을 수 있습니다.';
         render();

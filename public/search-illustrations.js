@@ -195,7 +195,10 @@
                 strip.append(thumb);
                 preloadArtwork(id).then(result => {
                     if (!result.url) return;
-                    const img = document.createElement('img'); img.src = result.url; img.alt = labelArtwork(id); img.draggable = false;
+                    const img = document.createElement('img');
+                    if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(img, result.url);
+                    else img.src = result.url;
+                    img.alt = labelArtwork(id); img.draggable = false;
                     thumb.replaceChildren(img);
                     if (result.overframe) {
                         thumb.append(root.IllustrationImages.createOverframeChip(document));
@@ -229,7 +232,10 @@
                 const result = await preloadArtwork(id);
                 if (token !== request) return;
                 if (!result.url) { picture.textContent = '이미지를 불러올 수 없습니다.'; return; }
-                const img = document.createElement('img'); img.src = result.url; img.alt = `${labelArtwork(id)} 일러스트`;
+                const img = document.createElement('img');
+                if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(img, result.url);
+                else img.src = result.url;
+                img.alt = `${labelArtwork(id)} 일러스트`;
                 img.className = 'shape-rounded002';
                 picture.replaceChildren(img);
                 if (result.overframe) picture.append(root.IllustrationImages.createOverframeChip(document));

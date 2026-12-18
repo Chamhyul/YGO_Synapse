@@ -6,7 +6,8 @@ const start = main.indexOf('let discordMembershipStarting = false;'), end = main
 const init = main.slice(main.indexOf('async function initApp()'), main.indexOf('// 애플리케이션 단일 초기화'));
 const inlineScripts = fs.readFileSync('public/index.html', 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g);
 const rootRouter = [...inlineScripts].find(([, code]) => code.includes('ygo_discord_popup_callback'))[1];
-const origin = 'https://synthetic.invalid';
+// 모든 요청은 아래 context.route에서 처리한다. 실제 인증 서버에는 연결하지 않는다.
+const origin = 'https://ygosynapse.com';
 const state = 'a'.repeat(64);
 function parentHtml(blocked = false, delayed = false) {
     return `<!doctype html><script src="/discord-popup.js"></script><button id="go">Discord</button><p id="phase">idle</p><div id="loading" hidden>내 인벤토리 로딩 중...</div><script>

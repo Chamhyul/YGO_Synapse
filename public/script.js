@@ -2356,27 +2356,53 @@ function formatInventoryIllustration(value) {
 (() => {
     const panel = document.getElementById('inventory-illustration-tooltip');
     const tbody = document.getElementById('inventory-grid-body');
-    if (!panel || !tbody) return;
+    const scrollArea = document.getElementById('inventory-scroll-area');
+    if (!panel || !tbody || !scrollArea) return;
+    const previewDelay = 150;
+    let waitingCell = null;
+    let previewTimer;
     let activeCell = null;
     let pendingImage = null;
+    let controller;
     let closeTimer;
 
     function hide() {
+        clearTimeout(previewTimer);
+        waitingCell = null;
         clearTimeout(closeTimer);
         if (!activeCell) return;
         activeCell.removeAttribute('aria-describedby');
         activeCell = null;
+        controller.abort();
+        if (pendingImage) {
+            pendingImage.onload = pendingImage.onerror = null;
+            pendingImage.removeAttribute('src');
+        }
         pendingImage = null;
         panel.hidden = true;
         panel.replaceChildren();
     }
 
-    function show(cell) {
+    function schedule(cell) {
         if (!cell) return;
         clearTimeout(closeTimer);
-        if (activeCell === cell) return;
+        if (activeCell === cell || waitingCell === cell) return;
         hide();
+        waitingCell = cell;
+        previewTimer = setTimeout(() => {
+            waitingCell = null;
+            if (!cell.isConnected || cell.closest('[hidden], [inert]') ||
+                (cell !== document.activeElement && !cell.matches(':hover'))) return;
+            const rect = cell.getBoundingClientRect();
+            const area = scrollArea.getBoundingClientRect();
+            if (rect.height && rect.bottom > Math.max(0, area.top) &&
+                rect.top < Math.min(window.innerHeight, area.bottom)) show(cell);
+        }, previewDelay);
+    }
+
+    function show(cell) {
         activeCell = cell;
+        controller = new AbortController();
         cell.setAttribute('aria-describedby', panel.id);
         panel.textContent = '일러스트 불러오는 중';
         panel.hidden = false;
@@ -2395,36 +2421,48 @@ function formatInventoryIllustration(value) {
             panel.textContent = '일러스트를 불러올 수 없습니다.';
             AppOverlays.placePopup(panel, cell);
         };
-        image.src = cell.dataset.artworkUrl;
+        if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(image, cell.dataset.artworkUrl, controller.signal);
+        else image.src = cell.dataset.artworkUrl;
     }
 
     const artworkCell = target => target.closest?.('td[data-artwork-url]');
     tbody.addEventListener('pointerover', event => {
-        if (event.pointerType !== 'touch') show(artworkCell(event.target));
+        if (event.pointerType !== 'touch') schedule(artworkCell(event.target));
     });
     tbody.addEventListener('pointerout', event => {
-        if (event.pointerType === 'touch' || artworkCell(event.target) !== activeCell ||
-            activeCell?.contains(event.relatedTarget) || activeCell === document.activeElement) return;
+        const cell = artworkCell(event.target);
+        if (event.pointerType === 'touch' || !cell || cell.contains(event.relatedTarget) ||
+            cell === document.activeElement) return;
+        if (cell === waitingCell) return hide();
+        if (cell !== activeCell) return;
         closeTimer = setTimeout(hide, 180);
     });
-    tbody.addEventListener('focusin', event => show(artworkCell(event.target)));
+    tbody.addEventListener('focusin', event => schedule(artworkCell(event.target)));
     tbody.addEventListener('focusout', event => {
-        if (artworkCell(event.target) === activeCell && !activeCell?.matches(':hover')) hide();
+        const cell = artworkCell(event.target);
+        if (cell && cell === (waitingCell || activeCell) && !cell.matches(':hover')) hide();
     });
     panel.addEventListener('pointerenter', () => clearTimeout(closeTimer));
     panel.addEventListener('pointerleave', () => {
         if (activeCell !== document.activeElement) hide();
     });
-    window.addEventListener('scroll', hide, { capture: true, passive: true });
+    window.addEventListener('scroll', event => {
+        const cell = waitingCell || activeCell;
+        if (!cell) return;
+        hide();
+        // 키보드 이동에 따른 자동 스크롤도 끝난 뒤에만 미리보기를 시작한다.
+        if (event.target === scrollArea) schedule(cell);
+    }, { capture: true, passive: true });
     window.addEventListener('resize', hide);
     document.addEventListener('pointerdown', event => {
-        if (!panel.contains(event.target) && artworkCell(event.target) !== activeCell) hide();
+        if (!panel.contains(event.target) && artworkCell(event.target) !== (waitingCell || activeCell)) hide();
     });
     document.addEventListener('keydown', event => {
-        if (activeCell && event.key === 'Escape') hide();
+        if (event.key === 'Escape') hide();
     });
     const observer = new MutationObserver(() => {
-        if (activeCell && (!activeCell.isConnected || activeCell.closest('[hidden], [inert]'))) hide();
+        const cell = waitingCell || activeCell;
+        if (cell && (!cell.isConnected || cell.closest('[hidden], [inert]'))) hide();
     });
     observer.observe(tbody, { childList: true });
     for (const id of ['app-page-inventory', 'form-inventory-list']) {

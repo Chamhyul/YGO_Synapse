@@ -74,8 +74,13 @@
         if (!/^[1-9]\d{0,9}$/.test(String(cid || ''))) return { files: {} };
         if (!indexPromises.has(String(cid))) {
             const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 5000);
-            const promise = fetchImpl(`${INDEX_URL}${cid}.json`, { cache: 'no-store', signal: controller.signal }).then(response => {
+            let timer;
+            const path = `${INDEX_URL}${cid}.json`;
+            const promise = Promise.resolve(globalThis.ArtworkAccess?.resolveUrl(path) || path)
+                .then(url => {
+                    timer = setTimeout(() => controller.abort(), 5000);
+                    return fetchImpl(url, { cache: 'no-store', signal: controller.signal });
+                }).then(response => {
                 if (!response.ok) throw new Error(`일러스트 소스 인덱스 요청 실패: HTTP ${response.status}`);
                 return response.json();
             }).catch(error => {
@@ -126,7 +131,8 @@
                 const timer = setTimeout(() => finish(false), options.timeoutMs ?? 3000);
                 image.onload = () => finish(true);
                 image.onerror = () => finish(false);
-                image.src = url;
+                if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(image, url);
+                else image.src = url;
             });
             for (const url of [...new Set([resolved.primaryUrl, resolved.fallbackUrl].filter(Boolean))]) {
                 if (await request(url)) return { status: 'loaded', url };
@@ -159,7 +165,10 @@
         const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : 3000;
         const fallback = () => {
             cleanup();
-            if (resolved.fallbackUrl && image.src !== resolved.fallbackUrl) image.src = resolved.fallbackUrl;
+            if (resolved.fallbackUrl && image.src !== resolved.fallbackUrl) {
+                if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(image, resolved.fallbackUrl);
+                else image.src = resolved.fallbackUrl;
+            }
         };
         const loaded = () => cleanup();
         let timer = null;
@@ -171,7 +180,8 @@
         };
 
         if (!resolved.primaryUrl) {
-            image.src = resolved.fallbackUrl;
+            if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(image, resolved.fallbackUrl);
+            else image.src = resolved.fallbackUrl;
             return cleanup;
         }
         image.addEventListener?.('error', fallback, { once: true });

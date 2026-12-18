@@ -67,3 +67,16 @@ test('직접 응답도 다른 UID·계정 변경 뒤의 늦은 결과는 적용�
   }finally{f.release();await f.close();}
  }
 });
+
+test('신규 도메인과 Firebase 보조 주소에서도 초기 로그인 조회 최적화와 앱 인증을 유지한다',async()=>{
+ for (const pageOrigin of ['https://ygosynapse.com','https://ygo-synapse.firebaseapp.com']) {
+  const f=await fixture({...options,pageOrigin});
+  try {
+   await signIn(f);await ready(f);
+   assert.equal(gets(f).length,1);
+   assert.equal(gets(f)[0].origin,origin);
+   assert.equal(gets(f)[0].appCheck,'synthetic-app-check');
+   assert.equal(requests(f,'bootstrap').length,0);
+  } finally {await f.close();}
+ }
+});

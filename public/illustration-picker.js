@@ -50,7 +50,8 @@
             const image = document.createElement('img');
             image.alt = '';
             image.onerror = () => image.replaceWith(document.createTextNode('이미지 없음'));
-            image.src = result.url;
+            if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(image, result.url);
+            else image.src = result.url;
             preview.replaceChildren(image);
         } else preview.textContent = '이미지 없음';
         if (result.overframe) preview.append(IllustrationImages.createOverframeChip(document));

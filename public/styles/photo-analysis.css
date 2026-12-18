@@ -103,7 +103,7 @@ html.dark-mode .photo-preview {
 .photo-region-handle.corner-3 { transform: translate(-100%, 0); clip-path: polygon(0 0, 100% 0, 100% 100%); }
 .photo-region-handle:active { cursor: grabbing; }
 .photo-region-setup { flex: 0 0 var(--photo-content-height, 230px); height: var(--photo-content-height, 230px); min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; }
-.photo-region-grid-scroll { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 7px 0 0; scrollbar-width: thin; scrollbar-color: rgba(128, 128, 128, .38) transparent; }
+.photo-region-grid-scroll { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 7px 0 0; }
 .photo-region-thumb-item.selected .photo-region-thumb { border-color: var(--theme-000); box-shadow: inset 0 0 0 1px var(--theme-000); }
 .photo-region-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; align-content: start; }
 .photo-region-thumb-item { position: relative; min-width: 0; aspect-ratio: 1; }
@@ -132,11 +132,7 @@ html.dark-mode .photo-preview {
 .photo-candidate-content { flex: 0 0 var(--photo-content-height, 230px); height: var(--photo-content-height, 230px); min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; }
 .photo-candidate-heading { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 26px; margin-bottom: 10px; }
 .photo-candidate-content > .photo-editor-content { flex: 1 1 auto; height: auto; }
-.photo-editor-content { flex: 0 0 var(--photo-content-height, 230px); height: var(--photo-content-height, 230px); min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding-right: 0; box-sizing: border-box; scrollbar-width: thin; scrollbar-color: rgba(128, 128, 128, .38) transparent; }
-.photo-region-grid-scroll::-webkit-scrollbar, .photo-editor-content::-webkit-scrollbar { width: 4px; height: 4px; }
-.photo-region-grid-scroll::-webkit-scrollbar-track, .photo-editor-content::-webkit-scrollbar-track { background: transparent; }
-.photo-region-grid-scroll::-webkit-scrollbar-thumb, .photo-editor-content::-webkit-scrollbar-thumb { border-radius: 999px; background: rgba(128, 128, 128, .38); }
-.photo-region-grid-scroll::-webkit-scrollbar-thumb:hover, .photo-editor-content::-webkit-scrollbar-thumb:hover { background: rgba(128, 128, 128, .56); }
+.photo-editor-content { flex: 0 0 var(--photo-content-height, 230px); height: var(--photo-content-height, 230px); min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding-right: 0; box-sizing: border-box; }
 .photo-candidate-panel h6 { margin: 0 0 10px; font-weight: 700; }
 .photo-candidate-heading h6 { margin: 0; line-height: 28px; }
 .photo-candidate-row { position: relative; }
@@ -212,10 +208,8 @@ html.dark-mode .photo-analysis-action-button:disabled {
   .photo-search-sheet .photo-analysis-layout { height: auto; gap: 14px; padding-top: 10px; }
   .photo-search-sheet .photo-preview { aspect-ratio: 1; }
   .photo-search-sheet .photo-region-setup { height: auto; min-height: 0; flex-basis: auto; }
-  .photo-search-sheet .photo-region-grid-scroll { flex: 0 0 auto; overflow-x: auto; overflow-y: hidden; overscroll-behavior-inline: contain; padding: 7px 0 5px; scrollbar-color: transparent transparent; }
-  .photo-search-sheet .photo-region-grid-scroll::-webkit-scrollbar-thumb { background: transparent; transition: var(--transition-colors); }
-  .photo-search-sheet .photo-region-grid-scroll.is-scrolling { scrollbar-color: rgba(128,128,128,.48) transparent; }
-  .photo-search-sheet .photo-region-grid-scroll.is-scrolling::-webkit-scrollbar-thumb { background: rgba(128,128,128,.48); }
+  .photo-search-sheet .photo-region-grid-scroll { flex: 0 0 auto; overflow-x: auto; overflow-y: hidden; overscroll-behavior-inline: contain; padding: 7px 0 5px; }
+  .photo-search-sheet .photo-region-grid-scroll:not(.is-scrolling) { --scrollbar-thumb: transparent; }
   .photo-search-sheet .photo-region-grid { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 76px; grid-template-rows: 76px; gap: 8px; }
   .photo-search-sheet .photo-region-thumb-remove { opacity: 1; }
   .photo-search-sheet .photo-analysis-actions { position: sticky; bottom: 0; z-index: 3; min-height: 54px; padding: 8px 0 calc(4px + env(safe-area-inset-bottom)); background: #ffffff; }

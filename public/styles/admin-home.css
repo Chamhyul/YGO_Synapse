@@ -24,9 +24,11 @@
 .admin-home-record-link .material-icons { flex: none; font-size: 18px; }
 /* 본 서비스 라디오 세그먼트의 외형을 기존 aria-pressed 버튼 계약에도 적용한다. */
 .admin-home-periods.ui-segment { display: inline-flex; flex-wrap: nowrap; gap: 0; flex: none; }
-.admin-home-periods.ui-segment > .ui-segment__option { min-height: 44px; padding: 8px 0; background: transparent; color: var(--text-001); font-weight: 600; }
-.admin-home-periods.ui-segment > .ui-segment__option[aria-pressed="true"] { color: var(--theme-000); }
-.admin-home-periods.ui-segment > .ui-segment__option:disabled { cursor: default; }
+.admin-home-periods.ui-segment > .ui-segment__option { min-height: 44px; padding: 8px 0; background: transparent; color: var(--color-text); font-weight: 600; }
+.admin-home-periods.ui-segment > .ui-segment__option:is(:hover,:focus-visible) { color: var(--color-highlight-text); }
+.admin-home-periods.ui-segment > .ui-segment__option[aria-pressed="true"] { color: var(--color-selected-text); }
+.admin-home-periods.ui-segment > .ui-segment__option[aria-pressed="true"]:enabled:is(:hover,:focus-visible) { color: var(--color-selected-highlight-text); }
+.admin-home-periods.ui-segment > .ui-segment__option:disabled { cursor: default; color: var(--color-disabled-text); }
 .admin-home-periods:has([data-trend-days="30"][aria-pressed="true"]) > .ui-segment__indicator { transform: translateX(100%); }
 .admin-home-chart-heading { font-size: .75rem; }
 .admin-home-chart { display: block; width: 100%; height: clamp(180px,22vw,280px); margin: 20px 0; overflow: visible; }
@@ -71,8 +73,10 @@
 }
 
 .inbox-actions, .inbox-meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.inbox-actions label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; cursor: pointer; }
+.inbox-actions input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--theme-000); }
 .inbox-meta { justify-content: space-between; }
 #inbox-items { max-height: 55vh; overflow: auto; overflow-wrap: anywhere; }
 #inbox-items article { padding: 16px 0; }
 #inbox-items p { white-space: pre-wrap; line-height: 1.6; margin: 8px 0 0; }
-#inbox-items article + article { border-top: 1px solid currentColor; }
+#inbox-items article + article { border-top: 1px solid var(--border-000); }

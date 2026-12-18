@@ -37,3 +37,61 @@ test('판본명은 이미지 번호 대신 원본 언어와 공식 CIID를 쓴�
   assert.equal(images.editionLabel({locale:'pt',ciid:11}), '포르투갈판 11th');
   assert.equal(images.editionLabel({}, 2), '판본 미확인 2nd');
 });
+
+test('이미지 200개를 64개씩 나누고 중복 발급을 합쳐 만료 직전에 갱신한다', async () => {
+  const create = require('../public/artwork-access.js');
+  const requests=[];
+  let now=100000;
+  const access=create(async paths => {
+    requests.push(paths.length);
+    return {urls:paths.map(path=>path+'?expires='+requests.length),validFor:600};
+  },()=>now);
+  const paths=Array.from({length:200},(_,i)=>'/api/v2/artwork-sources/'+(i+1)+'.webp');
+  const first=await Promise.all([...paths,...paths].map(path=>access.resolveUrl(path)));
+  assert.deepEqual(requests,[64,64,64,8]);
+  assert.equal(first[0],first[200]);
+  now+=569000;
+  assert.equal(await access.resolveUrl(paths[0]),first[0]);
+  now+=2000;
+  assert.notEqual(await access.resolveUrl(paths[0]),first[0]);
+  assert.equal(requests.length,5);
+  assert.equal(await access.resolveUrl('/other.webp'),'/other.webp');
+});
+
+test('발급 장애 때 서명 없는 주소로 요청하지 않고 다음 시도에서 복구한다',async()=>{
+  let calls=0;
+  const access=require('../public/artwork-access.js')(async paths=>{
+    if(!calls++)throw Error('network');
+    return {urls:paths.map(path=>path+'?expires=2'),validFor:600};
+  });
+  const path='/api/illustrations/4007_1.webp';
+  await assert.rejects(access.resolveUrl(path));
+  assert.equal(await access.resolveUrl(path),path+'?expires=2');
+});
+
+test('목록 미리보기 취소는 같은 일러스트를 기다리는 다른 화면의 발급을 유지한다', async () => {
+  const jobs = [];
+  const access = require('../public/artwork-access.js')((paths, signal) =>
+    new Promise(resolve => jobs.push({signal, finish: () => resolve({
+      urls: paths.map(path => path + '?expires=1'), validFor: 600
+    })})));
+  for (const sharedFirst of [true, false]) {
+    const path = '/api/v2/artwork-sources/' + (sharedFirst ? 1 : 2) + '.webp';
+    const preview = new EventTarget();
+    const controller = new AbortController();
+    let errors = 0;
+    preview.addEventListener('error', () => errors++);
+    let shared;
+    if (sharedFirst) shared = access.resolveUrl(path);
+    access.assign(preview, path, controller.signal);
+    if (!sharedFirst) shared = access.resolveUrl(path);
+    await Promise.resolve();
+    assert.equal(jobs.length, sharedFirst ? 1 : 2);
+    controller.abort();
+    assert.equal(jobs.filter(job => !job.signal?.aborted).length, 1);
+    for (const job of jobs.splice(0)) job.finish();
+    assert.equal(await shared, path + '?expires=1');
+    assert.equal(preview.src, undefined);
+    assert.equal(errors, 0);
+  }
+});

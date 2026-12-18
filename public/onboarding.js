@@ -420,7 +420,9 @@ function mountOnboardingPage(page, undo, example) {
                     candidate.querySelector('strong').textContent = row[0];
                     const image = new Image();
                     image.alt = '';
-                    image.src = '/api/v2/artwork-sources/'+example.cards.find(c=>c.cid===row[6]).artworks[0].sources[0].id+'.webp';
+                    const url = '/api/v2/artwork-sources/'+example.cards.find(c=>c.cid===row[6]).artworks[0].sources[0].id+'.webp';
+                    if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(image, url);
+                    else image.src = url;
                     candidate.querySelector('span').append(image);
                     content.querySelector('.photo-editor-content').append(candidate);
                 }

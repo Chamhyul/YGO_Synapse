@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { randomUUID, webcrypto } = require('node:crypto');
 
-function fixture(cardOverrides = {}, sessionToken = null, pathname = '/') {
+function fixture(cardOverrides = {}, sessionToken = null, pathname = '/', hostname = 'localhost') {
     const requests = [];
     const legacyRequest = () => { throw Error('기존 서버 호출 금지'); };
     const card = { cid: '4007', name: '합성 카드', type: 'Monster', properties: ['Normal'],
@@ -17,7 +17,7 @@ function fixture(cardOverrides = {}, sessionToken = null, pathname = '/') {
     };
     const saved = new Map(sessionToken ? [['synapse-sql-ui-session',sessionToken]] : []);
     const context = vm.createContext({
-        location: { hostname: 'localhost', pathname }, console, setTimeout, clearTimeout, URLSearchParams, TextEncoder, AbortSignal, AbortController, crypto:{randomUUID,subtle:webcrypto.subtle},
+        location: { hostname, pathname }, console, setTimeout, clearTimeout, URLSearchParams, TextEncoder, AbortSignal, AbortController, crypto:{randomUUID,subtle:webcrypto.subtle},
         loginInProgress: false, registrationCheckPending: false, serviceLoginFailureCode: null,
         setServiceLoginPending() {}, toggleLoginBtn() {}, checkAndHideInitialLoading() {},
         sessionStorage: {getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value),removeItem:key=>saved.delete(key)},
@@ -148,6 +148,27 @@ test('팩 페이지에서 바뀐 수록번호 개수를 반영하고 번호 없�
     page = { ...secondCard, printings: [{ ...secondPrinting, number: null }] };
     await f.backend.request('crawlPackCardsBatch', { packId: '20' });
     assert.deepEqual(knownNumbers(), ['TEST-KR001', '번호 없음 (다른 팩 · ko)']);
+});
+
+test('운영 체험 화면의 서명 발급은 로그인 정보 없이 App Check만 보내고 만료 시 한 번 갱신한다',async()=>{
+    const f=fixture({},null,'/demo','ygo-synapse.web.app');
+    const calls=[];
+    const paths=['/api/v2/artwork-sources/2.webp'];
+    Object.assign(f.context,{
+        firebase:{apps:[{name:'[DEFAULT]'}],appCheck:()=>({})},YgoAuthBootstrap:{appCheckStarted:true},
+        awaitApiPreparation:promise=>promise,getApiAppCheckToken:async refresh=>refresh?'new':'first',
+        fetch:async(url,options)=>{
+            assert.equal(url,'/api/v2/artwork-urls');
+            assert.equal(options.credentials,'omit');
+            assert.equal(options.redirect,'error');
+            assert.equal(options.headers.Authorization,undefined);
+            assert.deepEqual(JSON.parse(options.body),{paths});
+            calls.push(options.headers['X-Firebase-AppCheck']);
+            return calls.length===1?{status:401}:{ok:true,json:async()=>({success:true})};
+        },
+    });
+    assert.equal((await f.backend.requestArtworkUrls(paths)).success,true);
+    assert.deepEqual(calls,['first','new']);
 });
 
 test('팩·덱·사진에서 선택한 수록 ID로 번호가 같은 수록 중 정확한 변형을 일괄 저장한다', async () => {
@@ -1071,4 +1092,28 @@ test('데모 사진 분석은 App Check 발급에 실패하면 전송하지 않�
     assert.equal(options.credentials, 'omit');
     assert.equal(options.headers.Authorization, undefined);
     assert.equal(options.headers['X-Firebase-AppCheck'], 'synthetic-check');
+});
+
+test('신규 도메인의 이미지 발급은 프록시 차단이 풀린 뒤 한 번만 재시도한다',async()=>{
+    for(const [seconds,success] of [['10',true],[null,true],['60',false]]){
+        const f=fixture({},null,'/demo','ygosynapse.com');
+        let calls=0;
+        const delays=[];
+        Object.assign(f.context,{
+            firebase:{apps:[{name:'[DEFAULT]'}],appCheck:()=>({})},YgoAuthBootstrap:{appCheckStarted:true},
+            awaitApiPreparation:promise=>promise,getApiAppCheckToken:async()=> 'synthetic',
+            setTimeout:(fn,ms)=>{delays.push(ms);fn();},
+            fetch:async(url,options)=>{
+                assert.equal(options.headers['X-Firebase-AppCheck'],'synthetic');
+                return ++calls===1?{status:429,headers:{get:()=>seconds}}:{ok:true,json:async()=>({success:true})};
+            },
+        });
+        const grant=f.backend.requestArtworkUrls(['/api/v2/artwork-sources/2.webp']);
+        if(success){
+            assert.equal((await grant).success,true);
+            assert.equal(delays.length,1);
+            assert.ok(delays[0]>=10000 && delays[0]<10250);
+        }else await assert.rejects(grant,/ARTWORK_GRANT_UNAVAILABLE/);
+        assert.equal(calls,success?2:1);
+    }
 });

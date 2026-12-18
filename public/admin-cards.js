@@ -44,7 +44,7 @@
             const input = document.createElement(key.startsWith('text') ? 'textarea' : 'input');
             if (input.tagName === 'TEXTAREA') { input.rows = 5; label.className = 'admin-cards-field--wide'; }
             else input.type = 'text';
-            input.className = 'ui-input--filled color-surface-000 ' + (input.tagName === 'TEXTAREA' ? 'shape-rounded003' : 'shape-capsule');
+            input.className = 'ui-input--filled color-surface-000 color-text-000 ' + (input.tagName === 'TEXTAREA' ? 'shape-rounded003' : 'shape-capsule');
             input.dataset.field = key;
             const value = source[key];
             input.value = Array.isArray(value) ? value.join(', ') : value ?? '';

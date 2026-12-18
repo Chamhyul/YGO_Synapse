@@ -20,6 +20,27 @@
     text-shadow var(--transition-color-duration) ease;
 }
 
+/* 표준 속성이 WebKit의 3px 규칙을 덮어쓰지 않도록 분리한다. */
+::-webkit-scrollbar {
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-corner { background: transparent; }
+
+@supports not selector(::-webkit-scrollbar) {
+  :where(*) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+}
+
 /* 요소별 이동·크기 전환은 이 목록을 합성하며, 이 기본값보다 우선한다. */
 :where(*, *::before, *::after) {
   transition: var(--transition-colors);

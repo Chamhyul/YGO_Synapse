@@ -24,8 +24,6 @@
   max-height: 800px;
   overflow-y: auto;
   position: relative;
-  scrollbar-width: thin;
-  scrollbar-color: var(--theme-000) transparent;
 }
 
 .inventory-table {

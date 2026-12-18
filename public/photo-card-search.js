@@ -1030,7 +1030,16 @@
         host.querySelectorAll('[data-region-next]').forEach(button => button.onclick = event => {
             event.preventDefault(); event.stopPropagation(); moveSelectedRegion(1);
         });
-        host.querySelectorAll('.photo-candidate-image[data-cid]').forEach(holder => root.IllustrationImages?.preload(holder.dataset.cid, holder.dataset.ciid || 1).then(result => { if (result.url && holder.isConnected) { const img = new Image(); img.src = result.url; img.alt = ''; holder.append(img); } }));
+        host.querySelectorAll('.photo-candidate-image[data-cid]').forEach(holder => {
+            root.IllustrationImages?.preload(holder.dataset.cid, holder.dataset.ciid || 1).then(result => {
+                if (!result.url || !holder.isConnected) return;
+                const img = new Image();
+                if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(img, result.url);
+                else img.src = result.url;
+                img.alt = '';
+                holder.append(img);
+            });
+        });
         host.querySelector('[data-finish]')?.addEventListener('click', finishRegistration);
         applyPresentation();
     }

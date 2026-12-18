@@ -25,8 +25,9 @@
     </script>
     <script src="backend/inventory-state.js?v=20261211-artwork-v2" defer></script>
     <script id="card-autocomplete-matching" src="card-name-autocomplete.js?v=20261209-shared-priority" defer></script>
-    <script src="inquiries.js?v=3" defer></script>
-    <script src="backend/supabase.js?v=20261218-guest-help" defer></script>
+    <script src="inquiries.js?v=5" defer></script>
+    <script src="artwork-access.js?v=20261218-preview1" defer></script>
+    <script src="backend/supabase.js?v=20261218-preview1" defer></script>
     <!-- 기존 OAuth 복귀 주소는 유지하고, 팝업만 일반 앱 부팅 전에 분리한다. -->
     <script>
         (function () {
@@ -99,7 +100,7 @@
             document.head.append(controllerScript);
         })();
     </script>
-    <link rel="preload" as="script" href="script.js?v=0.40.0-onboarding-grid" fetchpriority="high">
+    <link rel="preload" as="script" href="script.js?v=0.40.0-preview1" fetchpriority="high">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
@@ -185,7 +186,7 @@
         // 앱 초기화 전에 파일만 받는다. 환경 확인과 SDK 실행은 기존 인증 모듈이 맡는다.
         (() => {
             if (location.pathname === '/demo' || window.YgoDiscordPopup?.isCallback || window.firebase) return;
-            const production = ['ygo-synapse.web.app', 'ygo-synapse.firebaseapp.com'].includes(location.hostname);
+            const production = ['ygosynapse.com', 'ygo-synapse.web.app', 'ygo-synapse.firebaseapp.com'].includes(location.hostname);
             if (!production && document.documentElement.dataset.localCardCandidates !== '1') return;
             const template = document.querySelector('template[data-unconnected-service="firebase-auth"]');
             for (const script of template.content.querySelectorAll('script[src^="/__/firebase/"]')) {
@@ -261,15 +262,15 @@
     <link rel="stylesheet" href="/vendor/ui/c8dc98a6aff552aa5348aade3e19a65c50d59873fb304b06aafb5fa64a825908.css">
     <link href="/vendor/ui/65db03ecf48e2c4b24c7020615d9d3c96dd1540536df57301ac7ea84eaed8b74.css" rel="stylesheet">
     <link rel="stylesheet" href="/vendor/ui/452b88e08deeba5cb9bb31c2cee114561c7120f4a9ccc2eb65c8b602cd4b63eb.css">
-    <link rel="stylesheet" href="styles/tokens.css?v=20261214-shadow">
-    <link rel="stylesheet" href="styles/base.css?v=20261125-shared-css">
-    <link rel="stylesheet" href="styles/components.css?v=20261209-candidate-reveal-shadow-levels-8">
+    <link rel="stylesheet" href="styles/tokens.css?v=20261218-scrollbar">
+    <link rel="stylesheet" href="styles/base.css?v=20261218-scrollbar">
+    <link rel="stylesheet" href="styles/components.css?v=20261218-scrollbar">
     <link rel="stylesheet" href="/styles/feedback.css?v=20261214-location-skeleton">
     <link rel="stylesheet" href="/styles/field-controls.css?v=20261125-search-text-dropdown-navigation">
     <link rel="stylesheet" href="/styles/management.css?v=20261216-management-cleanup">
-    <link rel="stylesheet" href="/styles/management-locations.css?v=20261216-semantics">
-    <link rel="stylesheet" href="/styles/inventory-list.css?v=20261125-unused-css">
-    <link rel="stylesheet" href="/styles/photo-analysis.css?v=20261130-desktop-columns">
+    <link rel="stylesheet" href="/styles/management-locations.css?v=20261218-scrollbar">
+    <link rel="stylesheet" href="/styles/inventory-list.css?v=20261218-scrollbar">
+    <link rel="stylesheet" href="/styles/photo-analysis.css?v=20261218-scrollbar">
     <link rel="stylesheet" href="styles/management-auto-location.css?v=20261214-field-focus">
     <link rel="stylesheet" href="styles/desktop-card-fields.css?v=20261217-move-arrow-24">
     <link rel="stylesheet" href="styles/card-row-actions.css?v=20261125-form-actions">
@@ -280,7 +281,7 @@
     <link rel="stylesheet" href="styles/search-results.css?v=20261214-location-cleanup">
     <link rel="stylesheet" href="styles/home.css?v=20261216-home-first-paint">
     <link rel="stylesheet" href="styles/layout.css?v=20261217-logo-motion">
-    <link rel="stylesheet" href="styles/overlays.css?v=20261215-shell-focus">
+    <link rel="stylesheet" href="styles/overlays.css?v=20261218-scrollbar">
     <link rel="stylesheet" href="styles/card-info-sheet.css?v=20261215-stock-remove">
     <link rel="stylesheet" href="styles/quantity-sheet.css?v=20261215-qty-opacity">
     <link rel="stylesheet" href="styles/rarity-sheet.css?v=20261215-sheet-options">
@@ -2790,13 +2791,13 @@
     </section>
 
     <script src="feedback.js?v=20261125-ui-standardization" defer></script>
-    <script src="onboarding.js?v=20261218-guest-hour" defer></script>
-    <script src="illustration-images.js?v=20261216-location-csv" defer></script>
-    <script src="illustration-picker.js?v=20261216-management-cleanup" defer></script>
+    <script src="onboarding.js?v=20261218-guest-hour-art1" defer></script>
+    <script src="illustration-images.js?v=20261216-location-csv-art1" defer></script>
+    <script src="illustration-picker.js?v=20261216-management-cleanup-art1" defer></script>
     <script src="photo-card-geometry.js?v=1" defer></script>
     <script src="photo-card-ui.js?v=20261130-candidate-strip-shadow-levels" defer></script>
-    <script src="photo-card-search.js?v=20261217-landing-photo" defer></script>
-    <script src="search-illustrations.js?v=20261218-tour-examples" defer></script>
+    <script src="photo-card-search.js?v=20261217-landing-photo-art1" defer></script>
+    <script src="search-illustrations.js?v=20261218-tour-examples-art1" defer></script>
     <script src="catalog-filters.js?v=3-type-labels" defer></script>
     <script src="filter-editor.js?v=5-type-labels" defer></script>
     <script src="search-navigation.js?v=20261212-search-recent-kinds" defer></script>
@@ -2806,7 +2807,7 @@
     <script src="spreadsheet-loader.js?v=1" defer></script>
     <script src="overlays.js?v=20261215-qty-scroll" defer></script>
     <script src="catalog-search.js?v=20261217-page-tour" defer></script>
-    <script src="owned-cards.js?v=20261218-tour-examples" defer></script>
+    <script src="owned-cards.js?v=20261218-tour-examples-art1" defer></script>
     <script src="auth-session.js?v=2" defer></script>
     <script src="authentication-result.js?v=3" defer></script>
     <script src="admin-session.js?v=5" defer></script>
@@ -2814,7 +2815,7 @@
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
     <script src="registration-lookup.js?v=20261205-catalog-identity" defer></script>
-    <script src="script.js?v=0.40.0-onboarding-grid" defer></script>
+    <script src="script.js?v=0.40.0-preview1" defer></script>
     <script src="management-locations.js?v=20261218-guest-help" defer></script>
   <template id="manage-location-card">
       <li class="manage-location-card color-surface-001 shape-rounded003 shadow-medium">

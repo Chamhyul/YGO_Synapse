@@ -20,6 +20,56 @@ async function openInventory(page, mode) {
     await page.evaluate(() => document.fonts.ready);
 }
 
+test('보유 목록 미리보기는 150ms 머문 뒤 발급하고 스크롤과 이탈 시 취소한다', async browser => {
+    const page = await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'reduce'});
+    await openInventory(page, 'list');
+    await page.locator('#inventory-scroll-area').waitFor({state:'visible'});
+    await page.clock.install({time:new Date('2026-12-18T00:00:00Z')});
+    await page.clock.pauseAt(new Date('2026-12-18T00:00:01Z'));
+    await page.evaluate(() => {
+        window.AppBackend = {...AppBackend, inventoryArtworkUrl:cid => '/api/v2/artwork-sources/' + cid + '.webp'};
+        inventoryGridState.filteredData = Array.from({length:50}, (_, i) =>
+            ['카드', 'TEST'+i, 'N', 1, '보관함', '기본', String(i+1), 'item'+i]);
+        renderInventoryListTable();
+        window.signals = [];
+        const original = window.fetch;
+        window.fetch = (url, options) => {
+            if (url !== '/api/v2/artwork-urls') return original(url, options);
+            signals.push(options.signal);
+            return new Promise((resolve,reject) => {
+                options.signal.addEventListener('abort', () => reject(options.signal.reason), {once:true});
+            });
+        };
+    });
+    const cell = page.locator('#inventory-grid-body td[data-artwork-url]').first();
+    const box = await cell.boundingBox();
+    const hover = () => page.mouse.move(box.x + box.width/2, box.y + box.height/2);
+    const status = () => page.evaluate(() => signals.map(signal => signal.aborted));
+    const scroll = () => page.evaluate(() => document.getElementById('inventory-scroll-area').dispatchEvent(new Event('scroll')));
+    await hover();
+    await page.clock.runFor(149);
+    assert.deepEqual(await status(), []);
+    await page.mouse.move(1,1);
+    await page.clock.runFor(200);
+    assert.deepEqual(await status(), []);
+    await hover();
+    await page.clock.runFor(100);
+    await scroll();
+    await page.clock.runFor(149);
+    assert.deepEqual(await status(), []);
+    await page.clock.runFor(1);
+    assert.deepEqual(await status(), [false]);
+    await scroll();
+    assert.deepEqual(await status(), [true]);
+    await page.mouse.move(1,1);
+    await cell.focus();
+    await page.clock.runFor(150);
+    assert.deepEqual(await status(), [true,false]);
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await status(), [true,true]);
+    assert.equal(await page.locator('#inventory-illustration-tooltip').isVisible(), false);
+});
+
 for (const width of [390,1280]) test(`세션 로딩 중 통계 행과 요약 카드 정렬 유지 (${width}px)`, async browser => {
     const page = await browser.newPage({viewport:{width,height:850},isMobile:width < 600,reducedMotion:'reduce'});
     await openInventory(page, 'dashboard');

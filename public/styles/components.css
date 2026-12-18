@@ -923,30 +923,15 @@ html.is-mobile-device .ui-segment--compact {
 
 /* ===== 기능별 공통 요소: 헤더·드롭다운·검색 확장 ===== */
 
-:where(.global-dropdown, .auto-location__options, .custom-dropdown, .region-dropdown-list, .filter-option-list) {
-  --dropdown-thumb: rgba(0, 0, 0, 0.15);
+/* 선택 목록은 휠·터치·키보드 이동을 유지하고 스크롤바만 숨긴다. */
+:where(.global-dropdown, .auto-location__options, .custom-dropdown, .region-dropdown-list,
+       .filter-option-list, #mobile-sheet-dropdown-select > .ui-overlay__body, #stock-art-options) {
+  scrollbar-width: none;
 }
 
-html.dark-mode :where(.global-dropdown, .auto-location__options, .custom-dropdown, .region-dropdown-list, .filter-option-list) {
-  --dropdown-thumb: rgba(255, 255, 255, 0.15);
-}
-
-:where(.global-dropdown, .auto-location__options, .custom-dropdown, .region-dropdown-list, .filter-option-list)::-webkit-scrollbar {
-  width: 5px;
-  background: transparent;
-}
-
-:where(.global-dropdown, .auto-location__options, .custom-dropdown, .region-dropdown-list, .filter-option-list)::-webkit-scrollbar-thumb {
-  background: var(--dropdown-thumb);
-  border-radius: 4px;
-}
-
-/* 표준 속성이 위의 5px 스타일을 덮어쓰지 않도록 분리한다. */
-@supports not selector(::-webkit-scrollbar) {
-  :where(.global-dropdown, .auto-location__options, .custom-dropdown, .region-dropdown-list, .filter-option-list) {
-    scrollbar-width: thin;
-    scrollbar-color: var(--dropdown-thumb) transparent;
-  }
+:where(.global-dropdown, .auto-location__options, .custom-dropdown, .region-dropdown-list,
+       .filter-option-list, #mobile-sheet-dropdown-select > .ui-overlay__body, #stock-art-options)::-webkit-scrollbar {
+  display: none;
 }
 
 /* 아래로 확장되는 캡슐형 드롭다운의 공통 시각 기반 */

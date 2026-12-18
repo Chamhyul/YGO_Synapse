@@ -1405,6 +1405,46 @@ function getRegistrationAppCheck(signal,forceRefresh=false){
  }),signal);
 }
 
+function artworkRequestSignal(cancelSignal) {
+ const timeout=AbortSignal.timeout(32000);
+ if(!cancelSignal || cancelSignal.aborted)return cancelSignal || timeout;
+ if(AbortSignal.any)return AbortSignal.any([timeout,cancelSignal]);
+ const controller=new AbortController();
+ for(const source of [timeout,cancelSignal]){
+  source.addEventListener('abort',()=>controller.abort(source.reason),{once:true,signal:controller.signal});
+ }
+ return controller.signal;
+}
+
+// 로그인 쿠키나 ID 토큰은 사용하지 않는다. 체험 화면도 공개 판본만 요청한다.
+async function requestArtworkUrls(paths, cancelSignal) {
+ const signal=artworkRequestSignal(cancelSignal);
+ const headers={'Content-Type':'application/json'};
+ if(productionHost)headers['X-Firebase-AppCheck']=await getRegistrationAppCheck(signal);
+ let refreshed=false,backedOff=false;
+ for(;;){
+  signal.throwIfAborted();
+  const response=await fetch('/api/v2/artwork-urls',{method:'POST',credentials:'omit',redirect:'error',
+   cache:'no-store',signal,headers,body:JSON.stringify({paths})});
+  if(response.ok)return response.json();
+  if(response.status===401 && !refreshed){
+   refreshed=true;
+   headers['X-Firebase-AppCheck']=await getRegistrationAppCheck(signal,productionHost);
+   continue;
+  }
+  if(response.status===429 && !backedOff){
+   // 프록시의 10초 차단과 최대 64장에 대한 서버 버킷 회복 시간(13초)을 고려한다.
+   backedOff=true;
+   const delay=Number(response.headers.get('retry-after')??10);
+   if(delay>0 && delay<=13){
+    await awaitApiPreparation(new Promise(resolve=>setTimeout(resolve,delay*1000+Math.floor(Math.random()*250))),signal);
+    continue;
+   }
+  }
+  throw Error('ARTWORK_GRANT_UNAVAILABLE');
+ }
+}
+
 function getPreviewPhotoAppCheckToken(signal){
  previewPhotoAppCheck ||= (async()=>{
   const photoFirebase='/__photo/firebase';
@@ -1620,8 +1660,10 @@ function preloadArtwork(cid,id,options={}){
  if(!sqlArtworkPreloads.has(cacheKey))sqlArtworkPreloads.set(cacheKey,new Promise(resolve=>{
   const img=options.createImage?options.createImage():new Image();
   const finish=loaded=>{clearTimeout(timer);img.onload=img.onerror=null;if(!loaded)sqlArtworkPreloads.delete(cacheKey);resolve({status:loaded?'loaded':'error',url:loaded?url:null,...(loaded&&image.overframe?{overframe:true}:{})});};
-  const timer=setTimeout(()=>finish(false),options.timeoutMs??10000);
-  img.onload=()=>finish(true);img.onerror=()=>finish(false);img.src=url;
+  const timer=setTimeout(()=>finish(false),options.timeoutMs??(root.ArtworkAccess?42000:10000));
+  img.onload=()=>finish(true);img.onerror=()=>finish(false);
+  if(root.ArtworkAccess)root.ArtworkAccess.assign(img,url);
+  else img.src=url;
  }));
  return sqlArtworkPreloads.get(cacheKey);
 };
@@ -1710,7 +1752,7 @@ function discordReturnSession(user){
   apply(result){requireRestoredOwner();client.applyMembershipResult(result);},
  };
 }
-const productionHost = ['ygo-synapse.web.app','ygo-synapse.firebaseapp.com'].includes(root.location.hostname);
+const productionHost = ['ygosynapse.com','ygo-synapse.web.app','ygo-synapse.firebaseapp.com'].includes(root.location.hostname);
 // 파일만 먼저 받는다. SDK 실행·앱 초기화·인증/App Check는 검증된 환경의 기존 경로에서 시작한다.
 prepareFirebaseSdkDownloads();
 function connectProductionServices() {
@@ -2058,6 +2100,7 @@ function getInventoryLocations(){
 }
 
 root.AppBackend = Object.freeze({
+ requestArtworkUrls,
  id: 'supabase', cacheName: portfolioDemo?'YgoSynapsePortfolioDB':'YgoSynapseSqlTrialDB',
  get initialAuthPending(){return initialAuthPending;},
  get restoringSession(){return restoringSession;},

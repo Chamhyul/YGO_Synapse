@@ -243,7 +243,6 @@ html.is-mobile-device .manage-location-grid { grid-template-columns: minmax(0, 1
         gap: 10px;
         overflow: auto hidden;
         overscroll-behavior-inline: contain;
-        scrollbar-width: thin;
         scroll-snap-type: x proximity;
     }
     #stock-art-options .illustration-picker-option {

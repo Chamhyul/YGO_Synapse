@@ -8,6 +8,9 @@ html.admin-document *::after {
     animation: none;
     scroll-behavior: auto;
 }
+/* 브라우저가 그리는 체크박스와 선택 목록도 사이트의 테마를 따른다. */
+html.admin-document { color-scheme: light; }
+html.admin-document.dark-mode { color-scheme: dark; }
 .admin-document [hidden] { display: none; }
 .admin-login { width: min(100%, 440px); box-sizing: border-box; margin: auto; padding: 64px 24px; }
 .admin-login h1, .admin-main h1 { margin: 0 0 16px; font-size: 1.65rem; font-weight: 700; line-height: 1.4; letter-spacing: -.025em; }

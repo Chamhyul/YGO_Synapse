@@ -184,7 +184,8 @@
             Promise.resolve().then(() => load?.(card, slot.illustration, slot.itemId)).then(result => {
                 if (!current()) return;
                 if (result?.status !== 'loaded' || !result.url) { missing(); return; }
-                slot.image.src = result.url;
+                if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(slot.image, result.url);
+                else slot.image.src = result.url;
                 slot.image.hidden = false;
                 if (result.overframe) {
                     chip = root.IllustrationImages.createOverframeChip(slot.artwork.ownerDocument);

@@ -274,7 +274,6 @@ html.is-mobile-device .registration-lookup__submit { display: none; }
   flex-wrap: nowrap;
   align-items: center;
   overflow-x: auto;
-  scrollbar-width: thin;
   white-space: nowrap;
 }
 
