@@ -71,7 +71,11 @@ test('중복 클릭과 팝업 취소 뒤 재진입도 진행 중 준비 요청�
  const f=await fixture({...options,holdServerPrepare:true});try{
   await f.page.evaluate(()=>{AppBackend.signIn('google');AppBackend.signIn('google');AppBackend.signIn('twitter');});
   await f.page.waitForFunction(()=>fixture.popupCalls===1);assert.equal(preparations(f).length,1);
-  await f.page.evaluate(()=>fixture.cancelPopup());await f.page.waitForFunction(()=>fixture.state().failed==='PROVIDER_SIGN_IN_FAILED');
+  await f.page.evaluate(()=>fixture.cancelPopup());await f.page.waitForFunction(()=>!fixture.state().pending);
+  assert.equal(await f.page.evaluate(()=>!!fixture.state().failed || AppBackend.restoringSession),false);
+  assert.equal(await f.page.evaluate(()=>fixture.popupCalls),1);
+  assert.equal(await f.page.locator('#auth-modal').isVisible(),false);
+  await f.page.evaluate(()=>toggleAuthModal());
   assert.equal(await f.page.locator('#google-login-btn').isEnabled(),true);
   await f.page.locator('#google-login-btn').click();await f.page.waitForFunction(()=>fixture.popupCalls===2);
   assert.equal(preparations(f).length,1);await f.page.evaluate(()=>fixture.completePopup());await ready(f);
