@@ -105,18 +105,41 @@ async function rebuildIndex(published, source, output) {
     }
 }
 
-async function prepareHosting({ root, live, configuration, fetchPublic = fetch }) {
+// 공개 주소만 스테이징 사본에서 전환한다. Firebase·추천 색인 원본과 인증 호스트 목록은 유지한다.
+const primary = 'https://ygosynapse.com';
+const primaryFiles = ['index.html', 'landing/index.html', 'landing/landing.js', 'robots.txt', 'sitemap.xml'];
+function primaryContent(name, source) {
+    assert(primaryFiles.includes(name) && source.includes(host + '/'), '대표 주소 대상 파일을 확인해 주세요.');
+    let content = source.replaceAll(host + '/', primary + '/');
+    if (name === 'landing/index.html') {
+        const canonical = '<link rel="canonical" href="' + primary + '/landing/">';
+        assert(content.includes(canonical));
+        content = content.replace(canonical, canonical + '\n  <meta property="og:url" content="' + primary + '/landing/">')
+            .replace(/(\/landing\/landing\.js\?v=[^"]+)/, '$1-primary');
+    }
+    return content;
+}
+
+async function prepareHosting({ root, live, configuration, fetchPublic = fetch, primaryDomain = false }) {
     const site = configuration.hosting;
     const source = path.join(root, site.public);
     const relativeOutput = '.firebase/production-hosting';
     const output = path.join(root, relativeOutput);
-    const published = readIndex((await readPublic('/index.html', fetchPublic, live.versionName)).toString('utf8'));
+    const liveHtml = (await readPublic('/index.html', fetchPublic, live.versionName)).toString('utf8');
+    const published = readIndex(liveHtml);
+    const usePrimary = primaryDomain || liveHtml.includes('<link rel="canonical" href="' + primary + '/">');
     assert(live.files.some(file => file.path === published.directory + 'worker.js'),
         '운영 HTML과 Hosting 파일 목록이 서로 다른 카드 추천 색인을 사용합니다.');
     await fs.rm(output, { recursive: true, force: true });
     await fs.cp(source, output, { recursive: true });
     await downloadLegacy(live.files, output, fetchPublic);
     const next = await rebuildIndex(published, source, output);
+    if (usePrimary) {
+        for (const name of primaryFiles) {
+            const target = path.join(output, name);
+            await fs.writeFile(target, primaryContent(name, await fs.readFile(target, 'utf8')));
+        }
+    }
     const headers = live.config.headers.filter(entry => indexHeader.test(entry.glob)
         && !entry.glob.startsWith(next.directory));
     const generated = [...headers, ...next.headers].map(({ glob, headers }) => ({
@@ -141,7 +164,7 @@ async function main() {
         assert.equal(revision, baseline.revision, '배포 준비 중 운영 Cloud Run 연결이 바뀌었습니다.');
         return;
     }
-    const result = await prepareHosting({ root, live, configuration });
+    const result = await prepareHosting({ root, live, configuration, primaryDomain: process.argv.includes('--primary-domain') });
     await fs.writeFile(stagingRecord, JSON.stringify({ versionName: live.versionName, revision }));
     console.log(JSON.stringify({ ...result, version: live.versionName, revision }));
 }
@@ -153,4 +176,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { checkCloudRun, prepareHosting };
+module.exports = { checkCloudRun, prepareHosting, primaryContent, primaryFiles };

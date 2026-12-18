@@ -78,7 +78,7 @@ jobs:
         run: gcloud tasks queues describe processMembershipClaimsTask --location asia-northeast3 --project ygo-synapse --format='value(state)'
 
       - name: Prepare Hosting with the published card suggestion index
-        run: node scripts/prepare-production-hosting.cjs
+        run: node scripts/prepare-production-hosting.cjs --primary-domain
 
       - name: Deploy Firebase Functions
         if: steps.deploy_targets.outputs.functions == 'true'

@@ -1,0 +1,34 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { primaryContent, primaryFiles } = require('./prepare-production-hosting.cjs');
+const read = name => fs.readFileSync(path.join(__dirname, '../public', name), 'utf8');
+
+test('대표 주소 전환은 게시 사본의 SEO와 랜딩 링크에만 적용하고 이전 주소 및 해시 경로를 보존한다', () => {
+    const primary = 'https://ygosynapse.com/';
+    const legacy = 'https://ygo-synapse.web.app/';
+    const output = {};
+    for (const file of primaryFiles) {
+        const source = read(file);
+        const result = primaryContent(file, source);
+        assert.ok(source.includes(legacy));
+        assert.ok(result.includes(primary) && !result.includes(legacy));
+        assert.deepEqual([...source.matchAll(/\.web\.app\/(#[^"'\s]*)/g)].map(m=>m[1]),
+            [...result.matchAll(/ygosynapse\.com\/(#[^"'\s]*)/g)].map(m=>m[1]));
+        output[file] = result;
+    }
+    for (const prefix of ['', 'landing/']) {
+        const html = output[prefix+'index.html'];
+        assert.ok(html.includes('rel="canonical" href="'+primary+prefix+'"'));
+        assert.ok(html.includes('property="og:url" content="'+primary+prefix+'"'));
+        const data = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+        assert.ok(data['@graph'].some(item=>item['@type']==='WebPage' && item.url===primary+prefix));
+    }
+    assert.ok(output['index.html'].includes("'ygo-synapse.web.app'"));
+    assert.ok(output['landing/landing.js'].includes(primary+'$'+'{hash}'));
+    assert.ok(output['robots.txt'].includes('Sitemap: '+primary+'sitemap.xml'));
+    assert.equal(output['sitemap.xml'].split('<loc>'+primary).length-1,4);
+    assert.throws(()=>primaryContent('backend/supabase.js',legacy));
+});
