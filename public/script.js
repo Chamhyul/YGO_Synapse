@@ -7749,7 +7749,10 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
         document.body.appendChild(dropdown);
         wrapper._dropdown = dropdown;
     }
-    if (isDesktopCardSearch) dropdown.dataset.cardSearchField = field;
+    if (isDesktopCardSearch) {
+        dropdown.dataset.cardSearchField = field;
+        dropdown.classList.add(...desktopDropdownClasses);
+    }
     if (isDesktopCardSearch && (field === 'no' || !CSS.supports('field-sizing', 'content'))) {
         bindDesktopCardSearchWidth(input, wrapper);
     }
@@ -7759,6 +7762,7 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
     let currentFocusIdx = -1;
     let renderedQuery;
     let renderedCandidates = [];
+    let rowObserver;
     let lastCatalogCandidates = [];
     let lastCatalogRegion;
     let lastNumberOptions;
@@ -7770,6 +7774,8 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
     let request;
     const hide = () => {
         currentFocusIdx = -1;
+        rowObserver?.disconnect();
+        rowObserver = null;
         renderedCandidates = [];
         dropdown.hidden = true;
         dropdown.style.height = '';
@@ -7816,32 +7822,62 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
             || input.closest('#mobile-entry-bottom-sheet')) { close(); return; }
         UIStore.activeDropdownInput = input;
         renderedQuery = input.value;
-        renderedCandidates = values;
         currentFocusIdx = -1;
         dropdown.hidden = false;
         dropdown.style.height = '';
-        dropdown.innerHTML = '';
-        for (const candidate of values) {
-            const { value } = candidate;
+        rowObserver?.disconnect();
+        rowObserver = null;
+        dropdown.replaceChildren();
+        wrapper.classList.add('active');
+        dropdown.classList.add('active');
+        renderedCandidates = values;
+        const appendOption = candidate => {
             const li = document.createElement('li');
             li.className = 'custom-option';
-            li.innerText = value;
+            li.innerText = candidate.value;
             li.onmousedown = event => event.preventDefault();
             li.onclick = () => {
-                if (renderedQuery !== undefined) commit(value, candidate);
+                if (renderedQuery !== undefined) commit(candidate.value, candidate);
             };
             dropdown.appendChild(li);
-        }
+        };
         if (!values.length) {
             const li = emptyMessage ? createSuggestionStatus(emptyMessage) : document.createElement('li');
             li.classList.add('custom-option', 'item-no-match');
             if (!emptyMessage) li.innerText = input.dataset.field === 'no' ? '번호 확인' : '카드 이름 확인';
             dropdown.appendChild(li);
+            resetSuggestionWidth();
+            if (isDesktopCardSearch) getDesktopCardGeometry(dropdown).removeProperty('--card-suggestion-height');
+        } else if (isDesktopCardSearch) {
+            appendOption(values[0]);
+            // 한 줄 높이가 바뀌어도 원래 순위와 조회 결과는 유지한다.
+            const first = dropdown.firstElementChild;
+            let previousHeight = 0;
+            const fit = () => {
+                if (first !== dropdown.firstElementChild) return;
+                const height = first.getBoundingClientRect().height;
+                if (!height || height === previousHeight) return;
+                previousHeight = height;
+                const style = getComputedStyle(dropdown);
+                const limit = parseFloat(style.getPropertyValue('--dropdown-max-height')) || 250;
+                const border = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+                const capacity = Math.max(1, Math.floor((limit - border) / height));
+                renderedCandidates = values.slice(0, capacity);
+                const count = renderedCandidates.length;
+                while (dropdown.childElementCount > count) dropdown.lastElementChild.remove();
+                for (let i = dropdown.childElementCount; i < count; i++) appendOption(values[i]);
+                if (currentFocusIdx >= count) currentFocusIdx = -1;
+                getDesktopCardGeometry(dropdown).setProperty('--card-suggestion-height', `${Math.ceil(height * count + border)}px`);
+                positionDropdown(dropdown, wrapper, fitsSuggestions);
+            };
+            fit();
+            rowObserver = new ResizeObserver(fit);
+            rowObserver.observe(first, { box: 'border-box' });
+            return;
+        } else {
+            values.forEach(appendOption);
         }
-        wrapper.classList.add('active');
-        dropdown.classList.add('active');
-        if (!values.length) resetSuggestionWidth();
-        positionDropdown(dropdown, wrapper, false, fitsSuggestions && values.length > 0);
+        positionDropdown(dropdown, wrapper);
     };
     const renderPendingValues = values => {
         if (values.length) {
@@ -8148,12 +8184,14 @@ function releaseDesktopCardFields(card) {
     }
 }
 
-function positionDropdown(localDropdown, wrapper, useCardStyle = false, measureSuggestions = false) {
-    const isDesktopCard = useCardStyle || Boolean(wrapper.closest('.desktop-info-card--editable'));
+const desktopDropdownClasses = ['desktop-card-dropdown', 'border-basic', 'color-surface-001', 'shape-rounded003', 'shadow-large'];
+
+function positionDropdown(localDropdown, wrapper, measureSuggestions = false) {
+    const isDesktopCard = Boolean(wrapper.closest('.desktop-info-card--editable'));
     const scrollTop = window.pageYOffset || document.documentElement.scrollTop || 0;
     const scrollLeft = window.pageXOffset || document.documentElement.scrollLeft || 0;
     if (isDesktopCard) {
-        localDropdown.classList.add('desktop-card-dropdown', 'border-basic', 'color-surface-001', 'shape-rounded003', 'shadow-large');
+        localDropdown.classList.add(...desktopDropdownClasses);
         const geometry = getDesktopCardGeometry(localDropdown);
         if (measureSuggestions) {
             geometry.removeProperty('width');
@@ -8168,7 +8206,7 @@ function positionDropdown(localDropdown, wrapper, useCardStyle = false, measureS
     } else {
         const rect = wrapper.getBoundingClientRect();
         if (localDropdown.classList.contains('desktop-card-dropdown')) {
-            localDropdown.classList.remove('desktop-card-dropdown', 'border-basic', 'color-surface-001', 'shape-rounded003', 'shadow-large');
+            localDropdown.classList.remove(...desktopDropdownClasses);
             releaseDesktopCardGeometry(localDropdown);
         }
         localDropdown.style.top = `${rect.bottom + scrollTop}px`;

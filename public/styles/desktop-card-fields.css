@@ -463,6 +463,15 @@ input:placeholder-shown ~ .desktop-field-display > span { opacity: .82; }
     box-sizing: border-box;
 }
 
+.desktop-card-dropdown[data-card-search-field]:not(.photo-ui-manual-name-dropdown) > .custom-option {
+    line-height: 1.25;
+}
+
+.desktop-card-dropdown.active[data-card-search-field]:not(.photo-ui-manual-name-dropdown) {
+    max-height: var(--card-suggestion-height, var(--dropdown-max-height));
+    overflow-y: hidden;
+}
+
 .desktop-card-dropdown[data-card-search-field="name"] > .custom-option {
     text-align: left;
 }

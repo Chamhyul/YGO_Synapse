@@ -502,6 +502,48 @@ async function managementFixture(browser, mode) {
     return { page, addRow, errors };
 }
 
+test('데스크톱 이름·번호 자동완성은 온전한 행만 표시하고 방향키도 그 안에서 순환한다', async browser => {
+    const { page, addRow, errors } = await managementFixture(browser, 'move');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (const file of ['tokens', 'components', 'field-controls', 'desktop-card-fields']) {
+        await page.addStyleTag({ path: path.join(__dirname, '../public/styles', file + '.css') });
+    }
+    await page.evaluate(() => cardCacheInstance.setInventory(Array.from({ length: 12 }, (_, i) =>
+        ['카드 ' + i, 'TEST-KR' + i, 'UR', 5, 'A', '1', String(4007 + i), 'i' + i, 'p' + i, 'v' + i, 'a'])));
+    const row = await addRow();
+    for (const field of ['name', 'no']) {
+        const input = row.locator(`[data-field="${field}"]`);
+        await input.fill(field === 'name' ? '카드' : 'TEST');
+        const list = page.locator(`.active[data-card-search-field="${field}"]`);
+        await list.locator('li').nth(1).waitFor({ timeout: 3000 });
+        await list.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+        const metrics = await list.evaluate(el => ({
+            rows: el.childElementCount, row: el.firstElementChild.getBoundingClientRect().height,
+            height: el.clientHeight, content: el.scrollHeight, border: el.offsetHeight - el.clientHeight,
+        }));
+        assert.equal(metrics.rows, Math.floor((250 - metrics.border) / metrics.row));
+        assert.equal(metrics.height, metrics.content);
+        assert.equal(metrics.height, Math.round(metrics.row * metrics.rows));
+        await input.press('ArrowUp');
+        assert.equal(await list.locator('li:last-child.selected').count(), 1);
+        const initial = await list.locator('li').allTextContents();
+        await page.evaluate(() => document.documentElement.style.fontSize = '24px');
+        await page.waitForFunction(count => {
+            const menu = document.querySelector('.active[data-card-search-field]');
+            return menu.childElementCount < count && !menu.querySelector('.selected');
+        }, metrics.rows, { timeout: 2000 });
+        await list.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+        assert.equal(await list.evaluate(el => el.scrollHeight === el.clientHeight), true);
+        await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+        await list.locator('li').nth(metrics.rows - 1).waitFor({ timeout: 2000 });
+        assert.deepEqual(await list.locator('li').allTextContents(), initial);
+        await input.press('ArrowDown');
+        assert.equal(await list.locator('li:first-child.selected').count(), 1);
+        await input.press('Escape');
+    }
+    assert.deepEqual(errors, []);
+});
+
 // 일반 input 이벤트는 대문자로 바꾼다. 값 대입 뒤 원문이 남은 경로도 Enter로 확정한다.
 async function confirmNumber(row, number) {
     const input = row.locator('[data-field="no"]');
