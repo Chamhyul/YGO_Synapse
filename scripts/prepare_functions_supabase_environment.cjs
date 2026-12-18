@@ -7,11 +7,15 @@ const fixed = Object.freeze({
   NODE_EXTRA_CA_CERTS:'/workspace/config/supabase-ca.crt', STORAGE_BUCKET:'ygo-synapse.firebasestorage.app',
 });
 // 원격 메타데이터에는 시크릿 값이 없다. 예약 작업의 기존 공개 설정만 승계한다.
-function prepare(metadata) {
+function prepare(metadata, env = process.env) {
   if (metadata?.name !== 'projects/ygo-synapse/locations/asia-northeast3/functions/syncYoutubeMembershipCsvFromDrive'
       || metadata.state !== 'ACTIVE') throw Error('현재 운영 예약 함수의 설정이 필요합니다.');
   const source=metadata.serviceConfig?.environmentVariables || {};
   const values={...fixed};
+  if (env.ARTWORK_REVIEW_ENABLED === '1') {
+    values.ARTWORK_REVIEW_ENABLED = '1';
+    values.TRANSITION_ARTWORK_BUCKET = 'ygo-synapse-transition-artworks';
+  }
   for(const key of ['MEMBERSHIP_DRIVE_SYNC_ENABLED','MEMBERSHIP_DRIVE_FOLDER_ID',
     'MEMBERSHIP_DRIVE_READER_SERVICE_ACCOUNT','MEMBERSHIP_CLAIMS_MODE']) {
     if(source[key]!==undefined) {

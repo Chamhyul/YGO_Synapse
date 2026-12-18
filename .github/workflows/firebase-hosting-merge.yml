@@ -10,6 +10,7 @@ jobs:
       CARD_CATALOG_BACKEND: supabase
       CARD_API_ACCESS_BACKEND: supabase
       ADMIN_SESSION_BACKEND: supabase
+      ARTWORK_REVIEW_ENABLED: '1'
       MEMBERSHIP_DRIVE_ROSTER_BACKEND: supabase
       USER_CUTOVER_WRITE_GATE: required
       SUPABASE_PROJECT_REF: xeipznzgzvmybnsxavin
