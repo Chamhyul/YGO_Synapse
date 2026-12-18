@@ -87,8 +87,8 @@ docker compose -f transition/compose.cutover-check.yaml down
 
 ## 온보딩 완료 상태
 
-- public 온보딩은 UserStore의 서비스 로그인/데이터 준비 상태와 현재 UIStore 모드를 사용한다. 단계는 현재 보이는 대상만 강조하고 기존 입력·탭·모드·카드 행을 바꾸지 않는다. 완료/건너뛰기는 페이지별 저장, Esc/로그아웃/계정 변경/이탈은 미완료 종료다.
-- 로컬 상태는 계정별로 분리한다. 서버 저장 계약은 `app.user_preferences.onboarding` JSON 객체와 `/api/v2/preferences`의 onboarding이다. home/add/move/discard/inventory의 boolean 상태만 허용하고 기존 행의 다른 설정·읽음·타 페이지는 보존하여 병합한다.
+- public 온보딩은 UserStore의 서비스 로그인/데이터 준비 상태와 현재 UIStore 모드를 사용한다. 페이지에 예시를 표시하고 단계별로 해당 요소를 강조한다. 실제 보유 작업을 실행하지 않고 종료 시 원본 입력과 표시 상태를 복원한다. 완료/건너뛰기는 화면별 저장, Esc/로그아웃/계정 변경/이탈은 미완료 종료다.
+- 로컬 상태는 계정별로 분리한다. 서버 저장 계약은 `app.user_preferences.onboarding` JSON 객체와 `/api/v2/preferences`의 onboarding이다. 위치·검색·환경 설정은 20261217051500_location_onboarding.sql 적용 후 API가 practiceOnboarding을 true로 알릴 때만 동기화한다. home/add/move/discard/location/inventory/search/settings의 boolean 상태만 허용하고 기존 행의 다른 설정·읽음·타 페이지는 보존하여 병합한다.
 - 현재 시험 DB/API는 `20261105024727_onboarding_progress.sql`의 필드와 완료 상태 저장·bootstrap 복원을 지원한다. 같은 계정의 다른 브라우저는 로그인·새로고침 시 복원하고 다른 계정의 기록은 분리한다. 실시간으로 열린 화면을 갱신하는 구독 방식은 사용하지 않는다. bootstrap에 onboarding이 없는 환경에서는 브라우저 기록만 유지하고 미지원 필드를 전송하지 않는다. 해당 환경의 원격 DB/API 반영에는 별도 승인이 필요하다.
 
 ## 수동 이미지 연결

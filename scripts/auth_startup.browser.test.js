@@ -172,6 +172,25 @@ test('설정 계정 카드는 로그인 상태에 따라 안내와 연결 버튼
                     assert.deepEqual(await page.evaluate(() => settingsSignIns), [['google', true], ['twitter', true]]);
                     assert.equal(await page.locator('#auth-modal').isVisible(), false);
 
+                    const accountLayout = (node, loading) => {
+                        const details = node.querySelector(loading ? '.account-placeholder' : '[data-account="signed-in"]');
+                        const rect = node.getBoundingClientRect();
+                        const parts = details.querySelectorAll('.account-card__nickname, .account-card__joined, .account-card__membership, .account-card__action-button');
+                        return [rect.height, node.querySelector('.user-avatar-area').getBoundingClientRect().top - rect.top,
+                            ...Array.from(parts, part => {
+                                const box = part.getBoundingClientRect();
+                                return [rect.right - box.right, box.top - rect.top, box.height];
+                            })];
+                    };
+                    await page.evaluate(() => renderSessionLoading(true));
+                    assert.equal(await title.isVisible(), false);
+                    assert.equal(await googleSignIn.isVisible(), false);
+                    const loadingLayout = await card.evaluate(accountLayout, true);
+                    assert.equal(loadingLayout.length, 7);
+                    assert.equal(await card.locator('.account-placeholder .account-card__icon-button--edit').count(), 0);
+                    assert.equal(await card.locator('[data-account="nickname-edit-button"]').isVisible(), false);
+                    await page.evaluate(() => renderSessionLoading(false));
+                    assert.equal(await title.isVisible(), true);
                     await page.evaluate(() => {
                         UserStore.user = { uid: 'fixture', providerData: [{ providerId: 'google.com' }] };
                         UserStore.inventorySyncStatus = 'ready';
@@ -182,6 +201,7 @@ test('설정 계정 카드는 로그인 상태에 따라 안내와 연결 버튼
                     for (const section of signedInSections) {
                         assert.equal(await section.isVisible(), true);
                     }
+                    assert.deepEqual(loadingLayout, await card.evaluate(accountLayout, false));
                     const signedInAvatar = await card.evaluate(node => {
                         const image = node.querySelector('.user-avatar-area').getBoundingClientRect();
                         return { width: image.width, leftInset: image.left - node.getBoundingClientRect().left };

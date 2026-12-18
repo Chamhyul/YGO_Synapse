@@ -177,7 +177,7 @@ async function resolveCatalogMatches(matches, sequence, onProgress = () => {}) {
     return groupCatalogResults(matches, links);
 }
 
-function getCatalogQuantityIndexes(items) {
+function getCatalogQuantityIndexes(items, inventory = cardCacheInstance.getInventory()) {
     const quantities = new Map(), nameQuantities = new Map(), numberQuantities = new Map();
     const usesCatalogIds = globalThis.AppBackend?.id === 'supabase';
     const nameCids = new Map(), numberCids = new Map();
@@ -185,7 +185,7 @@ function getCatalogQuantityIndexes(items) {
         if (card.name) nameCids.set(normalizeStr(card.name), String(card.cid));
         if (card.number) numberCids.set(normalizeStr(card.number), String(card.cid));
     }
-    for (const row of cardCacheInstance.getInventory()) {
+    for (const row of inventory) {
         const qty = parseInt(row[3]) || 0;
         const name = normalizeStr(row[0]), number = normalizeStr(row[1]);
         if (!usesCatalogIds || !row[6]) {
@@ -557,8 +557,8 @@ function catalogCardHref(card) {
     return `#search?${params}`;
 }
 
-function updateCatalogRows(state, view, visible) {
-    const { quantities, nameQuantities, numberQuantities } = getCatalogQuantityIndexes(state.items);
+function updateCatalogRows(state, view, visible, inventory) {
+    const { quantities, nameQuantities, numberQuantities } = getCatalogQuantityIndexes(state.items, inventory);
     const liveKeys = new Set();
     visible.forEach((card, index) => {
         const key = card.cid || `${card.number ? 'number' : 'name'}:${card.number || card.name}`;

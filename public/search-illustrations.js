@@ -23,7 +23,7 @@
         return [...result].sort((a, b) => a[0] - b[0]);
     }
     const stripCleanups = new WeakMap();
-    function mount(box, cid, info) {
+    function mount(box, cid, info, sample) {
         stripCleanups.get(box)?.();
         stripCleanups.delete(box);
         if (!cid || !root.IllustrationImages) return;
@@ -50,12 +50,12 @@
         let syncStripEdges = () => {}, revealSelected = () => {}, stopStripScroll = () => {}, stopStripDrag = () => {};
         async function initialize() {
             gallery.textContent = '일러스트를 불러오는 중…';
-            const items = typeof root.IllustrationImages.galleryEntries === 'function'
+            const items = sample ? [[sample.ciid,new Set(['한국'])]] : typeof root.IllustrationImages.galleryEntries === 'function'
                 ? await root.IllustrationImages.galleryEntries(cid)
                 : entries(info, await root.IllustrationImages.loadIndex(fetch, cid).catch(() => null), cid);
             if (!gallery.isConnected) return;
-            const labelArtwork = id => root.IllustrationImages.galleryLabel?.(cid, id) ?? root.IllustrationImages.label(id);
-            const preloadArtwork = id => root.IllustrationImages.preload(cid, id, { gallery: true });
+            const labelArtwork = id => sample ? root.IllustrationImages.label(id) : root.IllustrationImages.galleryLabel?.(cid, id) ?? root.IllustrationImages.label(id);
+            const preloadArtwork = id => sample ? Promise.resolve(sample) : root.IllustrationImages.preload(cid, id, { gallery: true });
             gallery.replaceChildren();
             if (!items.length) { gallery.textContent = '표시할 수 있는 일러스트가 없습니다.'; return; }
             gallery.innerHTML = '<div class="search-art-picture"></div><div class="search-art-caption"><button type="button" class="search-art-prev" aria-label="이전 일러스트">❮</button><div class="search-art-caption-meta"><span class="search-art-caption-label"></span><div class="search-art-region"><button type="button" class="ui-button ui-button--text color-text-000" aria-label="발매 지역" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg></button><div data-overlay-size="compact" class="search-art-popup ui-overlay__panel ui-overlay--popup color-surface-002 color-text-001 shape-rounded003" hidden></div></div></div><button type="button" class="search-art-next" aria-label="다음 일러스트">❯</button></div><div class="search-art-strip-row"><div class="search-art-thumbs" role="group" aria-label="일러스트 목록"></div></div>';
@@ -263,7 +263,7 @@
             button.innerHTML = opened ? detailsIcon : imageIcon;
             const outgoing = opened ? content : gallery;
             const incoming = opened ? gallery : content;
-            const reduced = root.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const reduced = Boolean(sample) || root.matchMedia('(prefers-reduced-motion: reduce)').matches;
             if (outgoing.animate && !reduced) await outgoing.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140 }).finished.catch(() => {});
             if (token !== switching || !gallery.isConnected) return;
             outgoing.hidden = true;

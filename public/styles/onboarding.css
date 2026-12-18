@@ -1,5 +1,5 @@
 .onboarding-overlay {
-  position: absolute;
+  position: fixed;
   top: 0;
   left: 0;
   width: 100%;
@@ -15,23 +15,25 @@
 
 /* 가이드 툴팁 */
 .onboarding-tooltip {
-  position: absolute;
+  position: fixed;
   z-index: 2000001;
-  width: 350px;
+  box-sizing: border-box;
+  width: 410px;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   max-width: calc(100vw - 40px);
-  padding: 24px;
+  padding: 20px;
   opacity: 0;
-  transform: translateY(12px);
+  outline: none;
   transition: opacity 0.35s cubic-bezier(0.4, 0, 0.2, 1), transform 0.35s cubic-bezier(0.4, 0, 0.2, 1), var(--transition-colors);
   pointer-events: auto;
 }
 
-.onboarding-tooltip.has-target {
-  opacity: 1;
-}
-
 .onboarding-tooltip.visible {
-  transform: translateY(0);
+  opacity: 1;
 }
 
 /* 공통 클래스가 색상·곡률·버튼 상태를 담당한다. */
@@ -44,6 +46,7 @@
 }
 
 .onboarding-tooltip-title {
+  margin: 0 0 8px;
   min-width: 0;
   font-size: 1.1rem;
   font-weight: 800;
@@ -101,11 +104,125 @@
     padding: 18px;
   }
   .onboarding-tooltip-title { font-size: 1rem; }
-  .onboarding-tooltip-content { font-size: .85rem; }
+  .onboarding-tooltip-header { margin-bottom: 8px; }
+  .onboarding-tooltip-content { font-size: .85rem; line-height: 1.55; margin-bottom: 12px; }
   .onboarding-btn-prev,
   .onboarding-btn-next {
     padding: 7px 14px;
     font-size: .8rem;
   }
   .onboarding-btn-next { padding-block: 8px; }
+}
+
+body.onboarding-active { overflow-anchor: none; }
+
+.app-navi-item--sidebar.onboarding-hover {
+  background-color: var(--color-highlight-bg);
+  color: var(--color-highlight-text);
+}
+
+/* 개요에서는 화면 전체를 같은 밝기로 두고 안내를 하단에 배치한다. */
+.onboarding-overlay.onboarding-overview .onboarding-dim { opacity: .45; }
+.onboarding-tooltip.onboarding-overview {
+  inset-inline: 0;
+  margin-inline: auto;
+  bottom: max(16px, 4dvh, env(safe-area-inset-bottom));
+}
+
+/* 복제한 입력란은 탭 진입 애니메이션을 다시 시작하지 않는다. */
+.manage-top-controls > .manage-top-action[data-onboarding-sample].anim-active { animation: none; }
+.onboarding-original, [data-onboarding-sample] [hidden],
+.onboarding-panel[hidden] { display: none !important; }
+.onboarding-demo-label { font-size: .78rem; font-weight: 600; }
+.onboarding-panel:not([hidden]) {
+  z-index: 1999998;
+  transition: none !important;
+}
+.onboarding-panel:not([hidden]):not(.ui-overlay--popup) {
+  max-height: calc(100dvh - 240px);
+  overflow: auto;
+}
+.onboarding-active [data-onboarding-sample] .mode-form { transition: none !important; }
+.onboarding-active [data-onboarding-sample] .mode-form.anim-hidden { display: none; }
+.onboarding-active [data-onboarding-sample] .mode-form.anim-active { opacity: 1; }
+.onboarding-active .onboarding-panel .mobile-card-fields { display: grid; gap: 12px; }
+.onboarding-active .onboarding-panel .mobile-card-fields .sheet-form-field { min-width: 0; }
+
+.onboarding-tooltip :is(button,select):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .onboarding-tooltip { transition: none; transform: none; }
+}
+
+.onboarding-mobile-help { display: none; }
+html.is-mobile-device .onboarding-mobile-help {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 8px auto 0;
+  min-height: 44px;
+}
+
+html:not(.is-mobile-device) [data-onboarding-sample] .filter-trigger-btn.active-filter { display: inline-flex; }
+@media (max-height: 630px) {
+  .onboarding-tooltip { padding: 14px; }
+  .onboarding-tooltip-content { margin-bottom: 10px; line-height: 1.4; }
+  .onboarding-tooltip-title { margin-bottom: 5px; }
+  .onboarding-tooltip.onboarding-overview { padding-block: 10px; }
+  .onboarding-overview .onboarding-tooltip-header { margin-bottom: 4px; }
+  .onboarding-overview .onboarding-tooltip-content { margin-bottom: 6px; }
+}
+
+.manage-common-footer > .onboarding-replay {
+  margin-inline-end: auto;
+  align-self: flex-start;
+  translate: 0 -2px;
+}
+
+.input-control-row > .onboarding-replay {
+  margin-inline-start: auto;
+  align-self: flex-end;
+  translate: -2px 0;
+}
+
+body:not(:has(#auth-capsule-btn.is-logged-in)) .onboarding-replay { display: none; }
+
+.onboarding-active .onboarding-center:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  inset: 50% auto auto 50%;
+  translate: none;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  opacity: 1;
+  visibility: visible;
+}
+.onboarding-active .onboarding-panel.ui-overlay--sheet:not([hidden]) {
+  transform: none;
+  opacity: 1;
+  visibility: visible;
+}
+.onboarding-active .onboarding-candidates .photo-editor-content {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+.onboarding-active .onboarding-candidates .photo-candidate-content {
+  --photo-content-height: 130px;
+}
+.onboarding-active [data-onboarding-sample] .manage-registration-inline,
+.onboarding-active #search-wrapper[data-onboarding-sample] * { transition: none !important; }
+.onboarding-active .search-results[inert] .search-art-picture {
+  width: min(100%, 360px, 34dvh);
+}
+.onboarding-active #registration-lookup-sheet[data-onboarding-sample] {
+  z-index: 1999998;
+}
+.onboarding-active #registration-lookup-sheet [data-registration-pane] {
+  display: grid;
+  gap: 16px;
 }

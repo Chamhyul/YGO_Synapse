@@ -1026,10 +1026,49 @@ function createRepository(db) {
       return result;
     });
   }
+  async function submitInquiry(uid,body) {
+    const message = typeof body.message === 'string' ? body.message.trim() : '';
+    if (Object.keys(body).length !== 1 || !message || message.length > 2000 || message.includes('\0')) throw fail('INVALID_COMMAND');
+    return db.withUser(uid,async client=>{
+      await client.query('select user_id from app.user_subjects where user_id=$1 for update',[uid]);
+      const account = await requireRegistered(client,uid);
+      const recent = await client.query(`select 1 from app.support_inquiries
+        where user_id=$1 and created_at > now()-interval '30 seconds' limit 1`,[uid]);
+      if (recent.rowCount) throw fail('INQUIRY_RATE_LIMIT',429);
+      await client.query('insert into app.support_inquiries(user_id,nickname,message) values($1,$2,$3)',
+        [uid,account.nickname || '닉네임 미설정',message]);
+    });
+  }
+
+  async function staffInquiries(uid,action,input,verifyStaff) {
+    return db.withUser(uid,async client=>{
+      await client.query("select set_config('synapse.inquiry_staff','yes',true)");
+      if (action === 'confirm') {
+        if (!id(input.id) || Object.keys(input).length !== 1) throw fail('INVALID_COMMAND');
+        const item = await client.query('select id from app.support_inquiries where id=$1 for update',[input.id]);
+        if (!item.rowCount) throw fail('NOT_FOUND',404);
+        await verifyStaff();
+        await client.query('update app.support_inquiries set confirmed_at=now() where id=$1 and confirmed_at is null',[input.id]);
+        return {};
+      }
+      if (action === 'status') {
+        const result = await client.query('select exists(select from app.support_inquiries where confirmed_at is null) as pending');
+        return result.rows[0];
+      }
+      const {before,filter} = input;
+      if ((before !== null && !id(before)) || !['pending','all'].includes(filter)) throw fail('INVALID_QUERY');
+      const {rows} = await client.query(`select id::text as id,nickname,message,created_at as "createdAt",confirmed_at as "confirmedAt"
+        from app.support_inquiries where ($1::bigint is null or id < $1)
+        ${filter === 'pending' ? 'and confirmed_at is null' : ''}
+        order by support_inquiries.id desc limit 21`,[before]);
+      return {items:rows.slice(0,20),more:rows.length>20};
+    },{readOnly:action !== 'confirm'});
+  }
+
   async function preferences(uid,patch){
     if(!patch||Object.keys(patch).some(k=>!['theme','isDetailMode','hideMembershipVerify','readNotices','onboarding'].includes(k))||('theme'in patch&&!['light','dark'].includes(patch.theme))||['isDetailMode','hideMembershipVerify'].some(k=>k in patch&&typeof patch[k]!=='boolean'))throw fail('INVALID_COMMAND');
     if ('readNotices' in patch && (!Array.isArray(patch.readNotices) || patch.readNotices.length > 8 || patch.readNotices.some(id => typeof id !== 'string' || !/^\d{4}\.\d{2}\.\d{2}T\d{2}:\d{2}$/.test(id)))) throw fail('INVALID_COMMAND');
-    if ('onboarding' in patch && (!patch.onboarding || typeof patch.onboarding !== 'object' || Array.isArray(patch.onboarding) || Object.keys(patch.onboarding).some(page => !['home','add','move','discard','inventory'].includes(page) || typeof patch.onboarding[page] !== 'boolean'))) throw fail('INVALID_COMMAND');
+    if ('onboarding' in patch && (!patch.onboarding || typeof patch.onboarding !== 'object' || Array.isArray(patch.onboarding) || Object.keys(patch.onboarding).some(page => !['home','add','move','discard','location','inventory','search','settings'].includes(page) || typeof patch.onboarding[page] !== 'boolean'))) throw fail('INVALID_COMMAND');
     return db.withUser(uid, async client => {
       await lockSubject(client, uid);
       await requireRegistered(client, uid);
@@ -1051,7 +1090,7 @@ function createRepository(db) {
       return profile;
     });
   }
-  return {prepareLoginRead,loginView, preferences,nickname,bootstrap, createDemo, search,catalog: catalogDetails, card, registrationCards,inventoryCardBatches, findPackSuggestions,findPacks,packCards,addLocation,deleteLocation,editLocation,command,addBatch,
+  return {submitInquiry,staffInquiries,prepareLoginRead,loginView, preferences,nickname,bootstrap, createDemo, search,catalog: catalogDetails, card, registrationCards,inventoryCardBatches, findPackSuggestions,findPacks,packCards,addLocation,deleteLocation,editLocation,command,addBatch,
     registrationStatus, membershipWriteGate, membershipStatus, completeRegistration, importStatus, inventoryGeneration, clearInventory, reserveImport, importInventory };
 }
 module.exports = { createRepository, fail, randomUUID };

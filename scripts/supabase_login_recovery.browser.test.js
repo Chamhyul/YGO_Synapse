@@ -129,6 +129,12 @@ test('기존 세션은 새로고침 시 화면을 가리지 않고 복원한 뒤
  } finally { await f.close(); }
 });
 
+async function expectSessionLoading(f) {
+ assert.equal(await f.page.evaluate(()=>AppBackend.restoringSession && !document.body.classList.contains('is-loading')),true);
+ assert.equal(await f.page.locator('#loading-overlay').isVisible(),false);
+ assert.equal(await f.page.locator('#auth-modal').isVisible(),false);
+}
+
 test('첫 방문은 공개 화면을 열고 인증·가입 확인·보유 반영까지 로그인 버튼 잠금을 유지한다',async()=>{
  const f=await fixture({holdEnvironment:true,waitForPreparation:false,realInitialLoading:true,holdAppCheck:true,holdBootstrap:true});try{
   await f.page.evaluate(()=>{UserStore.isInitialSyncDone=true;checkAndHideInitialLoading();});
@@ -138,15 +144,15 @@ test('첫 방문은 공개 화면을 열고 인증·가입 확인·보유 반영
   f.releaseServerPrepare();
   await f.page.waitForFunction(()=>document.body.dataset.prepared==='true');
   await f.page.locator('#loading-overlay').waitFor({state:'hidden'});
-  await f.page.locator('#google-login-btn').click();assert.equal(await f.page.locator('#loading-text').innerText(),'로그인 중...');
+  await f.page.locator('#google-login-btn').click();await expectSessionLoading(f);
   assert.equal(await f.page.locator('#google-login-btn').isDisabled(),true);
   await f.page.waitForFunction(()=>fixture.popupCalls===1);
   assert.equal(await f.page.evaluate(()=>fixture.popupActivated),true);
   await f.page.evaluate(()=>{fixture.completePopup();fixture.notify();showLoading(false);});
   await f.page.waitForFunction(()=>fixture.appCheckForces.length===1);
-  assert.equal(await f.page.locator('#loading-text').innerText(),'내 인벤토리 로딩 중...');assert.equal(await f.page.locator('#loading-overlay').isVisible(),true);
+  await expectSessionLoading(f);
   const registered=f.page.waitForRequest(r=>new URL(r.url()).pathname==='/api/v2/registration');await f.page.evaluate(()=>fixture.releaseCheck());await registered;
-  assert.equal(await f.page.locator('#loading-overlay').isVisible(),true);assert.equal(await f.page.locator('#applied').textContent(),'0');
+  await expectSessionLoading(f);assert.equal(await f.page.locator('#applied').textContent(),'0');
   f.release();await ready(f);assert.equal(requests(f,'registration').length,1);assert.equal(requests(f,'bootstrap').length,0);assert.equal(requests(f,'registration')[0].appCheck,'synthetic-app-check');
  }finally{await f.close();}
 });
@@ -155,7 +161,7 @@ for(const restore of [false,true])test(`App Check403 제한 ${restore?'기존 �
   if(!restore)await signIn(f);await failed(f);
   assert.match(await f.page.locator('#login-guide-msg').innerText(),/앱 인증 요청이 제한/);assert.equal(requests(f,'registration').length,0);assert.equal(await f.page.locator('#google-login-btn').isVisible(),false);
   assert.deepEqual(await f.page.evaluate(()=>fixture.appCheckForces),[false]);const popup=await f.page.evaluate(()=>fixture.popupCalls);
-  await f.page.evaluate(()=>{fixture.appError=null;fixture.holdAppCheck=true;});await f.page.locator('#service-login-retry-btn').click();
+  await f.page.evaluate(()=>{fixture.appError=null;fixture.holdAppCheck=true;});await f.page.locator('#service-login-retry-btn').click();await expectSessionLoading(f);
   await f.page.waitForFunction(()=>fixture.appCheckForces.length===2);await f.page.evaluate(()=>{retryServiceLoginConfirmation();fixture.releaseCheck();});await ready(f);
   assert.equal(await f.page.evaluate(()=>fixture.popupCalls),popup);assert.deepEqual(await f.page.evaluate(()=>fixture.appCheckForces),[false,false]);assert.equal(requests(f,'registration').length,1);
   assert(!JSON.stringify(f.notices).includes('PRIVATE'));
@@ -199,15 +205,31 @@ test('App Check 준비 시간 초과 뒤 늦은 토큰으로 가입 요청을 �
 });
 test('화면 준비와 가입 읽기는 병렬로 시작하되 로그아웃 뒤에는 늦은 준비를 반영하지 않는다',async()=>{
  const f=await fixture({holdUi:true});try{
-  await signIn(f);for(let i=0;i<100&&!requests(f,'registration').length;i++)await new Promise(r=>setTimeout(r,5));assert.equal(await f.page.locator('#loading-overlay').isVisible(),true);assert.equal(requests(f,'registration').length,1);assert.equal(await f.page.locator('#applied').textContent(),'0');
+  await signIn(f);for(let i=0;i<100&&!requests(f,'registration').length;i++)await new Promise(r=>setTimeout(r,5));await expectSessionLoading(f);assert.equal(requests(f,'registration').length,1);assert.equal(await f.page.locator('#applied').textContent(),'0');
   await f.page.evaluate(async()=>{await fixture.signOut();fixture.releaseUi();});await f.page.waitForFunction(()=>!fixture.state().pending);
   assert.equal(requests(f,'registration').length,1);assert.equal(await f.page.locator('#applied').textContent(),'0');assert.equal(await f.page.locator('#loading-overlay').isVisible(),false);
+ }finally{await f.close();}
+});
+test('X 인증 팝업 차단은 스켈레톤을 해제하고 로그인 수단을 다시 표시한다',async()=>{
+ const f=await fixture();try{
+  await f.page.locator('#twitter-login-btn').click();
+  await expectSessionLoading(f);
+  await f.page.evaluate(()=>fixture.cancelPopup('auth/popup-blocked'));
+  await f.page.waitForFunction(()=>fixture.state().failed==='PROVIDER_SIGN_IN_FAILED');
+  assert.equal(await f.page.evaluate(()=>AppBackend.restoringSession),false);
+  assert.equal(await f.page.locator('#loading-overlay').isVisible(),false);
+  assert.equal(await f.page.locator('#twitter-login-btn').isVisible(),true);
+  assert.equal(await f.page.locator('#twitter-login-btn').isEnabled(),true);
+  assert(!JSON.stringify(f.notices).includes('PRIVATE'));
  }finally{await f.close();}
 });
 test('팝업 취소는 진행 표시와 버튼을 복원하며 같은 클릭의 중복 인증을 막는다',async()=>{
  const f=await fixture();try{
   await f.page.locator('#google-login-btn').click();await f.page.evaluate(()=>{AppBackend.signIn('google');fixture.cancelPopup();});
-  await f.page.waitForFunction(()=>fixture.state().failed==='PROVIDER_SIGN_IN_FAILED');assert.equal(await f.page.locator('#loading-overlay').isVisible(),false);assert.equal(await f.page.locator('#google-login-btn').isEnabled(),true);assert.equal(await f.page.evaluate(()=>fixture.popupCalls),1);assert.equal(requests(f,'registration').length,0);assert(!JSON.stringify(f.notices).includes('PRIVATE'));
+  await f.page.waitForFunction(()=>!fixture.state().pending);
+  assert.equal(await f.page.evaluate(()=>!!fixture.state().failed || AppBackend.restoringSession),false);
+  assert.equal(await f.page.locator('#auth-modal').isVisible(),false);
+  assert.equal(await f.page.locator('#loading-overlay').isVisible(),false);assert.equal(await f.page.locator('#google-login-btn').isEnabled(),true);assert.equal(await f.page.evaluate(()=>fixture.popupCalls),1);assert.equal(requests(f,'registration').length,0);assert(!JSON.stringify(f.notices).includes('PRIVATE'));
  }finally{await f.close();}
 });
 test('보유 응답의 UID가 현재 Firebase 계정과 다르면 로그인 상태나 데이터로 적용하지 않는다',async()=>{
@@ -248,7 +270,7 @@ test('뒤 묶음이 먼저 끝나도 기존 순서로 한 번만 반영하고 �
   assert.deepEqual(f.traffic.completed,[1,2]);
   assert.equal(await f.page.locator('#applied').textContent(),'0');
   assert.equal(await f.page.evaluate(()=>fixture.indexCalls),0);
-  assert.equal(await f.page.locator('#loading-overlay').isVisible(),true);
+  await expectSessionLoading(f);
   f.releaseDetail(0);await ready(f);
   assert.equal(f.traffic.peak,2);assert.equal(await f.page.evaluate(()=>fixture.indexCalls),1);
   assert.deepEqual(await f.page.evaluate(()=>CardDataStore.allCardNames),Array.from({length:64},(_,i)=>'합성 카드 '+(4007+i)));

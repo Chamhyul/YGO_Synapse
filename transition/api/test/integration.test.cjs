@@ -1177,13 +1177,47 @@ test('공지 읽음은 인증 계정에만 병합·복원되고 기존 설정과
 
 test('온보딩 진행은 본인 설정에만 병합·복원되고 다른 설정과 타 계정을 보존한다',async()=>{
  const post=body=>request('/api/v2/preferences',{method:'POST',token:a.token,body});
- const original=(await request('/api/v2/bootstrap',{token:a.token})).body.preferences;assert.deepEqual(original.onboarding,{});
- const updates=await Promise.all([post({onboarding:{home:true}}),post({onboarding:{add:true}})]);assert.ok(updates.every(r=>r.status===200));
+ const initial=(await request('/api/v2/bootstrap',{token:a.token})).body;assert.equal(initial.practiceOnboarding,true);
+ const original=initial.preferences;assert.deepEqual(original.onboarding,{});
+ const updates=await Promise.all([post({onboarding:{home:true}}),post({onboarding:{add:true,location:true,search:true,settings:true}})]);assert.ok(updates.every(r=>r.status===200));
  const restored=(await request('/api/v2/bootstrap',{token:a.token})).body.preferences;
- assert.deepEqual(restored.onboarding,{home:true,add:true});assert.deepEqual(restored.readNotices,original.readNotices);assert.equal(restored.theme,original.theme);
+ assert.deepEqual(restored.onboarding,{home:true,add:true,location:true,search:true,settings:true});assert.deepEqual(restored.readNotices,original.readNotices);assert.equal(restored.theme,original.theme);
  assert.deepEqual((await request('/api/v2/bootstrap',{token:b.token})).body.preferences.onboarding,{});
  for(const onboarding of [null,[],{unknown:true},{add:'yes'},{constructor:true}])assert.equal((await post({onboarding})).status,400);
  assert.equal((await request('/api/v2/preferences',{method:'POST',body:{onboarding:{home:true}}})).status,401);
  assert.equal((await post({onboarding:{home:false}})).status,200);
- assert.deepEqual((await request('/api/v2/bootstrap',{token:a.token})).body.preferences.onboarding,{home:false,add:true});
+ assert.deepEqual((await request('/api/v2/bootstrap',{token:a.token})).body.preferences.onboarding,{home:false,add:true,location:true,search:true,settings:true});
+});
+
+test('문의 접수, 운영진 전용 조회와 공유 확인, 권한 회수',async t=>{
+  const path='/api/v2/inquiries';
+  const user=await demo(), staff=await demo();
+  t.after(()=>admin.query("delete from app.support_inquiries where user_id=$1",[user.profile.userId]));
+  const post=(session,body,suffix='')=>request(path+suffix,{method:'POST',token:session.token,body});
+  const read=(session,suffix='')=>request(path+suffix,{token:session.token});
+  const message='<img src=x>\n문의 내용';
+  assert.equal((await request(path)).status,401);
+  for(const body of [{message:'  '},{message:'가'.repeat(2001)},{message,user_id:staff.profile.userId}])
+    assert.equal((await post(user,body)).status,400);
+  assert.equal((await post(user,{message})).status,201);
+  assert.equal((await post(user,{message})).status,429);
+  assert.equal((await read(user)).status,403);
+  assert.equal((await read(user,'/status')).status,403);
+  const original=authentication.currentAccount;
+  t.after(()=>{authentication.currentAccount=original;});
+  let role='admin';
+  authentication.currentAccount=async uid=>({uid,customClaims:{role:uid===staff.profile.userId?role:'none'}});
+  assert.deepEqual((await read(staff,'/status')).body,{success:true,pending:true});
+  const item=(await read(staff)).body.items[0];
+  assert.equal(item.message,message);
+  assert.equal(item.nickname,'체험 계정');
+  const confirm=session=>post(session,{id:item.id},'/confirm');
+  assert.equal((await confirm(user)).status,403);
+  role='owner';
+  assert.equal((await confirm(staff)).status,200);
+  assert.equal((await read(staff,'/status')).body.pending,false);
+  assert.deepEqual((await read(staff)).body.items,[]);
+  assert.ok((await read(staff,'?filter=all')).body.items[0].confirmedAt);
+  role='none';
+  assert.equal((await read(staff)).status,403);
 });

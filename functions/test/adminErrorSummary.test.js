@@ -24,6 +24,15 @@ test('60초 캐시와 진행 중 중복 요청을 공유한다', async () => {
   assert.equal(calls,1); time=CACHE_MS-1; await get(); assert.equal(calls,1);
   time=CACHE_MS; const three=get(); resolve({timeRangeBegin:begin}); await three; assert.equal(calls,2);
 });
+test('홈 오류 요약은 3분까지 재사용하고 수동 조회로 갱신된 값도 공유한다',async()=>{
+  let now=0,calls=0;
+  const get=createErrorSummaryService({now:()=>now,list:async()=>({timeRangeBegin:begin,errorGroupStats:[group(++calls)]})});
+  const home=()=>get({home:true});
+  await home();now=90000;assert.equal((await home()).occurrenceCount,1);
+  assert.equal((await get()).occurrenceCount,2);
+  now+=179999;assert.equal((await home()).occurrenceCount,2);
+  now++;assert.equal((await home()).occurrenceCount,3);
+});
 test('5페이지 초과는 일부 합계로 표시하고 반복된 페이지 토큰은 실패 처리한다', async () => {
   let page=0;
   const data=await createErrorSummaryService({list:async()=>({timeRangeBegin:begin,errorGroupStats:[group(1)],nextPageToken:String(++page)})})();
@@ -39,6 +48,7 @@ test('실패 후10초 재시도 제한을 적용하고 만료된 캐시를 성�
   let time=0,calls=0,fail=false;
   const get=createErrorSummaryService({now:()=>time,list:async()=>{calls++;if(fail)throw Error();return {timeRangeBegin:begin};}});
   await get(); fail=true; time=CACHE_MS; await assert.rejects(get()); await assert.rejects(get()); assert.equal(calls,2);
+  await assert.rejects(get({home:true}),/query-cooldown/);
   time+=10000;fail=false;await get();assert.equal(calls,3);
 });
 test('분류가 없거나 발생 시각이 잘못되어도 원문을 반환하지 않는다',()=>{

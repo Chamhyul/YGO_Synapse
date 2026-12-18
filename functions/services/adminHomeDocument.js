@@ -56,7 +56,7 @@ function renderHomeDocument($,value){
     $('#admin-traffic-chart').html(trafficChart(traffic));
     $('#admin-traffic-rows').empty();for(const entry of traffic.daily.slice(-7))$('<tr>').append($('<th>').attr('scope','row').text(entry.date),$('<td>').text(entry.value.toLocaleString('ko-KR')+'명')).appendTo('#admin-traffic-rows');
     $('#trend-range').text(`기간: ${traffic.daily.at(-7).date}–${traffic.today} · 오늘 집계 중`);
-    $('#admin-traffic-source').text(`GA4 · ${traffic.hostname} 일반 페이지 · 조회 ${formatTime(traffic.queriedAt)} (한국 시간) · 최대 1분간 결과 재사용`);
+    $('#admin-traffic-source').text(`GA4 · ${traffic.hostname} 일반 페이지 · 조회 ${formatTime(traffic.queriedAt)} (한국 시간)`);
     $('#admin-traffic-status').text(traffic.limited?'GA4의 데이터 제한 또는 표본 추출이 적용된 결과입니다. 오늘 수치는 집계 중입니다.':'GA4 수집 결과입니다. 수집되지 않은 날짜는 0으로 표시하며 집계 지연이 있을 수 있습니다.');
     $('[data-trend-days]').removeAttr('disabled');
   }else{
@@ -73,7 +73,7 @@ function renderHomeDocument($,value){
       const row=$('<li>'),detail=$('<div>');detail.append($('<h3>').text(error.description),$('<p>').attr('class','color-text-001').text(`${error.feature} · 최근 발생 ${formatTime(error.lastSeen)} (한국 시간)`));
       row.append($('<span>').attr('class','admin-home-error-rank color-text-001').text(String(index+1).padStart(2,'0')),detail,$('<span>').attr('class','ui-chip color-tint-theme shape-capsule').text(error.count.toLocaleString('ko-KR')+'건')).appendTo('#admin-errors-list');
     });
-    $('#admin-errors-source').text(`Cloud Run · Error Reporting · ${formatTime(errors.periodStart)}부터 · 조회 ${formatTime(errors.queriedAt)} (한국 시간) · 최대 1분간 결과 재사용`);
+    $('#admin-errors-source').text(`Cloud Run · Error Reporting · ${formatTime(errors.periodStart)}부터 · 조회 ${formatTime(errors.queriedAt)} (한국 시간)`);
   }else{
     $('#admin-error-count, #admin-error-groups').text('—');$('#admin-errors-source').text('');
     $('#admin-errors-status').text('오류 데이터를 불러오지 못했습니다. 잠시 후 오류 새로고침을 눌러 주세요.');

@@ -33,7 +33,7 @@ function getAdminSessionStore({ env = process.env, writerBinding, createSupabase
   const supabase = supabaseConfig(env);
   if (supabase) {
     const store = (createSupabase || require('./supabaseAdminSessions').createSupabaseAdminSessionStore)(supabase);
-    return { requireRoleOnActivity: true,
+    return { requireRoleOnActivity: true, singleAccountRead: true,
       ...Object.fromEntries(['get', 'set', 'replace', 'remove', 'touch'].map(method =>
         [method, async (...args) => {
           if (supabaseConfig(env)?.databaseUrl !== supabase.databaseUrl) throw invalid();

@@ -11,7 +11,7 @@ const routes = new Set(['/admin', '/admin/cards', '/admin/notices', '/admin/sett
   '/admin/session', '/admin/session/activity', '/admin/session/logout']);
 const stages = new Set(['admin.runtime.select', 'admin.runtime.dependencies', 'admin.auth.initial', 'admin.auth.final',
   'admin.auth.jwt', 'admin.auth.account', 'admin.session.get', 'admin.session.confirm',
-  'admin.html', 'admin.html.template', 'admin.html.parse', 'admin.html.serialize',
+  'admin.html', 'admin.html.template', 'admin.html.parse', 'admin.html.serialize', 'admin.notices.list',
   'admin.traffic.load', 'admin.traffic.ga', 'admin.traffic.validate', 'admin.traffic.cache', 'admin.traffic.shared', 'admin.traffic.cooldown',
   'journal.read', 'journal.history_lookup', 'journal.route', 'journal.cas', 'record.get', 'record.observe', 'record.decode', 'record.transaction',
   'writer.prepare', 'writer.maintenance', 'writer.executing', 'writer.commit', 'writer.receipt', 'writer.complete', 'writer.receipt_final']);

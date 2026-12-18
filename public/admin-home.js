@@ -67,7 +67,7 @@
             document.getElementById('admin-traffic-'+metric).textContent=data.current[metric].toLocaleString('ko-KR');
             document.getElementById('admin-previous-'+metric).textContent=`어제 ${data.previous[metric].toLocaleString('ko-KR')}${units[i]}`;
         });
-        source.textContent=`GA4 · ${data.hostname} 일반 페이지 · 조회 ${queriedAt} (한국 시간) · 최대 1분간 결과 재사용`;
+        source.textContent=`GA4 · ${data.hostname} 일반 페이지 · 조회 ${queriedAt} (한국 시간)`;
         status.textContent=data.limited?'GA4의 데이터 제한 또는 표본 추출이 적용된 결과입니다. 오늘 수치는 집계 중입니다.'
             :'GA4 수집 결과입니다. 수집되지 않은 날짜는 0으로 표시하며 집계 지연이 있을 수 있습니다.';
         render();
@@ -129,7 +129,7 @@
             detail.append(element('h3','',error.description),element('p','color-text-001',`${error.feature} · 최근 발생 ${formatTime(error.lastSeen)} (한국 시간)`));
             row.append(element('span','admin-home-error-rank color-text-001',String(index+1).padStart(2,'0')),detail,element('span','ui-chip color-tint-theme shape-capsule',`${error.count.toLocaleString('ko-KR')}건`));return row;
         });
-        const sourceText=`Cloud Run · Error Reporting · ${formatTime(data.periodStart)}부터 · 조회 ${formatTime(data.queriedAt)} (한국 시간) · 최대 1분간 결과 재사용`;
+        const sourceText=`Cloud Run · Error Reporting · ${formatTime(data.periodStart)}부터 · 조회 ${formatTime(data.queriedAt)} (한국 시간)`;
         count.textContent=(data.partial?'≥ ':'')+data.occurrenceCount.toLocaleString('ko-KR');groups.textContent=(data.partial?'≥ ':'')+data.groupCount.toLocaleString('ko-KR');
         status.textContent=data.partial?'조회 범위를 초과해 일부 결과만 표시합니다. 건수는 확인된 항목의 합계입니다.':data.groupCount===0?'최근 24시간에 수집된 Cloud Run 오류가 없습니다.':'최근 24시간에 수집된 주요 오류입니다.';
         list.replaceChildren(...items);source.textContent=sourceText;

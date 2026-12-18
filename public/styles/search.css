@@ -9,6 +9,27 @@
   padding: 0.04rem 0.2rem;
 }
 
+@font-face {
+  font-family: 'Material Symbols Help';
+  src: url('/vendor/ui/e56b49d897eb6bd94e02107134adf15bcf41ce1576b7e52f4a8a4edcef798509.woff2') format('woff2');
+  font-weight: 100 700;
+  font-display: block;
+}
+
+.help-trigger-icon {
+  font: 700 1.2em/1 'Material Symbols Help';
+  font-variation-settings: 'FILL' 1, 'wght' 700, 'opsz' 20, 'GRAD' 200;
+  font-feature-settings: 'liga';
+  white-space: nowrap;
+  word-break: normal;
+  letter-spacing: normal;
+  text-transform: none;
+  width: 1em;
+  overflow: hidden;
+  flex: none;
+  transform: translateY(-0.5px);
+}
+
 .search-input-wrapper {
   flex: 1;
   display: flex;

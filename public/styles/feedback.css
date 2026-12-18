@@ -1,7 +1,7 @@
 /* 계정 복원 중에는 각 패널의 데이터 영역만 대체한다. */
 .session-placeholder,
 #manage-location-login[hidden],
-[data-session-panel][aria-busy="true"] > :not(.session-placeholder, .user-avatar-area) {
+[data-session-panel][aria-busy="true"] > :not(.session-placeholder, .user-avatar-area, .inventory-grid-wrapper) {
   display: none;
 }
 
@@ -11,18 +11,6 @@
   min-width: 0;
 }
 
-.session-placeholder:not(.location-placeholder) {
-  padding: 6px 16px;
-}
-
-.session-placeholder > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 44px;
-}
-
-.session-placeholder > div > span,
 .session-placeholder-bar,
 .session-restoring #auth-btn-text {
   background: var(--surface-003);
@@ -31,19 +19,45 @@
   border-radius: 999px;
 }
 
-.session-placeholder > div > span { width: min(48%, 13rem); }
-.session-placeholder > div:nth-of-type(2) > span { width: min(65%, 17rem); }
-.session-placeholder > div:last-child > span { width: min(36%, 10rem); }
-.session-placeholder > div::after { content: "-"; }
-.account-card .session-placeholder > div { justify-content: flex-end; min-height: 32px; }
-.account-card .session-placeholder > div::after { content: none; }
+/* 통계는 실제 행과 배지의 줄 높이·패딩을 그대로 사용한다. */
+.stat-placeholder .stat-name {
+  width: min(48%, 13rem);
+  height: auto;
+  clip-path: inset(calc(50% - .45em) 0 round 999px);
+}
+.stat-placeholder .stat-item:nth-of-type(2) .stat-name { width: min(60%, 17rem); }
+.stat-placeholder .stat-item:last-child .stat-name { width: min(36%, 10rem); }
+.stat-placeholder .stat-cnt { width: 52px; }
+
+.ui-stat__value[aria-busy="true"] {
+  position: relative;
+  width: min(80px, 100%);
+  height: 1lh;
+  color: transparent;
+}
+.ui-stat__value[aria-busy="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  transform: translateY(-50%);
+  height: 32px;
+  border-radius: 8px;
+  background: var(--theme-003);
+}
 
 @media (prefers-reduced-motion: no-preference) {
-  .session-placeholder > div > span,
+  .ui-stat__value[aria-busy="true"]::before,
+  .stat-placeholder .stat-cnt {
+    animation: stat-pulse 1.2s ease-in-out infinite alternate;
+  }
   .session-placeholder-bar,
   .session-restoring #auth-btn-text {
     animation: session-pulse 1.2s ease-in-out infinite alternate;
   }
+}
+
+@keyframes stat-pulse {
+  to { background-color: color-mix(in srgb, var(--theme-000) 22%, var(--theme-003)); }
 }
 
 @keyframes session-pulse {

@@ -130,11 +130,11 @@ test('Supabase 관리자 세션은 같은 Firebase 쿠키의 권한 회수, 만�
     assert.match(await (await reader.request('/admin', { cookie: revoked })).text(), /data-admin-uid="session-revoked"/);
     assert.equal((await reader.request('/admin/settings', { cookie: revoked })).status, 403);
 
-    // 권한이 조회 도중 회수돼도 이미 읽어 둔 관리자 응답을 내보내지 않는다.
+    // 이미 승인된 읽기는 마치되 다음 요청은 두 진입점에서 모두 거부한다.
     afterSummary = () => auth.setCustomUserClaims(uids[0], {});
     const interrupted = await reader.request(api, { cookie: revoked });
-    assert.equal(interrupted.status, 401);
-    assert.deepEqual(await interrupted.json(), { success: false });
+    assert.equal(interrupted.status, 200);
+    assert.equal((await interrupted.json()).count, 1);
     afterSummary = undefined;
     await blocked(revoked, uids[0]);
 
@@ -162,7 +162,14 @@ test('Supabase 관리자 세션은 같은 Firebase 쿠키의 권한 회수, 만�
     await blocked(previous, uids[2]);
     assert.equal((await reader.request(api, { cookie: rotated })).status, 200);
     assert.equal((await viaBackend(api, { cookie: rotated })).status, 200);
-    assert.equal((await reader.request('/admin/session/logout', { cookie: rotated, body: {} })).status, 204);
+    // 다른 인스턴스에서 조회 중 로그아웃하면 최종 SQL 세션 조회가 결과를 차단한다.
+    afterSummary = async () => {
+      assert.equal((await reader.request('/admin/session/logout', { cookie: rotated, body: {} })).status, 204);
+    };
+    const loggedOut = await viaBackend(api, { cookie: rotated });
+    assert.equal(loggedOut.status, 401);
+    assert.deepEqual(await loggedOut.json(), { success: false });
+    afterSummary = undefined;
     await blocked(rotated, uids[3]);
     assert.equal((await db.query('SELECT count(*)::int AS count FROM app.admin_web_sessions')).rows[0].count, 0);
 

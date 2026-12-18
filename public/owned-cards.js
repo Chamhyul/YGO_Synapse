@@ -271,7 +271,7 @@
         updateConnections(view);
         const targetSize = entry.content.getBoundingClientRect();
         const toHeight = targetSize.height;
-        if (typeof entry.content.animate === 'function'
+        if (view.options.animate !== false && typeof entry.content.animate === 'function'
             && !view.document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches) {
             entry.panelAnimations = panels.map((panel, i) => {
                 const leaving = panel.hidden;

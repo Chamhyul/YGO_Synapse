@@ -157,7 +157,7 @@ input.account-card__nickname-input.ui-input--filled {
 }
 
 .account-card__login,
-.is-mobile-device .account-card:has(> [data-account="signed-out"]:not([hidden])) {
+.is-mobile-device .account-card:where(:not([aria-busy="true"])):has(> [data-account="signed-out"]:not([hidden])) {
   grid-template-rows: 1fr min-content 1fr min-content;
 }
 
@@ -184,7 +184,7 @@ input.account-card__nickname-input.ui-input--filled {
   overflow-wrap: anywhere;
 }
 
-.account-card:has(> [data-account="signed-out"]:not([hidden])) {
+.account-card:where(:not([aria-busy="true"])):has(> [data-account="signed-out"]:not([hidden])) {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
 }
@@ -202,12 +202,12 @@ input.account-card__nickname-input.ui-input--filled {
 }
 
 /* 비로그인 카드의 높이는 같은 폭에서 로그인 정보가 차지하는 크기를 따른다. */
-.account-card:has(> [data-account="signed-out"]:not([hidden])) > [data-account="signed-in"][hidden] {
+.account-card:where(:not([aria-busy="true"])):has(> [data-account="signed-out"]:not([hidden])) > [data-account="signed-in"][hidden] {
   display: flex;
   visibility: hidden;
 }
 
-.is-mobile-device .account-card:has(> [data-account="signed-out"]:not([hidden])) {
+.is-mobile-device .account-card:where(:not([aria-busy="true"])):has(> [data-account="signed-out"]:not([hidden])) {
   row-gap: 0;
 }
 
@@ -219,7 +219,7 @@ input.account-card__nickname-input.ui-input--filled {
   grid-row: 2;
 }
 
-.is-mobile-device .account-card__details[data-account="signed-out"]:not([hidden]),
+.is-mobile-device .account-card:where(:not([aria-busy="true"])) > [data-account="signed-out"]:not([hidden]),
 .is-mobile-device .account-card__login {
   display: contents;
 }
@@ -278,6 +278,20 @@ input.account-card__nickname-input.ui-input--filled {
     font-size: 0.85rem;
   }
 }
+
+/* 실제 계정의 줄 높이와 버튼 줄바꿈을 유지하고 글자 부분만 캡슐로 표시한다. */
+.account-placeholder .session-placeholder-bar {
+  height: auto;
+}
+
+.account-placeholder :is(.account-card__nickname, .account-card__joined, .account-card__membership) {
+  clip-path: inset(calc(50% - .45em) 0 round 999px);
+}
+
+.account-placeholder .account-card__action-button { line-height: 1.15; }
+.account-placeholder .account-card__nickname { width: 5em; }
+.account-placeholder .account-card__joined { width: min(100%, 9em); }
+.account-placeholder .account-card__membership { width: min(100%, 4em); }
 
 /* 데이터 관리 버튼의 기존 배치와 치수 */
 .settings-data-controls {
@@ -468,3 +482,19 @@ input.account-card__nickname-input.ui-input--filled {
   display: block;
   height: 30px;
 }
+
+#support-message {
+    height: auto;
+    min-height: 7rem;
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    margin: 12px 0 8px;
+    padding: 12px;
+    resize: vertical;
+    font: inherit;
+    line-height: 1.5;
+}
+#support-count { text-align: right; }
+#support-guide { margin: 8px 0 0; line-height: 1.5; }
+#support-result:not(:empty) { margin-top: 8px; }

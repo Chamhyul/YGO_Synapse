@@ -26,6 +26,7 @@ function localHttp(origin) {
 function createMemoryStore() {
   const entries = new Map();
   return {
+    singleAccountRead: true,
     async get(key) { return entries.get(key); },
     async set(key, value) {
       for (const [id, entry] of entries) if (entry.expiresAt <= value.lastActivity || value.lastActivity - entry.lastActivity >= IDLE_MS) entries.delete(id);
@@ -113,7 +114,11 @@ function createAdminPageHandler({ auth, store, template, getErrorSummary, getTra
     account.catch(() => {});
     return { decoded, account };
   }
-  async function checkedSession(req, currentClaims = true, { readOnly = false, confirmSession = false, identityOnly = false, sessionObservation, preparedIdentity } = {}) {
+  function validSession(value, uid) {
+    const time = now();
+    return value && value.uid === uid && value.expiresAt > time && time - value.lastActivity < IDLE_MS;
+  }
+  async function checkedSession(req, currentClaims = true, { readOnly = false, confirmSession = false, identityOnly = false, sessionObservation, preparedIdentity, preparePublicNotices } = {}) {
     return measure(confirmSession ? 'admin.auth.final' : 'admin.auth.initial', async () => {
     const cookie = cookieOf(req);
     if (!cookie) return null;
@@ -121,20 +126,25 @@ function createAdminPageHandler({ auth, store, template, getErrorSummary, getTra
     const decoded = preparedIdentity ? prepared?.decoded : await verifiedSessionIdentity(req);
     if (!decoded) return null;
     const key = hash(cookie);
-    // 세션 조회와 현재 Auth 조회는 독립 읽기다. 양쪽을 모두 정리한 뒤 판정한다.
+    const session = sessionObservation?.key === key ? Promise.resolve(sessionObservation.observedSession)
+      : measure(confirmSession && identityOnly ? 'admin.session.confirm' : 'admin.session.get', () => store.get(key));
+    const account = prepared ? prepared.account : identityOnly ? null : measure('admin.auth.account', () => currentAdminUser(auth, decoded,
+      'auth/session-cookie-revoked', req, { fresh: confirmSession }));
+    // 서명과 서버 세션이 유효할 때만 공개 공지 준비를 계정 조회와 겹친다.
     const [sessionRead, accountRead] = await Promise.allSettled([
-      sessionObservation?.key === key ? Promise.resolve(sessionObservation.observedSession)
-        : measure('admin.session.get', () => store.get(key)),
-      prepared ? prepared.account : identityOnly ? Promise.resolve(null) : measure('admin.auth.account', () => currentAdminUser(auth, decoded,
-        'auth/session-cookie-revoked', req, { fresh: confirmSession })),
+      preparePublicNotices ? Promise.resolve(session).then(value => {
+        if (validSession(value, decoded.uid)) preparePublicNotices();
+        return value;
+      }) : session,
+      account,
     ]);
     if (sessionRead.status === 'rejected') throw sessionRead.reason;
-    const value = sessionRead.value, time = now();
-    if (!value || value.uid !== decoded.uid || value.expiresAt <= time || time - value.lastActivity >= IDLE_MS) {
+    const value = sessionRead.value;
+    if (!validSession(value, decoded.uid)) {
       if (value && !readOnly) await store.remove(key, value);
       return null;
     }
-    // 정적 템플릿 준비 전에는 세션 신원만 확인한다. 권한을 부여하거나 반환하지 않는다.
+    // 정적 템플릿 준비 또는 읽기 응답 직전의 세션 확인만 수행한다. 권한을 부여하지 않는다.
     if (identityOnly) return { uid: decoded.uid, key, observedSession: value };
     let user;
     try { if (accountRead.status === 'rejected') throw accountRead.reason; user = accountRead.value; }
@@ -147,9 +157,8 @@ function createAdminPageHandler({ auth, store, template, getErrorSummary, getTra
     const role = roleOf(user);
     if (user.disabled || !role) { if (!readOnly) await store.remove(key, value); return null; }
     if (confirmSession) {
-      const latest = await measure('admin.session.confirm', () => store.get(key)), checkedAt = now();
-      if (!latest || latest.uid !== decoded.uid || latest.expiresAt <= checkedAt
-          || checkedAt - latest.lastActivity >= IDLE_MS) return null;
+      const latest = await measure('admin.session.confirm', () => store.get(key));
+      if (!validSession(latest, decoded.uid)) return null;
     }
     return { uid: decoded.uid, role, key };
     });
@@ -157,11 +166,11 @@ function createAdminPageHandler({ auth, store, template, getErrorSummary, getTra
   async function render(req, res, pathname, access, code = 200, expired = false) {
     return res.status(code).type('html').send(await renderAdminDocument({ template, pathname, access, code, expired, overframesEnabled: Boolean(overframeReview) }));
   }
-  async function loadNoticeDocument() {
+  async function loadNoticeDocument(listNotices) {
     const { noticeDocumentState, unavailable } = require('./adminNoticeDocument');
     try {
       if (!notices) throw Error('NOTICE_SERVICE_UNAVAILABLE');
-      const data = await measure('admin.notices.initial', () => notices.list());
+      const data = await listNotices();
       return noticeDocumentState({ version: 1, data }) || unavailable();
     } catch { return unavailable(); }
   }
@@ -176,8 +185,8 @@ function createAdminPageHandler({ auth, store, template, getErrorSummary, getTra
   }
   async function loadHomeDocument() {
     const results = await Promise.allSettled([
-      Promise.resolve().then(() => getTrafficSummary()),
-      Promise.resolve().then(() => getErrorSummary()),
+      Promise.resolve().then(() => getTrafficSummary({ home: true })),
+      Promise.resolve().then(() => getErrorSummary({ home: true })),
     ]);
     const part = result => result.status === 'fulfilled' ? { data: result.value } : { unavailable: true };
     return require('./adminHomeDocument').homeDocumentState({ version: 1, traffic: part(results[0]), errors: part(results[1]) });
@@ -224,13 +233,15 @@ function createAdminPageHandler({ auth, store, template, getErrorSummary, getTra
       const logKind = pathname === '/admin/admin-logs' ? 'admin' : pathname === '/admin/server-logs' ? 'server' : null;
       if ((readApi || readDocument) && cookieOf(req)) {
         const authorize = options => checkedSession(req, true, options);
+        let noticeList;
+        // 이 요청에서만 공유한다. 저장 직후 읽는 목록에도 새 Storage 버전이 필요하다.
+        const listNotices = () => noticeList ??= measure('admin.notices.list', async () => notices.list());
         const read = async access => {
           if (readDocument) {
-            // 관리 데이터는 현재 관리자 권한을 먼저 확인한 읽기 범위에서만 조회한다.
-            // 사용자별 HTML은 마지막 현재 권한·세션 확정 뒤 조립한다.
+            // 공개 목록을 제외한 외부 조회 및 문서 구성은 관리자 확인 뒤에만 진행한다.
             const [source, initialNotices, initialLogs, initialHome] = await Promise.all([
               measure('admin.html.template', () => template(PAGES.get(pathname))),
-              noticeDocument ? loadNoticeDocument() : undefined,
+              noticeDocument ? loadNoticeDocument(listNotices) : undefined,
               logKind ? loadLogDocument(logKind, access) : undefined,
               homeDocument ? loadHomeDocument() : undefined,
             ]);
@@ -241,17 +252,33 @@ function createAdminPageHandler({ auth, store, template, getErrorSummary, getTra
           const service = auditApi ? getHistory : errorApi ? getSummary : noticeApi ? notices : membershipCsv;
           if (!service) return { code: 503, body: { success: false } };
           const result = auditApi ? await getHistory(new URL(req.originalUrl || req.url, 'http://localhost').searchParams, access) : errorApi ? await getSummary()
-            : pathname.endsWith('/preview') ? await service.preview(req.body) : await (noticeApi ? service.list() : service.summary());
+            : pathname.endsWith('/preview') ? await service.preview(req.body) : await (noticeApi ? listNotices() : service.summary());
           return { code: 200, body: { success: true, ...result } };
         };
         let outcome;
         if (store.withReadRequest) outcome = await store.withReadRequest(req, authorize, read, { document: readDocument && !noticeDocument && !logKind && !homeDocument });
         else {
           const gate = work => store.withRequest ? store.withRequest(req, work) : work();
-          const access = await gate(authorize);
+          const prefetch = store.singleAccountRead === true && notices?.publicList === true && (noticeDocument ||
+            (noticeApi && req.method === 'GET' && !new URL(req.originalUrl || req.url, 'http://localhost').search));
+          let access;
+          try {
+            access = await gate(() => authorize(prefetch ? {
+              preparePublicNotices: () => { listNotices().catch(() => {}); }
+            } : undefined));
+          } finally {
+            // 인증 거부·장애 시에도 시작한 조회를 회수하고 공지나 조회 오류를 노출하지 않는다.
+            if (!access && noticeList) await Promise.allSettled([noticeList]);
+          }
           if (access) {
-            const result = await read(access), confirmed = await gate(() => authorize({ readOnly: true, confirmSession: true }));
-            outcome = confirmed?.uid === access.uid && confirmed.role === access.role ? { access: confirmed, result } : { access: null };
+            const result = await read(access);
+            // 일반 조회는 요청 시작 시 확인한 역할만 사용한다. 응답 전에는 쿠키와
+            // 서버 세션을 다시 검사하고 Firebase 권한 변경은 다음 요청부터 반영한다.
+            const identityOnly = store.singleAccountRead === true;
+            const confirmed = await gate(() => authorize({ readOnly: true, confirmSession: true, identityOnly }));
+            const allowed = confirmed?.uid === access.uid && confirmed.key === access.key
+              && (identityOnly || confirmed.role === access.role);
+            outcome = allowed ? { access, result } : { access: null };
           }
         }
         if (!outcome?.access) {

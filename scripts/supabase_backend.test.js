@@ -1003,13 +1003,13 @@ test('공지 조회는 같은 출처 공개 경로를 사용하고 기존 읽음
  assert.equal((await f.backend.syncReadNotices(['2026.11.04T12:00'])).pending,true);
 });
 
-test('서버 설정 행이 없는 계정도 공지 읽음과 사용 안내의 첫 저장을 요청한다', async () => {
+for (const practiceOnboarding of [false, true]) test('첫 설정 저장 시 연습 안내 지원 여부에 따라 전송한다 ' + practiceOnboarding, async () => {
     const f = inventoryFixture();
     const requests = [], preferences = {};
     f.context.fetch = async (url, options) => {
         if (url === '/api/v2/bootstrap') {
             return { ok: true, json: async () => ({ profile: { userId: 'synthetic', revision: '0' },
-                generation: '0', locations: [], items: [], preferences: {} }) };
+                generation: '0', locations: [], items: [], preferences: {}, practiceOnboarding }) };
         }
         assert.equal(url, '/api/v2/preferences');
         const patch = JSON.parse(options.body);
@@ -1019,12 +1019,12 @@ test('서버 설정 행이 없는 계정도 공지 읽음과 사용 안내의 �
     };
     await f.loginDemo();
     await Promise.all([
-        f.backend.syncOnboarding({ inventory: true }),
+        f.backend.syncOnboarding({ inventory: true, location: true, search: true, settings: true }),
         f.backend.syncReadNotices(['2026-11-04T12:00']),
     ]);
     assert.equal(requests.length, 2);
-    assert.deepEqual(preferences, { onboarding: { inventory: true }, readNotices: ['2026.11.04T12:00'] });
-    await f.backend.syncOnboarding({ inventory: true });
+    assert.deepEqual(preferences, { onboarding: practiceOnboarding ? { inventory: true, location: true, search: true, settings: true } : { inventory: true }, readNotices: ['2026.11.04T12:00'] });
+    await f.backend.syncOnboarding({ inventory: true, location: true, search: true, settings: true });
     await f.backend.syncReadNotices(['2026.11.04T12:00']);
     assert.equal(requests.length, 2);
 });
@@ -1047,4 +1047,28 @@ test('포트폴리오 체험은 저장된 세션과 무관하게 공개 카드�
     assert.equal(requests.length, 1);
     assert.equal(requests[0].options.credentials, 'omit');
     assert.equal(requests[0].options.headers.Authorization, undefined);
+});
+
+test('데모 사진 분석은 App Check 발급에 실패하면 전송하지 않고 성공해도 계정 인증을 제외한다', async () => {
+    const { backend, context, requests } = fixture({}, 'synthetic', '/demo');
+    Object.assign(context, {
+        firebase: { apps: [{ name: '[DEFAULT]' }], appCheck: () => ({}) },
+        YgoAuthBootstrap: { appCheckStarted: true }, awaitApiPreparation: promise => promise,
+        getApiAppCheckToken: async () => { throw Error('app-check-failed'); },
+    });
+    const analyze = () => backend.request('searchCardByImage', {}, { images: ['data:image/jpeg;base64,AA=='] });
+    await assert.rejects(analyze(), /app-check-failed/);
+    assert.equal(requests.length, 0);
+    context.getApiAppCheckToken = async () => 'synthetic-check';
+    context.fetch = async (url, options) => {
+        requests.push({ url, options });
+        return { ok: true, json: async () => ({ success: true, regions: [] }) };
+    };
+    assert.equal((await analyze()).success, true);
+    assert.equal(requests.length, 1);
+    const [{ url, options }] = requests;
+    assert.equal(url, '/api/v2/searchCardByImage');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.headers.Authorization, undefined);
+    assert.equal(options.headers['X-Firebase-AppCheck'], 'synthetic-check');
 });

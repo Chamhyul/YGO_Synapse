@@ -22,8 +22,19 @@ test('캐시·진행 중 중복 공유와 실패 재시도 제한을 적용하�
  let now=Date.parse('2026-10-07T14:59:50Z'),calls=0,done,fail=false;
  const get=createTrafficSummaryService({now:()=>now,run:async()=>{calls++;if(fail)throw Error('private-secret');return new Promise(r=>{done=r;});}});
  const one=get(),two=get();const empty=()=>({reports:[report(['activeUsers','sessions','screenPageViews']),report(['activeUsers','sessions','screenPageViews']),report(['activeUsers'],[],['date'])]});done(empty());await Promise.all([one,two]);await get();assert.equal(calls,1);
- now+=11000;const next=get();done(empty());assert.equal((await next).today,'2026-10-08');assert.equal(calls,2);
+ now+=11000;const next=get({home:true});done(empty());assert.equal((await next).today,'2026-10-08');assert.equal(calls,2);
  now+=60000;fail=true;await assert.rejects(get());await assert.rejects(get());assert.equal(calls,3);
+ await assert.rejects(get({home:true}),/traffic-cooldown/);
+});
+test('홈 방문 요약만 3분까지 재사용하며 수동 조회는 60초에 갱신한다',async()=>{
+ let now=time,calls=0;
+ const get=createTrafficSummaryService({now:()=>now,run:async()=>{calls++;return result();}});
+ const home=()=>get({home:true});
+ const first=await home();now+=59999;assert.equal(await get(),first);
+ now++;assert.equal(await home(),first);
+ const updated=await get();assert.equal(calls,2);
+ now+=179999;assert.equal(await home(),updated);
+ now++;await home();assert.equal(calls,3);
 });
 test('GA4 제한 메타데이터는 표시용 플래그만 전달한다',async()=>{
  const r=result();r.reports[0].metadata.subjectToThresholding=true;r.reports[0].metadata.private='secret';

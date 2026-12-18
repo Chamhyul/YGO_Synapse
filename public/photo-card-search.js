@@ -1268,6 +1268,16 @@
                 && !event.target.closest('.photo-ui-manual-name-dropdown')) hidePhotoSearchPreservingState();
         });
         syncCamera();
+
+        // 소개 페이지에서 카메라를 선택한 경우에만 서비스의 사진 선택 화면을 연다.
+        if (root.location?.hash === '#search?photo=1' && typeof serviceUiReady !== 'undefined') {
+            serviceUiReady.then(() => {
+                if (location.hash !== '#search?photo=1') return;
+                history.replaceState(history.state, '', '#search');
+                if (document.documentElement.classList.contains('is-mobile-device') || root.matchMedia('(max-width: 600px)').matches) openSearchSheet();
+                else openDesktopInline();
+            }, () => {});
+        }
     }
 
     root.PhotoCardSearch = { init, refreshSearchControls: syncSearchControls, openPicker, openRegistrationSheet, openInlineRegistration, closeInlineRegistration, detectRegionsFromImageData, normalizeRegions, sortRegionsReadingOrder, orderQuad, getDetectorStatus: () => detectorStatus, isDesktopBusy: () => (states.search.phase === 'detecting' || states.search.busy) && states.search.root?.id === 'desktop-photo-search-panel', hasDesktopPhoto: () => hasSearchPhoto() && states.search.root?.id === 'desktop-photo-search-panel', CARD_ART_CROPS, MAX_REGIONS, ANALYSIS_BATCH_SIZE };

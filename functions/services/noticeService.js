@@ -22,6 +22,7 @@ function createNoticeService({storage,now=Date.now,environment='local',runLocked
   }
   const payload=r=>({revision:r.revision,notices:sorted(r.data.notices.map(exposed)),environment});
   return {
+    publicList: storage.publicList === true,
     async list(){return payload(await read());},
     preview({title,content}={}) {
       if(typeof title!=='string'||typeof content!=='string'||title.length>200||content.length>100000)throw fail(400,'제목은 200자, 본문은 100,000자 이내로 입력해 주세요.');
@@ -67,6 +68,8 @@ function createNoticeService({storage,now=Date.now,environment='local',runLocked
 }
 function createStorageNoticeStore(bucket) {
   return {
+    // 이 저장소의 목록은 서비스에도 게시되는 public/notices.json만 읽는다.
+    publicList: true,
     async read() {
       const file=bucket.file(PATH);let metadata;
       try {[metadata]=await file.getMetadata();}catch(e){if(Number(e.code)===404)return {data:{notices:[]},revision:'0'};throw e;}

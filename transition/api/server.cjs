@@ -88,7 +88,8 @@ const inventoryArtworkFields = ['cid', 'id', 'locale', 'ciid'].map(field => inve
 const assets = { '/':['index.html','text/html; charset=utf-8'], '/index.html':['index.html','text/html; charset=utf-8'],
   '/app.js':['app.js','text/javascript; charset=utf-8'],
   '/tokens.css':['tokens.css','text/css; charset=utf-8'], '/favicon.png':['favicon.png','image/png'] };
-const errors = new Set(['UNAUTHORIZED','ACCOUNT_UNAVAILABLE','NOT_FOUND','INVALID_QUERY','INVALID_COMMAND','INVALID_LOCATION','REGISTRATION_REQUIRED',
+const { resolveAccountRole } = require('../../functions/services/membershipPolicy');
+const errors = new Set(['INQUIRY_RATE_LIMIT','FORBIDDEN','UNAUTHORIZED','ACCOUNT_UNAVAILABLE','NOT_FOUND','INVALID_QUERY','INVALID_COMMAND','INVALID_LOCATION','REGISTRATION_REQUIRED',
   'PREVIEW_PRODUCTION_ACCOUNT_REQUIRED','PREVIEW_PRODUCTION_REGISTRATION_UNAVAILABLE',
   'IDEMPOTENCY_CONFLICT','INSUFFICIENT_QUANTITY','SAME_LOCATION','LOCATION_NOT_FOUND','LOCATION_NAME_EXISTS','VARIANT_UNAVAILABLE','UNRESOLVED_ITEM','DEMO_BUSY',
   'CONSENT_VERSION_CHANGED','IMPORT_REQUEST_INVALID','IMPORT_REQUEST_CONFLICT','IMPORT_RETRY_UNAVAILABLE',
@@ -366,7 +367,9 @@ function createServer({ config, database, authentication, repository, loadNotice
       }
       const membershipAction=/^\/api\/v2\/membership\/(discord|youtube)\/(start|verify)$/.exec(endpoint);
       const locationEdit = /^\/api\/v2\/locations\/(rename|move|merge)$/.exec(endpoint);
-      const protectedPath = locationEdit || ['/api/v2/bootstrap','/api/v2/locations','/api/v2/locations/delete','/api/v2/inventory/commands','/api/v2/preferences',
+      const inquiry = /^\/api\/v2\/inquiries(?:\/(status|confirm))?$/.exec(endpoint);
+      if (inquiry && previewFirebase) return json(404,{success:false,code:'NOT_FOUND'});
+      const protectedPath = inquiry || locationEdit || ['/api/v2/bootstrap','/api/v2/locations','/api/v2/locations/delete','/api/v2/inventory/commands','/api/v2/preferences',
         '/api/v2/profile','/api/v2/registration','/api/v2/membership','/api/v2/clearUserData','/api/v2/checkSheet','/api/v2/inventory/add-batch'].includes(endpoint) || importStatusPaths.has(endpoint);
       if (!protectedPath && !membershipAction) return json(404,{success:false,code:'NOT_FOUND'});
       const registrationRead=endpoint==='/api/v2/registration' && req.method==='GET';
@@ -377,6 +380,27 @@ function createServer({ config, database, authentication, repository, loadNotice
       // 시험 Firebase는 기동 시 검증한 시험 전용 쓰기 DB를 사용한다.
       if (!membershipWrite && config.mode === 'firebase' && !previewFirebase && req.method === 'POST' && !await database.writesReady()) {
         return json(503,{success:false,code:'CUTOVER_WRITE_UNAVAILABLE'});
+      }
+      if (inquiry) {
+        if (req.method === 'POST' && !inquiry[1]) {
+          await authentication.verifyAppCheck(req.headers['x-firebase-appcheck']);
+          await repository.submitInquiry(uid,await readBody(req));
+          return json(201,{success:true});
+        }
+        const action = inquiry[1] || 'list';
+        if (req.method !== (action === 'confirm' ? 'POST' : 'GET')) return json(405,{success:false,code:'METHOD_NOT_ALLOWED'});
+        const verifyStaff = async () => {
+          const account = await authentication.currentAccount(uid);
+          if (!['admin','owner'].includes(resolveAccountRole(account.customClaims))) {
+            throw Object.assign(Error('FORBIDDEN'),{status:403});
+          }
+        };
+        await verifyStaff();
+        const input = action === 'confirm' ? await readBody(req) :
+          {before:url.searchParams.get('before'),filter:url.searchParams.get('filter') ?? 'pending'};
+        const result = await repository.staffInquiries(uid,action,input,verifyStaff);
+        if (action === 'list') await verifyStaff();
+        return json(200,{success:true,...result});
       }
       if (membershipWrite) {
         if (previewFirebase) return json(503,{success:false,code:'MEMBERSHIP_PROVIDER_UNAVAILABLE'});
@@ -453,7 +477,7 @@ function createServer({ config, database, authentication, repository, loadNotice
             if(initialView==='inventory-v1'){
               const account=await readAccount(uid,{registered:true,compact:true,timing:timed,onTiming});
               if(req.aborted||res.destroyed)return;
-              return await catalogJson({success:true,registered:true,consentVersions,initialView:{success:true,...data,...account,...projectedArtworkAssets(data.catalog)}});
+              return await catalogJson({success:true,registered:true,consentVersions,initialView:{success:true,practiceOnboarding:true,...data,...account,...projectedArtworkAssets(data.catalog)}});
             }
             const catalogTask=includeInventoryCatalog==='true' ? timed('login_catalog',async()=>{
               const ids=[...new Set(data.items.map(item=>item.cid).filter(Boolean).map(String))].slice(0,100),groups=[];
@@ -464,7 +488,7 @@ function createServer({ config, database, authentication, repository, loadNotice
             }) : Promise.resolve(undefined);
             const [account,inventoryCatalog]=await Promise.all([readAccount(uid,{registered:true,timing:timed,onTiming}),catalogTask]);
             if(req.aborted||res.destroyed)return;
-            return await catalogJson({success:true,registered:true,consentVersions,initialData:{success:true,...data,...account,...(inventoryCatalog?{inventoryCatalog}: {})}});
+            return await catalogJson({success:true,registered:true,consentVersions,initialData:{success:true,practiceOnboarding:true,...data,...account,...(inventoryCatalog?{inventoryCatalog}: {})}});
           }
           const registered = await repository.registrationStatus(uid);
           return json(200, { success: true, registered, consentVersions });
@@ -537,7 +561,7 @@ function createServer({ config, database, authentication, repository, loadNotice
           }
           throw error;
         });
-        return await catalogJson({success:true,...data,...await readAccount(uid,{registered:true})});
+        return await catalogJson({success:true,practiceOnboarding:true,...data,...await readAccount(uid,{registered:true})});
       }
       if (req.method==='POST' && endpoint==='/api/v2/inventory/add-batch') {
         return json(200,{success:true,...await repository.addBatch(uid,await readBody(req,256*1024))});

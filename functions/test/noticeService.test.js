@@ -1,11 +1,15 @@
 const test=require('node:test'),assert=require('node:assert/strict');
-const {createNoticeService}=require('../services/noticeService');
+const {createNoticeService,createStorageNoticeStore}=require('../services/noticeService');
 const {sanitizeNoticeHtml}=require('../services/noticeContent');
 function fixture(data={notices:[]}) {
  let revision='0',writes=0,failed=false;const storage={async read(){if(failed)throw Error('private-secret');return {data:structuredClone(data),revision};},async write(next,version){if(revision!==version)throw Object.assign(Error(),{code:412});data=structuredClone(next);revision=String(Number(revision)+1);writes++;return null;}};
  const service=createNoticeService({storage,now:()=>Date.parse('2026-10-07T14:59:00Z')});
  return{service,storage,writes:()=>writes,fail(){failed=true;},data:()=>data};
 }
+test('공개 저장소만 관리자 공지 목록 병렬 조회를 허용한다',()=>{
+ assert.equal(createNoticeService({storage:createStorageNoticeStore({})}).publicList,true);
+ assert.equal(fixture().service.publicList,false);
+});
 test('추가/수정/삭제와 고정 정렬, 기존 필드를 보존한다',async()=>{
  const f=fixture({extra:'keep',notices:[]});await f.service.mutate({action:'add',revision:'0',title:'첫 공지',content:'<b>본문</b>',isPinned:0});
  let r=await f.service.list();assert.equal(r.notices[0].id,'2026.10.07T23:59');

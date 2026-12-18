@@ -96,7 +96,7 @@ CREATE TABLE app.user_preferences (
   user_id text PRIMARY KEY REFERENCES app.user_profiles, theme text NOT NULL DEFAULT 'light' CHECK (theme IN ('light','dark')),
   is_detail_mode boolean NOT NULL DEFAULT false,
   read_notices text[] NOT NULL DEFAULT '{}' CHECK (cardinality(read_notices) <= 8 AND array_position(read_notices, NULL) IS NULL),
-  onboarding jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(onboarding) = 'object' AND onboarding - ARRAY['home','add','move','discard','inventory'] = '{}'::jsonb)
+  onboarding jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(onboarding) = 'object' AND onboarding - ARRAY['home','add','move','discard','location','inventory','search','settings'] = '{}'::jsonb)
 );
 CREATE TABLE app.user_consents (
   user_id text NOT NULL REFERENCES app.user_profiles, document_type text NOT NULL,

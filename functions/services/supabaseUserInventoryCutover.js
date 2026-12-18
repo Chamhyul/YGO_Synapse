@@ -35,7 +35,7 @@ function profileOf(value) {
   if (theme != null && !['light','dark'].includes(theme)
       || [isDetailMode,hideMembershipVerify].some(v=>v != null && typeof v !== 'boolean')
       || readNotices != null && (!Array.isArray(readNotices) || readNotices.length > 8 || !Array.from(readNotices).every(text))
-      || onboarding != null && (!plain(onboarding) || Object.keys(onboarding).some(k=>!['home','add','move','discard','inventory'].includes(k)))) throw invalid();
+      || onboarding != null && (!plain(onboarding) || Object.keys(onboarding).some(k=>!['home','add','move','discard','location','inventory','search','settings'].includes(k)))) throw invalid();
   const preferences = [theme,isDetailMode,hideMembershipVerify,readNotices,onboarding].some(v=>v != null)
     ? [theme ?? 'light',isDetailMode ?? false,hideMembershipVerify ?? true,readNotices ?? [],onboarding ?? {}] : null;
   return {profile:[nickname,timestamp(value.createdAt),completed],consents,preferences};

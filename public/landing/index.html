@@ -5,7 +5,7 @@
   <meta name="google-adsense-account" content="ca-pub-2358258042309830">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="카드 검색부터 등록, 보관 위치와 보유 현황까지. 유희왕 실물 카드 관리 서비스 YGO Synapse.">
+  <meta name="description" content="카드 검색부터 등록, 보관 위치와 보유 현황까지. 유희왕 카드 관리 서비스 YGO Synapse.">
   <title>YGO Synapse — 유희왕 카드 관리</title>
   <link rel="canonical" href="https://ygo-synapse.web.app/landing/">
   <script type="application/ld+json">
@@ -32,13 +32,14 @@
         "name": "YGO Synapse",
         "alternateName": "YGO 시냅스",
         "inLanguage": "ko-KR",
-        "description": "YGO Synapse는 유희왕 오피셜 카드게임의 실물 카드를 검색하고 등록하여 보유 수량, 레어도, 보관 위치 등을 관리할 수 있는 비공식 웹 애플리케이션입니다.",
+        "description": "YGO Synapse는 유희왕 오피셜 카드게임의 카드를 검색하고 등록하여 보유 수량, 레어도, 보관 위치 등을 관리할 수 있는 비공식 웹 애플리케이션입니다.",
         "featureList": [
-          "카드 검색 및 등록",
+          "이름·번호·사진으로 카드 검색 및 등록",
           "팩 단위 일괄 등록",
           "Yu-Gi-Oh! NEURON 덱 불러오기",
           "보관 위치 관리 및 카드 이동",
-          "보유 현황 및 통계 확인"
+          "보유 현황 및 통계 확인",
+          "카드 데이터 가져오기 및 내보내기"
         ]
       }
     ]
@@ -51,358 +52,482 @@
   <link rel="stylesheet" href="/vendor/ui/452b88e08deeba5cb9bb31c2cee114561c7120f4a9ccc2eb65c8b602cd4b63eb.css">
   <link rel="stylesheet" href="/styles/tokens.css?v=20261214-shadow">
   <link rel="stylesheet" href="/styles/base.css?v=20261125-shared-css">
-  <link rel="stylesheet" href="/styles/components.css?v=20261202-keyboard-focus">
-  <link rel="stylesheet" href="/styles/field-controls.css?v=20261125-search-text">
-  <link rel="stylesheet" href="/styles/management.css?v=20261214-quantity-unit">
+  <link rel="stylesheet" href="/styles/components.css?v=20261209-candidate-reveal-shadow-levels-8">
+  <link rel="stylesheet" href="/styles/field-controls.css?v=20261125-search-text-dropdown-navigation">
+  <link rel="stylesheet" href="/styles/management.css?v=20261216-management-cleanup">
   <link rel="stylesheet" href="/styles/management-locations.css?v=20261216-semantics">
-  <link rel="stylesheet" href="/styles/desktop-card-fields.css?v=20261214-quantity-unit">
+  <link rel="stylesheet" href="/styles/inventory-list.css?v=20261125-unused-css">
+  <link rel="stylesheet" href="/styles/photo-analysis.css?v=20261130-desktop-columns">
+  <link rel="stylesheet" href="/styles/desktop-card-fields.css?v=20261215-stock-filled">
   <link rel="stylesheet" href="/styles/card-row-actions.css?v=20261125-form-actions">
-  <link rel="stylesheet" href="/styles/search.css?v=20261214-kind-tag-trim">
-  <link rel="stylesheet" href="/styles/overlays.css?v=20261125-shared-css">
+  <link rel="stylesheet" href="/styles/settings.css?v=20261218-inquiry-dialog">
   <link rel="stylesheet" href="/styles/dashboard.css?v=20261216-semantics">
-  <link rel="stylesheet" href="/styles/layout.css?v=20261217-desktop-ad">
-  <link rel="stylesheet" href="/landing/landing.css?v=20261216-location">
-  <script src="/landing/landing.js?v=3" defer></script>
-  <link rel="stylesheet" href="/styles/keyboard-focus.css?v=20261202">
+  <link rel="stylesheet" href="/styles/search.css?v=20261217-backdrop">
+  <link rel="stylesheet" href="/styles/photo-card-ui.css?v=20261130-candidate-strip">
+  <link rel="stylesheet" href="/styles/search-results.css?v=20261214-location-cleanup">
+  <link rel="stylesheet" href="/styles/layout.css?v=20261217-logo-motion">
+  <link rel="stylesheet" href="/styles/overlays.css?v=20261215-shell-focus">
+  <link rel="stylesheet" href="/styles/card-info-sheet.css?v=20261215-stock-remove">
+  <link rel="stylesheet" href="/styles/keyboard-focus.css?v=20261215-stock-filled">
+  <link rel="stylesheet" href="/landing/landing.css?v=20261217-preview-controls">
+  <script src="/vendor/ui/1c892e8a26f8b37e51cd118e4cc61d864de6e4fc1f1df5d3386bdfe5277a0b7f.js" defer></script>
+  <script src="/card-name-autocomplete.js?v=20261209-shared-priority" defer></script>
+  <script src="/card-suggestion-usage.js?v=20261209-local-bootstrap" defer></script>
+  <script src="/landing/landing.js?v=20261217-nav-width" defer></script>
+  <script src="/landing/search.js?v=20261217-search-focus" defer></script>
   <script src="/keyboard-focus.js?v=20261202" defer></script>
 </head>
 <body class="landing-page">
   <a class="landing-skip" href="#main">본문으로 바로가기</a>
-  <header class="landing-header landing-wrap">
-    <a class="landing-brand" href="#main" aria-label="YGO Synapse 홈"><img src="/favicon-32x32.png" alt="" width="32" height="32"></a>
-    <nav class="landing-nav" aria-label="서비스 소개"><a href="#manage">카드 관리</a><a href="#register">등록 방법</a><a href="#inventory">보유 현황</a></nav>
-    <div class="theme-switch-wrapper color-text-002">
-                <button type="button" id="theme-theme-toggle-btn" class="ui-button ui-button--text color-text-002 color-highlight-theme shape-capsule theme-toggle" aria-label="다크 모드로 전환" aria-pressed="false"><i class="material-icons" aria-hidden="true">dark_mode</i></button>
-            </div>
-    <a class="ui-button color-theme shape-capsule landing-button landing-button--small" href="https://ygo-synapse.web.app/" target="_blank" rel="noopener noreferrer">서비스 열기 <i class="material-icons" aria-hidden="true">north_east</i><span class="visually-hidden">(새 탭)</span></a>
-  </header>
-
-  <main id="main">
-    <section class="landing-hero landing-wrap" aria-labelledby="hero-title">
-      <div class="landing-hero-copy">
-        <p class="landing-kicker">유희왕 카드 관리 시스템</p>
-        <h1 id="hero-title">내 유희왕 카드,<br><em>더 빠르고 편하게.</em></h1>
-        <p class="landing-lead">카드 이름으로 찾고, 보관 위치까지 기록하세요.<br>실물 카드의 검색·등록·보유 현황을 한곳에서.</p>
-        <a class="ui-button color-theme shape-capsule landing-button" href="https://ygo-synapse.web.app/" target="_blank" rel="noopener noreferrer">카드 관리 시작하기 <i class="material-icons" aria-hidden="true">arrow_forward</i><span class="visually-hidden">(새 탭)</span></a>
-        <div class="landing-search" id="search">
-          <label for="search-card-search">카드 이름 또는 번호로 검색해 보세요.</label>
-          <form id="landing-search-form" aria-label="서비스에서 카드 검색"><div class="landing-search-desktop"><div class="search-row">
-                    <div class="search-input-wrapper dropdown-capsule" id="search-search-wrapper">
-                        <div class="search-expansion-bg dropdown-capsule__surface ui-search-surface color-surface-001 shadow-small shape-capsule border-basic">
-                            <ul id="search-custom-dropdown" class="custom-dropdown"></ul>
-                        </div>
-                        <input type="text" id="search-card-search" class="search-input search-input--desktop color-text-000" autocomplete="off" placeholder="" aria-label="카드 이름 또는 번호">
-                        <button id="search-desktop-photo-search-btn" class="ui-button ui-button--text color-text-002 search-input-action photo-search-icon-btn" type="button" aria-label="사진으로 카드 검색" hidden=""><i class="material-icons" aria-hidden="true">photo_camera</i></button>
-                        <button id="search-clear-btn" type="button" class="ui-button ui-button--text color-text-002 search-input-action clear-search-btn" aria-label="검색어 지우기" hidden=""><i class="material-icons" aria-hidden="true">cancel</i></button>
-                    </div>
-                    <button id="search-search-btn" type="button" aria-label="카드 검색" class="ui-button color-theme shape-capsule"><i class="material-icons" aria-hidden="true">search</i></button>
-                </div></div><div class="landing-search-mobile"><div class="mobile-search__input-wrap">
-                    <div class="mobile-search__surface ui-search-surface color-surface-001 shadow-small shape-capsule border-basic" aria-hidden="true"></div>
-                    <button type="button" id="mobile-search-mobile-search-btn" class="ui-button ui-button--text color-text-003 mobile-search__submit" aria-label="카드 검색 실행"><i class="material-icons" aria-hidden="true">search</i></button>
-                    <input type="search" id="mobile-search-mobile-card-search" class="search-input search-input--mobile color-text-000" aria-label="카드 검색" placeholder="카드 검색" enterkeyhint="search" autocomplete="off">
-                    <button type="button" id="mobile-search-mobile-search-clear-btn" class="ui-button ui-button--text color-text-003 mobile-search__clear" aria-label="검색어 지우기" hidden=""><i class="material-icons" aria-hidden="true">cancel</i></button>
-                </div></div></form>
-          <p>검색은 로그인 없이 사용할 수 있습니다.<span>검색 결과는 서비스에서 새 탭으로 열립니다.</span></p>
-        </div>
+  <header class="topbar">
+    <div class="landing-header landing-wrap">
+      <a class="landing-brand" href="#main" aria-label="YGO Synapse 홈">
+        <span class="synapse-logo-container" aria-hidden="true">
+          <svg width="0" height="0" focusable="false">
+            <defs>
+              <!-- 파비콘의 흰 S만 분리하고 반투명 삼각형과 가장자리는 보존한다. -->
+              <filter id="synapse-initial" color-interpolation-filters="sRGB">
+                <feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.4326 0 0 0 -0.4326" result="letter"/>
+                <feComponentTransfer in="SourceAlpha" result="opaque">
+                  <feFuncA type="linear" slope="5" intercept="-4"/>
+                </feComponentTransfer>
+                <feComposite in="opaque" in2="letter" operator="in" result="glyph"/>
+                <feFlood class="synapse-ink" result="ink"/>
+                <feComposite in="ink" in2="glyph" operator="in" result="paint"/>
+                <feComposite in="paint" in2="SourceGraphic" operator="over"/>
+              </filter>
+            </defs>
+          </svg>
+          <img class="synapse-mark" src="/android-chrome-512x512.png" width="74" height="74" alt="">
+          <span class="synapse-text-logo">
+              <svg class="synapse-wordmark" viewBox="0 0 170 50" focusable="false">
+                  <text class="title-ygo" x="4" y="13">YGO</text>
+                  <text x="0" y="48.875" dy="0 0 0 0 -0.38 0.38" textLength="169" lengthAdjust="spacingAndGlyphs">YNAPSE</text>
+              </svg>
+              <svg viewBox="0 0 170 50" focusable="false">
+                  <text class="title-beta" x="167.1" y="13" text-anchor="end">BETA</text>
+              </svg>
+          </span>
+        </span>
+      </a>
+      <div class="theme-switch-wrapper color-text-002">
+        <button type="button" id="theme-theme-toggle-btn" class="ui-button ui-button--text color-text-002 color-highlight-theme shape-capsule theme-toggle" aria-label="다크 모드로 전환" aria-pressed="false">
+          <i class="material-icons" aria-hidden="true">dark_mode</i>
+        </button>
       </div>
-      <div class="landing-hero-ui color-surface-002 shape-rounded-lg" id="manage">
-        <div class="landing-ui-heading"><h2>카드 관리</h2><span>관리 화면 미리보기</span></div>
-        <fieldset class="ui-segment ui-segment--compact color-surface-001 shape-capsule" id="preview-manage-top-segment">
-                                <legend class="visually-hidden">카드 관리 작업</legend>
-                                <input type="radio" class="ui-segment__input" name="preview-manage-tab-mode" id="preview-tab-mode-add" value="add" checked="">
-                                <label for="preview-tab-mode-add" class="ui-segment__option color-text-selectable shape-capsule">등록</label>
-                                <input type="radio" class="ui-segment__input" name="preview-manage-tab-mode" id="preview-tab-mode-move" value="move">
-                                <label for="preview-tab-mode-move" class="ui-segment__option color-text-selectable shape-capsule">이동</label>
-                                <input type="radio" class="ui-segment__input" name="preview-manage-tab-mode" id="preview-tab-mode-discard" value="discard">
-                                <label for="preview-tab-mode-discard" class="ui-segment__option color-text-selectable shape-capsule">제거</label>
-                                <input type="radio" class="ui-segment__input" name="preview-manage-tab-mode" id="preview-tab-mode-location" value="location">
-                                <label for="preview-tab-mode-location" class="ui-segment__option color-text-selectable shape-capsule">위치</label>
-                                <div class="ui-segment__indicator color-surface-002 shape-capsule" aria-hidden="true"></div>
-                            </fieldset>
-        <div class="landing-panel" id="preview-add-panel" data-manage-panel="add" role="region" aria-label="등록 입력 항목">
-          <div id="desktop-cards-list-general" class="landing-entry landing-entry--desktop shadow-drop-small">
-            <div class="desktop-info-card desktop-info-card--editable ui-stack-card shape-rounded003 color-card-odd" inert aria-hidden="true">
-              <div class="card-row-top">
-                <div class="desktop-card-index">
-                  <div class="desktop-card-index-badge">
-                    <span class="card-num-badge">1</span>
-                  </div>
-                  <span class="card-num-divider color-text-table" aria-hidden="true">|</span>
-                </div>
-                <div class="custom-select-wrapper no-arrow" data-card-field="name">
-                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-name custom-input" data-field="name" placeholder="카드 이름" autocomplete="off">
-                  <i class="material-icons clear-name-btn" aria-hidden="true">cancel</i>
-                </div>
-                <div class="custom-select-wrapper no-arrow" data-card-field="no">
-                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-no custom-input" data-field="no" placeholder="카드 번호" autocomplete="off">
-                  <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
-                </div>
-                <div class="card-actions">
-                  <button type="button" class="btn-card-action copy ui-button color-theme" title="복제" aria-label="복제"><i class="material-icons" aria-hidden="true">library_add</i></button>
-                  <button type="button" disabled class="btn-card-action delete ui-button color-danger ui-control--disabled color-disabled" title="제거" aria-label="제거"><i class="material-icons" aria-hidden="true">delete</i></button>
-                </div>
-              </div>
-              <div class="card-row-bottom">
-                <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="illust">
-                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-illust custom-input" data-field="illust" aria-label="일러스트 선택" placeholder="일러스트" readonly disabled>
-                  <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
-                </div>
-                <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="rare">
-                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-rare custom-input" data-field="rare" placeholder="레어도" readonly disabled>
-                  <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
-                </div>
-                <div class="custom-select-wrapper" data-type="free" id="desktop-wrap-add-0" data-card-field="loc">
-                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-loc custom-input" data-field="loc" placeholder="보관 위치" disabled>
-                  <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
-                </div>
-                <div class="desktop-qty-wrapper color-text-table">
-                  <input type="number" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-qty qty-input" data-field="qty" placeholder="수량" min="1" readonly>
-                  <span>장</span>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="landing-entry landing-entry--mobile shadow-drop-small">
-            <div class="mobile-info-card ui-stack-card shape-rounded003 color-card-odd" inert aria-hidden="true">
-              <div class="card-row-top">
-                <span class="card-num-badge">1</span>
-                <span class="card-num-divider color-text-table" aria-hidden="true">|</span>
-                <button type="button" class="card-title-text ui-button ui-button--text color-text-table">카드 추가</button>
-                <span class="card-code-text color-text-table">-</span>
-                <div class="card-actions">
-                  <button type="button" class="btn-card-action copy ui-button ui-button--text color-text-table" title="복제" aria-label="복제"><i class="material-icons" aria-hidden="true">library_add</i></button>
-                  <button type="button" disabled class="btn-card-action delete ui-button ui-button--text color-text-table ui-control--disabled" title="제거" aria-label="제거"><i class="material-icons" aria-hidden="true">delete</i></button>
-                </div>
-              </div>
-              <div class="card-row-bottom">
-                <span class="card-info-badge color-text-table illust">일러스트</span>
-                <span class="card-info-badge color-text-table rarity">레어도</span>
-                <span class="card-info-badge color-text-table location">보관 위치</span>
-                <span class="card-info-badge color-text-table qty">수량</span>
-              </div>
-            </div>
-          </div>
-          <div class="landing-panel-copy"><h3>카드 이름부터 보관 위치까지.</h3><p>보유한 카드를 등록하고<br>레어도·수량·보관 위치를 함께 관리합니다.</p></div>
-        </div>
-        <div class="landing-panel" id="preview-move-panel" data-manage-panel="move" role="region" aria-label="이동 입력 항목" hidden>
-          <div id="desktop-cards-list-move" class="landing-entry landing-entry--desktop shadow-drop-small">
-            <div class="desktop-info-card desktop-info-card--editable ui-stack-card shape-rounded003 color-card-odd" inert aria-hidden="true">
-              <div class="card-row-top">
-                <div class="desktop-card-index">
-                  <div class="desktop-card-index-badge">
-                    <span class="card-num-badge">1</span>
-                  </div>
-                  <span class="card-num-divider color-text-table" aria-hidden="true">|</span>
-                </div>
-                <div class="custom-select-wrapper no-arrow" data-card-field="name">
-                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-name custom-input" data-field="name" placeholder="카드 이름" autocomplete="off">
-                  <i class="material-icons clear-name-btn" aria-hidden="true">cancel</i>
-                </div>
-                <div class="custom-select-wrapper no-arrow" data-card-field="no">
-                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-no custom-input" data-field="no" placeholder="카드 번호" autocomplete="off">
-                  <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
-                </div>
-                <div class="card-actions">
-                  <button type="button" disabled class="btn-card-action delete ui-button color-danger ui-control--disabled color-disabled" title="제거" aria-label="제거"><i class="material-icons" aria-hidden="true">delete</i></button>
-                </div>
-              </div>
-              <div class="card-row-bottom">
-                <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="illust">
-                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-illust custom-input" data-field="illust" aria-label="일러스트 선택" placeholder="일러스트" readonly disabled>
-                  <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
-                </div>
-                <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="rare">
-                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-rare custom-input" data-field="rare" placeholder="레어도" readonly disabled>
-                  <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
-                </div>
-                <div class="desktop-card-move-locations">
-                  <div class="custom-select-wrapper no-option" data-type="strict" id="desktop-wrap-move-from-1" data-card-field="loc">
-                    <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-loc custom-input" data-field="loc" placeholder="보관 위치" readonly disabled>
-                    <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
-                  </div>
-                  <i class="material-icons loc-arrow" aria-hidden="true">arrow_forward</i>
-                  <div class="custom-select-wrapper" data-type="free" id="desktop-wrap-move-to-1" data-card-field="to">
-                    <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-to custom-input" data-field="to" placeholder="이동 위치">
-                    <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
-                  </div>
-                </div>
-                <div class="desktop-qty-wrapper color-text-table">
-                  <input type="number" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-qty qty-input" data-field="qty" placeholder="수량" min="1" readonly>
-                  <span>장</span>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="landing-entry landing-entry--mobile shadow-drop-small">
-            <div class="mobile-info-card ui-stack-card shape-rounded003 color-card-odd" inert aria-hidden="true">
-              <div class="card-row-top">
-                <span class="card-num-badge">1</span>
-                <span class="card-num-divider color-text-table" aria-hidden="true">|</span>
-                <button type="button" class="card-title-text ui-button ui-button--text color-text-table">카드 추가</button>
-                <span class="card-code-text color-text-table">-</span>
-                <div class="card-actions">
-                  <button type="button" class="btn-card-action copy ui-button ui-button--text color-text-table" title="복제" aria-label="복제"><i class="material-icons" aria-hidden="true">library_add</i></button>
-                  <button type="button" disabled class="btn-card-action delete ui-button ui-button--text color-text-table ui-control--disabled" title="제거" aria-label="제거"><i class="material-icons" aria-hidden="true">delete</i></button>
-                </div>
-              </div>
-              <div class="card-row-bottom">
-                <span class="card-info-badge color-text-table illust">일러스트</span>
-                <span class="card-info-badge color-text-table rarity">레어도</span>
-                <span class="card-info-badge color-text-table location">보관 위치</span>
-                <i class="material-icons loc-arrow color-text-table" aria-hidden="true">arrow_forward</i>
-                <span class="card-info-badge color-text-table location to-loc">이동 위치</span>
-                <span class="card-info-badge color-text-table qty">수량</span>
-              </div>
-            </div>
-          </div>
-          <div class="landing-panel-copy"><h3>보관 위치가 바뀌었을 때도.</h3><p>이동할 카드와 수량을 선택하고<br>새로운 보관 위치로 옮깁니다.</p></div>
-        </div>
-        <div class="landing-panel" id="preview-discard-panel" data-manage-panel="discard" role="region" aria-label="제거 입력 항목" hidden>
-          <div id="desktop-cards-list-discard" class="landing-entry landing-entry--desktop shadow-drop-small">
-            <div class="desktop-info-card desktop-info-card--editable ui-stack-card shape-rounded003 color-card-odd" inert aria-hidden="true">
-              <div class="card-row-top">
-                <div class="desktop-card-index">
-                  <div class="desktop-card-index-badge">
-                    <span class="card-num-badge">1</span>
-                  </div>
-                  <span class="card-num-divider color-text-table" aria-hidden="true">|</span>
-                </div>
-                <div class="custom-select-wrapper no-arrow" data-card-field="name">
-                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-name custom-input" data-field="name" placeholder="카드 이름" autocomplete="off">
-                  <i class="material-icons clear-name-btn" aria-hidden="true">cancel</i>
-                </div>
-                <div class="custom-select-wrapper no-arrow" data-card-field="no">
-                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-no custom-input" data-field="no" placeholder="카드 번호" autocomplete="off">
-                  <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
-                </div>
-                <div class="card-actions">
-                  <button type="button" disabled class="btn-card-action delete ui-button color-danger ui-control--disabled color-disabled" title="제거" aria-label="제거"><i class="material-icons" aria-hidden="true">delete</i></button>
-                </div>
-              </div>
-              <div class="card-row-bottom">
-                <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="illust">
-                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-illust custom-input" data-field="illust" aria-label="일러스트 선택" placeholder="일러스트" readonly disabled>
-                  <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
-                </div>
-                <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="rare">
-                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-rare custom-input" data-field="rare" placeholder="레어도" readonly disabled>
-                  <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
-                </div>
-                <div class="custom-select-wrapper no-option" data-type="strict" id="desktop-wrap-discard-0" data-card-field="loc">
-                  <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-loc custom-input" data-field="loc" placeholder="보관 위치" readonly disabled>
-                  <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
-                </div>
-                <div class="desktop-qty-wrapper color-text-table">
-                  <input type="number" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-qty qty-input" data-field="qty" placeholder="수량" min="1" readonly>
-                  <span>장</span>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="landing-entry landing-entry--mobile shadow-drop-small">
-            <div class="mobile-info-card ui-stack-card shape-rounded003 color-card-odd" inert aria-hidden="true">
-              <div class="card-row-top">
-                <span class="card-num-badge">1</span>
-                <span class="card-num-divider color-text-table" aria-hidden="true">|</span>
-                <button type="button" class="card-title-text ui-button ui-button--text color-text-table">카드 추가</button>
-                <span class="card-code-text color-text-table">-</span>
-                <div class="card-actions">
-                  <button type="button" disabled class="btn-card-action delete ui-button ui-button--text color-text-table ui-control--disabled" title="제거" aria-label="제거"><i class="material-icons" aria-hidden="true">delete</i></button>
-                </div>
-              </div>
-              <div class="card-row-bottom">
-                <span class="card-info-badge color-text-table illust">일러스트</span>
-                <span class="card-info-badge color-text-table rarity">레어도</span>
-                <span class="card-info-badge color-text-table location">보관 위치</span>
-                <span class="card-info-badge color-text-table qty">수량</span>
-              </div>
-            </div>
-          </div>
-          <div class="landing-panel-copy"><h3>보유 정보도 현재에 맞게.</h3><p>더 이상 보유하지 않는 카드의<br>수량을 선택해 보유 목록에서 제거합니다.</p></div>
-        </div>
-        <div class="landing-panel" id="preview-location-panel" data-manage-panel="location" role="region" aria-label="보관 위치 예시" hidden>
-          <ul class="manage-location-grid">
-            <li class="manage-location-card color-surface-001 shape-rounded003 shadow-medium">
-              <span class="manage-location-card__icon color-surface-002 color-text-theme shape-rounded002" aria-hidden="true"><i data-symbol="채움">package_2</i></span>
-              <div class="location-info"><h3 class="color-text-000">바인더 1</h3><p class="color-text-001">보관함 <span aria-hidden="true">•</span> 72장</p></div>
-            </li>
-            <li class="manage-location-card color-surface-001 shape-rounded003 shadow-medium">
-              <span class="manage-location-card__icon color-surface-002 color-text-theme shape-rounded002" aria-hidden="true"><i data-symbol="채움" data-rotated>playing_cards</i></span>
-              <div class="location-info"><h3 class="color-text-000">푸른 눈</h3><p class="color-text-001">덱 <span aria-hidden="true">•</span> 40장</p></div>
-            </li>
-          </ul>
-          <div class="landing-panel-copy"><h3>보관함과 덱을 한눈에.</h3><p>위치별로 어떤 카드가 몇 장 있는지 확인하고<br>다른 위치로 한꺼번에 옮길 수 있습니다.</p></div>
-        </div>
-        <a class="ui-button ui-button--text color-text-theme landing-open-mode" href="https://ygo-synapse.web.app/#add" target="_blank" rel="noopener noreferrer">등록 화면 열기 <i class="material-icons" aria-hidden="true">arrow_forward</i><span class="visually-hidden">(새 탭)</span></a>
-      </div>
-    </section>
-
-    <div class="landing-feature-line landing-wrap" role="group" aria-label="주요 기능">
-      <span><i class="material-icons" aria-hidden="true">search</i> 카드 검색</span><span><i class="material-icons" aria-hidden="true">layers</i> 등록·이동·제거·위치</span><span><i class="material-icons" aria-hidden="true">list_alt</i> 보유 현황</span>
+      <a class="ui-button color-theme shape-capsule landing-button landing-button--small" href="https://ygo-synapse.web.app/" target="_blank" rel="noopener noreferrer">서비스 열기 <i class="material-icons" aria-hidden="true">north_east</i>
+        <span class="visually-hidden">(새 탭)</span>
+      </a>
     </div>
-
-    <section class="landing-register landing-wrap" id="register" aria-labelledby="register-title">
-      <div class="landing-section-heading"><div><p class="landing-kicker">카드 관리</p><h2 id="register-title">한 장씩 등록하거나,<br>팩과 덱으로 불러오거나.</h2></div><p>카드마다 입력하는 방법 외에도<br>팩 단위 등록과 NEURON 덱 불러오기를 지원합니다.</p></div>
-      <div class="landing-register-grid">
-        <article class="landing-method color-surface-001 shape-rounded-lg"><div class="landing-method-copy"><h3>팩 단위 등록</h3><p>팩 이름으로 수록된 카드를 검색하고<br>카드 목록을 만들어 등록하세요.</p></div><div class="landing-native-input registration-lookup__body" inert aria-hidden="true">
-            <form>
+  </header>
+  <div id="mobile-search-overlay" role="dialog" aria-modal="true" aria-label="카드 검색" class="mobile-search ui-input-shell color-surface-000" hidden>
+      <div class="mobile-search__backdrop color-surface-001" aria-hidden="true"></div>
+      <div class="mobile-search__panel">
+          <div class="mobile-search__toolbar color-surface-000 border-section-000">
+              <button type="button" class="ui-button ui-button--text color-text-000 mobile-search__back" aria-label="검색 닫기"><i
+                      class="material-icons" aria-hidden="true">chevron_left</i></button>
               <div class="mobile-search__input-wrap">
-                <div class="mobile-search__surface ui-search-surface color-surface-001 shadow-small shape-capsule border-basic"></div>
-                <input type="search" class="search-input search-input--mobile color-text-000" placeholder="팩 이름 검색" readonly>
+                  <div class="mobile-search__surface ui-search-surface color-surface-001 shadow-small shape-capsule border-basic" aria-hidden="true"></div>
+                  <input type="search" id="mobile-card-search" class="search-input search-input--mobile color-text-000" aria-label="카드 검색"
+                      placeholder="카드 검색" enterkeyhint="search" autocomplete="off">
+                  <button type="button" id="mobile-search-clear-btn" class="ui-button ui-button--text color-text-003 mobile-search__clear" aria-label="검색어 지우기" hidden><i class="material-icons" aria-hidden="true">cancel</i></button>
               </div>
-              <button type="button" class="ui-button color-surface-002 color-text-001 shape-capsule registration-lookup__submit" disabled><i class="material-icons">search</i></button>
-            </form>
-          </div><a class="ui-button ui-button--text color-text-theme color-highlight-theme landing-method-link" href="https://ygo-synapse.web.app/#add" target="_blank" rel="noopener noreferrer">팩 추가 <i class="material-icons" aria-hidden="true">arrow_forward</i><span class="visually-hidden">(새 탭)</span></a></article>
-        <article class="landing-method color-surface-001 shape-rounded-lg"><div class="landing-method-copy"><h3>덱 불러오기</h3><p>덱 코드를 입력해 Yu-Gi-Oh! NEURON에<br>등록된 덱 레시피를 불러오세요.</p></div><div class="landing-native-input registration-lookup__body" inert aria-hidden="true">
-            <form>
-              <div class="mobile-search__input-wrap">
-                <div class="mobile-search__surface ui-search-surface color-surface-001 shadow-small shape-capsule border-basic"></div>
-                <input type="search" class="search-input search-input--mobile color-text-000" placeholder="뉴런 덱 코드" readonly>
+              <button id="mobile-photo-search-btn" class="ui-button color-theme shape-capsule mobile-search__photo" type="button" aria-label="사진으로 카드 검색"><i class="material-icons" aria-hidden="true">photo_camera</i></button>
+          </div>
+          <div class="mobile-search__content color-surface-001">
+              <ul id="mobile-custom-dropdown" class="custom-dropdown mobile-dropdown"></ul>
+          </div>
+      </div>
+  </div>
+  <main id="main">
+    <section class="hero landing-wrap">
+      <p class="landing-kicker">유희왕 카드 관리 서비스</p>
+      <h1>내 유희왕 카드,<br>
+        <em>어디에 몇 장</em> 있는지 한눈에.</h1>
+      <p class="lead">YGO Synapse는 유희왕 실물 카드를 관리하는 웹 서비스입니다.<br>카드 검색부터 등록, 보관 위치와 보유 현황까지 한곳에서 관리하세요.</p>
+      <div class="actions">
+        <a class="ui-button color-theme shape-capsule landing-button" href="https://ygo-synapse.web.app/#add" target="_blank" rel="noopener noreferrer">카드 관리 시작하기 <i class="material-icons" aria-hidden="true">north_east</i>
+          <span class="visually-hidden">(새 탭)</span>
+        </a>
+        <a class="ui-button ui-button--text color-text-001 color-highlight-theme" href="#search">기능 살펴보기 <i class="material-icons" aria-hidden="true">arrow_downward</i>
+        </a>
+      </div>
+      <nav class="landing-nav color-surface-001 shape-capsule" aria-label="서비스 소개">
+        <a class="ui-button ui-button--text shape-capsule color-text-000 color-highlight-theme" href="#search" aria-label="카드 검색"><span><span class="landing-nav-prefix">카드 </span>검색</span></a>
+        <a class="ui-button ui-button--text shape-capsule color-text-000 color-highlight-theme" href="#register" aria-label="카드 등록"><span><span class="landing-nav-prefix">카드 </span>등록</span></a>
+        <a class="ui-button ui-button--text shape-capsule color-text-000 color-highlight-theme" href="#manage" aria-label="카드 관리"><span><span class="landing-nav-prefix">카드 </span>관리</span></a>
+        <a class="ui-button ui-button--text shape-capsule color-text-000 color-highlight-theme" href="#inventory" aria-label="보유 현황"><span><span class="landing-nav-prefix">보유 </span>현황</span></a>
+        <a class="ui-button ui-button--text shape-capsule color-text-000 color-highlight-theme" href="#faq" aria-label="이용 안내"><span><span class="landing-nav-prefix">이용 </span>안내</span></a>
+      </nav>
+      <div class="hero-visual" role="img" aria-label="왼쪽 아이패드의 서비스 홈과 오른쪽 아이폰의 카드 등록 화면">
+        <svg class="hero-device hero-tablet" viewBox="0 0 1270 910" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="device-metal" x2="0" y2="1">
+              <stop stop-color="#49494b"/><stop offset=".02" stop-color="#ebebed"/>
+              <stop offset=".05" stop-color="#797b80"/><stop offset=".18" stop-color="#c5c6c9"/>
+              <stop offset=".6" stop-color="#696b70"/><stop offset=".93" stop-color="#a4a5a8"/>
+              <stop offset=".975" stop-color="#e2e2e3"/><stop offset="1" stop-color="#3d3e42"/>
+            </linearGradient>
+            <linearGradient id="device-glass" x2="1" y2=".5">
+              <stop stop-color="white" stop-opacity=".15"/><stop offset=".35" stop-color="white" stop-opacity=".025"/>
+              <stop offset=".36" stop-color="white" stop-opacity="0"/><stop offset="1" stop-color="white" stop-opacity="0"/>
+            </linearGradient>
+            <radialGradient id="device-lens">
+              <stop stop-color="#1e3151"/><stop offset=".4" stop-color="#090910"/>
+              <stop offset=".8" stop-color="#181b26"/><stop offset="1" stop-color="#030304"/>
+            </radialGradient>
+            <g id="device-status" fill="currentColor">
+              <path d="M0 4Q8 -3 16 4L14 6Q8 1 2 6ZM3 7Q8 3 13 7L11 9Q8 6 5 9ZM6 10Q8 8 10 10L8 12Z"/>
+              <rect x="22" y="1" width="23" height="11" rx="3" fill="none" stroke="currentColor" opacity=".6"/>
+              <rect x="23.5" y="2.5" width="20" height="8" rx="1.8"/><path d="M47 5v3q2-1.5 0-3"/>
+            </g>
+            <clipPath id="tablet-display"><rect x="38" y="38" width="1194" height="834" rx="21"/></clipPath>
+          </defs>
+          <g fill="url(#device-metal)" stroke="#515257">
+            <rect x="3" y="62" width="12" height="58" rx="5"/>
+            <rect x="64" y="4" width="42" height="12" rx="4"/>
+            <rect x="113" y="4" width="42" height="12" rx="4"/>
+            <rect x="7" y="8" width="1256" height="895" rx="51"/>
+          </g>
+          <rect x="11" y="10" width="1250" height="890" rx="49" fill="#0a0a0b" stroke="#c4c5c8" stroke-width="2"/>
+          <circle cx="635" cy="24" r="6" fill="url(#device-lens)"/>
+          <g clip-path="url(#tablet-display)">
+            <rect x="38" y="38" width="1194" height="834" fill="var(--surface-000)"/>
+            <rect x="38" y="38" width="86.66" height="25" fill="var(--tablet-sidebar)"/>
+            <image data-device="tablet-compact" href="/landing/screens/hero-tablet-compact-light.png" x="38" y="62" width="1194" height="810" preserveAspectRatio="xMidYMin slice"/>
+            <text x="60" y="55" font-size="13" font-weight="600" fill="currentColor">9:41</text>
+            <use href="#device-status" x="1163" y="44"/>
+            <rect x="483" y="861" width="304" height="5" rx="2.5" fill="currentColor"/>
+          </g>
+          <rect x="13" y="12" width="1246" height="886" rx="47" fill="url(#device-glass)"/>
+        </svg>
+        <svg class="hero-device hero-phone" viewBox="0 0 436 896" aria-hidden="true" focusable="false">
+          <defs>
+            <clipPath id="phone-display"><rect x="19" y="22" width="393" height="852" rx="55"/></clipPath>
+          </defs>
+          <g fill="url(#device-metal)" stroke="#515257">
+            <rect x="1" y="162" width="9" height="36" rx="3"/>
+            <rect x="1" y="226" width="9" height="67" rx="3"/>
+            <rect x="1" y="310" width="9" height="67" rx="3"/>
+            <rect x="425" y="264" width="10" height="107" rx="4"/>
+            <rect x="4" y="6" width="427" height="884" rx="70"/>
+          </g>
+          <path stroke="#55565b" stroke-width="5" d="M424 98h7M424 793h7M5 98h4M5 793h4"/>
+          <rect x="6" y="8" width="419" height="880" rx="68" fill="#09090a" stroke="#d0d0d2" stroke-width="1.5"/>
+          <rect x="175" y="12" width="81" height="3" rx="1.5" fill="#27272a"/>
+          <g clip-path="url(#phone-display)">
+            <rect x="19" y="22" width="393" height="852" fill="var(--surface-001)"/>
+            <rect x="19" y="22" width="393" height="56" fill="var(--phone-status)"/>
+            <image data-device="phone" href="/landing/screens/hero-phone-light.png?v=2" x="19" y="76" width="393" height="768"/>
+            <text x="71" y="58" font-size="17" font-weight="650" fill="currentColor">9:41</text>
+            <path fill="currentColor" d="M304 57v-4h3v4zm5 0v-7h3v7zm5 0V47h3v10zm5 0V44h3v13z"/>
+            <use href="#device-status" x="328" y="45"/>
+            <rect x="155" y="33" width="121" height="36" rx="18" fill="#030304"/>
+            <circle cx="257" cy="51" r="7" fill="url(#device-lens)"/>
+            <rect x="148" y="861" width="135" height="5" rx="2.5" fill="currentColor"/>
+          </g>
+          <rect x="8" y="10" width="415" height="876" rx="66" fill="url(#device-glass)"/>
+        </svg>
+      </div>
+      <p class="caption">미리보기에는 예시 데이터를 사용했습니다.</p>
+    </section>
+    <section id="search" class="band">
+      <div class="landing-wrap split">
+        <div>
+          <div class="intro">
+            <p class="landing-kicker">카드 검색</p>
+            <h2>찾고 싶은 카드를<br>더욱 간편하게.</h2>
+            <p>카드 이름이나 번호를 입력해 보세요.<br>이름이 기억나지 않는다면 사진으로도 찾을 수 있습니다.</p>
+          </div>
+          <div class="landing-search">
+            <div class="landing-search-desktop">
+              <div class="search-row">
+                  <div class="search-input-wrapper dropdown-capsule" id="search-wrapper">
+                      <div class="search-expansion-bg dropdown-capsule__surface ui-search-surface color-surface-001 shadow-small shape-capsule border-basic">
+                          <ul id="custom-dropdown" class="custom-dropdown"></ul>
+                      </div>
+                      <input type="text" id="card-search" class="search-input search-input--desktop color-text-000" autocomplete="off" placeholder="카드 검색" aria-label="카드 이름 또는 번호">
+                      <button id="desktop-photo-search-btn" class="ui-button ui-button--text color-text-002 search-input-action photo-search-icon-btn" type="button" aria-label="사진으로 카드 검색" hidden><i class="material-icons" aria-hidden="true">photo_camera</i></button>
+                      <button id="clear-btn" type="button" class="ui-button ui-button--text color-text-002 search-input-action clear-search-btn" aria-label="검색어 지우기" hidden><i class="material-icons" aria-hidden="true">cancel</i></button>
+                  </div>
+                  <button id="search-btn" type="button" aria-label="카드 검색" class="ui-button color-theme shape-capsule"><i class="material-icons" aria-hidden="true">search</i></button>
               </div>
-              <button type="button" class="ui-button color-surface-002 color-text-001 shape-capsule registration-lookup__submit" disabled><i class="material-icons">search</i></button>
-            </form>
-          </div><a class="ui-button ui-button--text color-text-theme color-highlight-theme landing-method-link" href="https://ygo-synapse.web.app/#add" target="_blank" rel="noopener noreferrer">덱 불러오기 <i class="material-icons" aria-hidden="true">arrow_forward</i><span class="visually-hidden">(새 탭)</span></a></article>
+            </div>
+            <button type="button" id="open-search" class="landing-search-mobile ui-button color-theme shape-capsule landing-button" aria-controls="mobile-search-overlay" aria-expanded="false">
+              <i class="material-icons" aria-hidden="true">search</i>검색하기
+            </button>
+            <p>로그인 없이 검색할 수 있습니다. 검색 결과는 새 탭에서 열립니다.</p>
+          </div>
+        </div>
+        <div class="examples">
+          <article>
+            <h3>카드 이름 및 번호 검색</h3>
+            <p>초성 검색과 자동완성으로 원하는 카드를 빠르게 찾아보세요.</p>
+            <picture class="demo-screen phone-frame" data-screen="search">
+              <source media="(max-width: 600px)" srcset="/landing/screens/search-mobile-light.png?v=2">
+              <img loading="lazy" src="/landing/screens/search-desktop-light.png?v=2" alt="푸른 눈의 백룡의 카드 번호, 능력치와 카드 텍스트">
+            </picture>
+          </article>
+          <article>
+            <h3>사진 검색</h3>
+            <p>카드를 촬영하거나 저장된 사진을 불러와 카드 정보를 확인하세요.</p>
+            <picture class="demo-screen phone-frame phone-sheet" data-screen="camera-cards">
+              <source media="(max-width: 600px)" srcset="/landing/screens/camera-cards-mobile-light.png?v=2">
+              <img loading="lazy" src="/landing/screens/camera-cards-desktop-light.png?v=2" alt="사진에서 왼쪽 블랙 매지션과 오른쪽 푸른 눈의 백룡의 영역을 확인하는 화면">
+            </picture>
+          </article>
+        </div>
       </div>
     </section>
-
-    <section class="landing-inventory color-surface-002" id="inventory" aria-labelledby="inventory-title">
-      <div class="landing-wrap landing-inventory-grid"><div class="landing-inventory-copy"><p class="landing-kicker">보유 현황</p><h2 id="inventory-title">몇 장인지, 어디에 있는지.<br>보유 정보를 한눈에.</h2><p>보유 카드 수량과 종류를 확인하고,<br>보관 위치별·레어도별로 살펴보세요.</p><a class="ui-button ui-button--text color-text-theme landing-inventory-link" href="https://ygo-synapse.web.app/#inventory/dashboard" target="_blank" rel="noopener noreferrer">보유 현황 열기 <i class="material-icons" aria-hidden="true">arrow_forward</i><span class="visually-hidden">(새 탭)</span></a></div><div class="landing-inventory-ui"><dl class="ui-stat-grid">
-                                    <div class="ui-stat color-surface-001 shape-rounded-lg">
-                                        <dt class="ui-stat__label color-text-001">보유 카드 수량</dt>
-                                        <dd id="summary-inv-total-cards" class="ui-stat__value color-text-theme">0</dd>
-                                    </div>
-                                    <div class="ui-stat color-surface-001 shape-rounded-lg">
-                                        <dt class="ui-stat__label color-text-001">보유 카드 종류</dt>
-                                        <dd id="summary-inv-kind-cards" class="ui-stat__value color-text-theme">0</dd>
-                                    </div>
-                                </dl><p class="landing-empty-note">카드가 등록되지 않은 기본 상태입니다.</p></div></div>
+    <section id="register" class="landing-wrap">
+      <div class="intro">
+        <p class="landing-kicker">카드 등록</p>
+        <h2>한 장부터 한 덱까지,<br>원하는 방식으로 등록하세요.</h2>
+        <p>보유한 카드의 수와 종류에 따라 다양한 방법으로 등록할 수 있습니다.</p>
+      </div>
+      <div class="examples grid">
+        <article>
+          <h3>직접 입력</h3>
+          <p>카드 이름이나 번호를 입력한 뒤 일러스트와 레어도를 선택하고 보관 위치와 수량을 지정하세요.</p>
+          <picture class="demo-screen phone-frame phone-sheet" data-screen="direct">
+            <source media="(max-width: 600px)" srcset="/landing/screens/direct-mobile-light.png?v=4">
+            <img loading="lazy" src="/landing/screens/direct-desktop-light.png?v=4" alt="푸른 눈의 백룡 패러렐(노멀) 3장을 입력한 카드 등록 화면">
+          </picture>
+        </article>
+        <article>
+          <h3>사진 등록</h3>
+          <p>여러 장의 카드를 한 번에 촬영하고 인식된 카드를 확인해 등록하세요.</p>
+          <picture class="demo-screen phone-frame phone-sheet" data-screen="photo">
+            <source media="(max-width: 600px)" srcset="/landing/screens/photo-mobile-light.png?v=2">
+            <img loading="lazy" src="/landing/screens/photo-desktop-light.png?v=2" alt="사진 등록의 이미지 업로드 화면">
+          </picture>
+        </article>
+        <article>
+          <h3>팩 검색</h3>
+          <p>팩 이름을 검색해 수록 카드를 불러오고 보유한 카드만 남겨 등록하세요.</p>
+          <picture class="demo-screen phone-frame phone-sheet" data-screen="pack">
+            <source media="(max-width: 600px)" srcset="/landing/screens/pack-mobile-light.png?v=2">
+            <img loading="lazy" src="/landing/screens/pack-desktop-light.png?v=2" alt="팩 이름으로 검색하는 화면">
+          </picture>
+        </article>
+        <article>
+          <h3>덱 불러오기</h3>
+          <p>Yu-Gi-Oh! NEURON의 덱 코드를 입력해 덱 레시피를 불러오세요.</p>
+          <picture class="demo-screen phone-frame phone-sheet" data-screen="deck">
+            <source media="(max-width: 600px)" srcset="/landing/screens/deck-mobile-light.png?v=2">
+            <img loading="lazy" src="/landing/screens/deck-desktop-light.png?v=2" alt="뉴런 덱 코드를 입력하는 화면">
+          </picture>
+        </article>
+      </div>
+      <a class="ui-button color-theme shape-capsule landing-button" href="https://ygo-synapse.web.app/#add" target="_blank" rel="noopener noreferrer">카드 등록하기 <i class="material-icons" aria-hidden="true">north_east</i>
+        <span class="visually-hidden">(새 탭)</span>
+      </a>
     </section>
-
-    <section class="landing-faq landing-wrap" id="faq" aria-labelledby="faq-title"><div><p class="landing-kicker">이용 안내</p><h2 id="faq-title">자주 묻는 질문</h2></div><div class="landing-faq-items"><details class="ui-disclosure color-surface-001 shape-rounded-lg">
-                                    <summary class="ui-disclosure__summary color-text-000">
-                                        <span>1. YGO Synapse는 어떤 서비스인가요?</span>
-                                        <i class="fa-solid fa-chevron-down ui-disclosure__icon color-text-001 color-highlight-theme" aria-hidden="true"></i>
-                                    </summary>
-                                    <p class="ui-disclosure__body color-text-001">
-                                        YGO Synapse는 유희왕 오피셜 카드게임(OCG)을 즐기는 플레이어와 수집가를 위해 실물 카드의 보유 현황을 효율적으로 전산화하고 관리해
-                                        주는 웹 서비스입니다. 카드 이름이나 카드 번호로 정보를 조회하여 각 사용자의 데이터에 등록할 수 있습니다. 보관 위치 지정, 팩 단위 일괄
-                                        등록, 덱 레시피 불러오기, 스프레드시트 CSV 내보내기 등 실물 덱 구성과 카드 수집 및 관리에 필요한 최적의 편의 기능을 무료로 제공합니다.
-                                        또한 카드 이름과 카드 번호를 사용해서 특정 카드의 정보를 검색해볼 수도 있습니다.
-                                    </p>
-                                </details>
-<details class="ui-disclosure color-surface-001 shape-rounded-lg">
-                                    <summary class="ui-disclosure__summary color-text-000">
-                                        <span>2. YGO Synapse는 어떻게 이용하나요?</span>
-                                        <i class="fa-solid fa-chevron-down ui-disclosure__icon color-text-001 color-highlight-theme" aria-hidden="true"></i>
-                                    </summary>
-                                    <p class="ui-disclosure__body color-text-001">
-                                        기본적인 검색 기능은 로그인 없이도 사용 가능합니다. 하지만 전산화 기능은 구글 혹은 X(구 트위터) 계정을 통해 SNS 로그인 후 이용할 수
-                                        있습니다. 카드 관리 페이지의 등록 / 이동 / 제거 / 위치 탭을 통해 보유한 카드 정보를 편집할 수 있으며, 카드 현황 페이지에서 등록된 카드의
-                                        정보를 확인할 수 있습니다.
-                                    </p>
-                                </details></div></section>
-    <section class="landing-closing landing-wrap" aria-labelledby="closing-title"><div><h2 id="closing-title">실물 카드 관리를<br>YGO Synapse에서.</h2><p>로그인하고 보유한 카드부터 등록해 보세요.</p></div><a class="ui-button color-theme shape-capsule landing-button" href="https://ygo-synapse.web.app/" target="_blank" rel="noopener noreferrer">서비스 열기 <i class="material-icons" aria-hidden="true">north_east</i><span class="visually-hidden">(새 탭)</span></a></section>
+    <section id="manage" class="band">
+      <div class="landing-wrap split">
+        <div class="intro">
+          <p class="landing-kicker">카드 관리</p>
+          <h2>바인더에 있는 카드도,<br>덱에 들어간 카드도.</h2>
+          <p>보관함과 덱을 만들고 카드를 정리하세요. 카드를 옮기거나 보유 수량이 달라졌을 때도 간편하게 관리할 수 있습니다.</p>
+        </div>
+        <div class="showcase color-surface-000 shape-rounded-lg">
+          <fieldset class="ui-segment ui-segment--compact color-surface-001 shape-capsule" id="preview-manage-top-segment">
+            <legend class="visually-hidden">카드 관리 작업</legend>
+            <input type="radio" class="ui-segment__input" name="preview-manage-tab-mode" id="preview-tab-mode-add" value="add" checked="">
+            <label for="preview-tab-mode-add" class="ui-segment__option color-text-selectable shape-capsule">등록</label>
+            <input type="radio" class="ui-segment__input" name="preview-manage-tab-mode" id="preview-tab-mode-move" value="move">
+            <label for="preview-tab-mode-move" class="ui-segment__option color-text-selectable shape-capsule">이동</label>
+            <input type="radio" class="ui-segment__input" name="preview-manage-tab-mode" id="preview-tab-mode-discard" value="discard">
+            <label for="preview-tab-mode-discard" class="ui-segment__option color-text-selectable shape-capsule">제거</label>
+            <input type="radio" class="ui-segment__input" name="preview-manage-tab-mode" id="preview-tab-mode-location" value="location">
+            <label for="preview-tab-mode-location" class="ui-segment__option color-text-selectable shape-capsule">위치</label>
+            <div class="ui-segment__indicator color-surface-002 shape-capsule" aria-hidden="true">
+            </div>
+          </fieldset>
+          <div class="landing-panel" id="preview-add-panel" data-manage-panel="add" role="region" aria-label="등록 입력 항목">
+            <picture class="demo-screen phone-frame" data-screen="direct" data-mobile-screen="add">
+              <source media="(max-width: 600px)" srcset="/landing/screens/add-mobile-light.png?v=2">
+              <img loading="lazy" src="/landing/screens/direct-desktop-light.png?v=4" alt="푸른 눈의 백룡 3장을 입력한 등록 목록과 입력란 추가 버튼">
+            </picture>
+            <div class="landing-panel-copy">
+              <h3>카드의 세부 정보까지 꼼꼼하게.</h3>
+              <p>같은 카드라도 일러스트와 레어도, 보관 위치를 구분해 등록할 수 있습니다.</p>
+            </div>
+          </div>
+          <div class="landing-panel" id="preview-move-panel" data-manage-panel="move" role="region" aria-label="이동 입력 항목" hidden>
+            <picture class="demo-screen phone-frame" data-screen="move">
+              <source media="(max-width: 600px)" srcset="/landing/screens/move-mobile-light.png?v=2">
+              <img loading="lazy" src="/landing/screens/move-desktop-light.png?v=4" alt="푸른 눈의 백룡 1장을 푸른 눈 덱에서 컬렉션 바인더로 이동하는 화면">
+            </picture>
+            <div class="landing-panel-copy">
+              <h3>카드를 옮겼다면, 보관 위치도 함께.</h3>
+              <p>이동할 카드와 수량을 선택하고 새로운 보관 위치를 지정하세요.</p>
+            </div>
+          </div>
+          <div class="landing-panel" id="preview-discard-panel" data-manage-panel="discard" role="region" aria-label="제거 입력 항목" hidden>
+            <picture class="demo-screen phone-frame" data-screen="discard">
+              <source media="(max-width: 600px)" srcset="/landing/screens/discard-mobile-light.png?v=2">
+              <img loading="lazy" src="/landing/screens/discard-desktop-light.png?v=4" alt="푸른 눈 덱에서 푸른 눈의 백룡 1장을 제거하는 화면">
+            </picture>
+            <div class="landing-panel-copy">
+              <h3>달라진 보유 수량도 간편하게.</h3>
+              <p>더 이상 보유하지 않는 카드의 수량만큼 보유 목록에서 제거하세요.</p>
+            </div>
+          </div>
+          <div class="landing-panel" id="preview-location-panel" data-manage-panel="location" role="region" aria-label="보관 위치 예시" hidden>
+            <picture class="demo-screen phone-frame" data-screen="location">
+              <source media="(max-width: 600px)" srcset="/landing/screens/location-mobile-light.png?v=2">
+              <img loading="lazy" src="/landing/screens/location-desktop-light.png?v=2" alt="컬렉션 바인더, 푸른 눈 덱, 교환용 박스의 보유 수량">
+            </picture>
+            <div class="landing-panel-copy">
+              <h3>나만의 보관함과 덱을 만들어 보세요.</h3>
+              <p>위치마다 어떤 카드가 있는지 확인하고 여러 카드를 한꺼번에 옮길 수 있습니다.</p>
+            </div>
+          </div>
+          <a class="ui-button ui-button--text color-text-theme landing-open-mode" href="https://ygo-synapse.web.app/#add" target="_blank" rel="noopener noreferrer">등록 화면 열기 <i class="material-icons" aria-hidden="true">arrow_forward</i>
+            <span class="visually-hidden">(새 탭)</span>
+          </a>
+        </div>
+      </div>
+    </section>
+    <section id="inventory" class="landing-wrap">
+      <div class="intro">
+        <p class="landing-kicker">보유 현황</p>
+        <h2>나의 컬렉션을<br>한눈에 살펴보세요.</h2>
+        <p>등록한 카드의 수량과 종류부터 보관 위치와 레어도별 분포까지 확인할 수 있습니다.</p>
+      </div>
+      <div class="showcase color-surface-000 shape-rounded-lg">
+        <fieldset class="ui-segment ui-segment--compact color-surface-001 shape-capsule">
+          <legend class="visually-hidden">보유 현황 보기</legend>
+          <input type="radio" class="ui-segment__input" name="inventory-mode" id="inv-mode-dashboard" value="dashboard" checked>
+          <label for="inv-mode-dashboard" class="ui-segment__option color-text-selectable shape-capsule">대시보드</label>
+          <input type="radio" class="ui-segment__input" name="inventory-mode" id="inv-mode-list" value="list">
+          <label for="inv-mode-list" class="ui-segment__option color-text-selectable shape-capsule">목록</label>
+          <div class="ui-segment__indicator color-surface-002 shape-capsule" aria-hidden="true">
+          </div>
+        </fieldset>
+        <div id="dashboard">
+          <h3>내가 가진 카드는 총 몇 장일까요?</h3>
+          <p>보유 카드 수량과 종류를 확인하고, 보관 위치와 레어도별 통계를 살펴보세요.</p>
+          <picture class="demo-screen phone-frame" data-screen="dashboard">
+            <source media="(max-width: 600px)" srcset="/landing/screens/dashboard-mobile-light.png?v=3">
+            <img loading="lazy" src="/landing/screens/dashboard-desktop-light.png?v=3" alt="카드 21장, 10종의 보관 위치별·레어도별 통계">
+          </picture>
+        </div>
+        <div id="list" hidden>
+          <h3>필요한 카드만 골라서 확인하세요.</h3>
+          <p>카드 이름, 번호, 레어도, 보관 위치로 목록을 필터링하고 원하는 순서로 정렬할 수 있습니다.</p>
+          <picture class="demo-screen phone-frame" data-screen="list">
+            <source media="(max-width: 600px)" srcset="/landing/screens/list-mobile-light.png?v=2">
+            <img loading="lazy" src="/landing/screens/list-desktop-light.png?v=2" alt="데모 보유 카드 목록과 정렬 및 필터 버튼">
+          </picture>
+        </div>
+      </div>
+      <a class="ui-button color-theme shape-capsule landing-button inventory-link" href="https://ygo-synapse.web.app/#inventory/dashboard" target="_blank" rel="noopener noreferrer">보유 현황 확인하기 <i class="material-icons" aria-hidden="true">north_east</i>
+        <span class="visually-hidden">(새 탭)</span>
+      </a>
+    </section>
+    <section id="data" class="band">
+      <div class="landing-wrap">
+        <div class="intro">
+          <p class="landing-kicker">데이터 관리</p>
+          <h2>정리해 둔 카드 목록도<br>그대로 활용하세요.</h2>
+          <p>기존에 작성한 카드 목록을 불러오거나 등록한 카드 정보를 파일로 저장할 수 있습니다.</p>
+        </div>
+        <div class="examples grid">
+          <article>
+            <h3>데이터 가져오기</h3>
+            <p>Excel, CSV 파일이나 구글 시트에 정리한 카드 목록을 불러오세요.</p>
+            <picture class="demo-screen phone-frame phone-sheet" data-screen="import">
+              <source media="(max-width: 600px)" srcset="/landing/screens/import-mobile-light.png?v=2">
+              <img loading="lazy" src="/landing/screens/import-desktop-light.png?v=2" alt="파일과 구글 시트 중 가져오기 방식을 선택하는 화면">
+            </picture>
+          </article>
+          <article>
+            <h3>데이터 내보내기</h3>
+            <p>등록한 카드 목록을 CSV 파일로 저장하고 스프레드시트에서 활용하세요.</p>
+            <picture class="demo-screen phone-frame phone-sheet" data-screen="export">
+              <source media="(max-width: 600px)" srcset="/landing/screens/export-mobile-light.png?v=2">
+              <img loading="lazy" src="/landing/screens/export-desktop-light.png?v=2" alt="데모 카드 21장을 CSV로 내보내는 화면">
+            </picture>
+          </article>
+        </div>
+      </div>
+    </section>
+    <section id="faq" class="landing-wrap split">
+      <div class="intro">
+        <p class="landing-kicker">이용 안내</p>
+        <h2>자주 묻는 질문</h2>
+      </div>
+      <div class="questions">
+        <details class="ui-disclosure color-surface-001 shape-rounded-lg">
+          <summary class="ui-disclosure__summary color-text-000">
+            <span>YGO Synapse는 무료인가요?</span>
+            <i class="fa-solid fa-chevron-down ui-disclosure__icon color-text-001 color-highlight-theme" aria-hidden="true">
+            </i>
+          </summary>
+          <p class="ui-disclosure__body color-text-001">네. 카드 검색과 등록, 보유 현황 확인 등 기본적인 카드 관리 기능을 무료로 이용할 수 있습니다.</p>
+        </details>
+        <details class="ui-disclosure color-surface-001 shape-rounded-lg">
+          <summary class="ui-disclosure__summary color-text-000">
+            <span>로그인하지 않고도 이용할 수 있나요?</span>
+            <i class="fa-solid fa-chevron-down ui-disclosure__icon color-text-001 color-highlight-theme" aria-hidden="true">
+            </i>
+          </summary>
+          <p class="ui-disclosure__body color-text-001">로그인 없이 카드를 검색할 수 있습니다. 카드를 등록하고 보유 정보를 관리하려면 로그인해 주세요.</p>
+        </details>
+        <details class="ui-disclosure color-surface-001 shape-rounded-lg">
+          <summary class="ui-disclosure__summary color-text-000">
+            <span>같은 카드를 여러 곳에 나누어 보관할 수 있나요?</span>
+            <i class="fa-solid fa-chevron-down ui-disclosure__icon color-text-001 color-highlight-theme" aria-hidden="true">
+            </i>
+          </summary>
+          <p class="ui-disclosure__body color-text-001">네. 같은 카드라도 보관 위치를 구분해 등록할 수 있습니다. 위치별로 보유 수량을 확인하고 필요한 만큼 다른 위치로 옮길 수도 있습니다.</p>
+        </details>
+        <details class="ui-disclosure color-surface-001 shape-rounded-lg">
+          <summary class="ui-disclosure__summary color-text-000">
+            <span>기존에 작성한 카드 목록을 불러올 수 있나요?</span>
+            <i class="fa-solid fa-chevron-down ui-disclosure__icon color-text-001 color-highlight-theme" aria-hidden="true">
+            </i>
+          </summary>
+          <p class="ui-disclosure__body color-text-001">네. 환경설정에서 데이터 가져오기를 선택해 Excel, CSV 파일이나 구글 시트의 카드 목록을 불러오세요.</p>
+        </details>
+        <details class="ui-disclosure color-surface-001 shape-rounded-lg">
+          <summary class="ui-disclosure__summary color-text-000">
+            <span>모바일에서도 이용할 수 있나요?</span>
+            <i class="fa-solid fa-chevron-down ui-disclosure__icon color-text-001 color-highlight-theme" aria-hidden="true">
+            </i>
+          </summary>
+          <p class="ui-disclosure__body color-text-001">네. 앱을 설치할 필요 없이 스마트폰과 태블릿, PC의 웹 브라우저에서 이용할 수 있습니다.</p>
+        </details>
+        <details class="ui-disclosure color-surface-001 shape-rounded-lg">
+          <summary class="ui-disclosure__summary color-text-000">
+            <span>카드 정보에 오류가 있거나 불편한 점이 있다면 어떻게 하나요?</span>
+            <i class="fa-solid fa-chevron-down ui-disclosure__icon color-text-001 color-highlight-theme" aria-hidden="true">
+            </i>
+          </summary>
+          <p class="ui-disclosure__body color-text-001">
+            <a class="ui-link color-text-theme" href="https://discord.gg/gF4vhyFTd4">디스코드 서버</a>를 통해 알려주세요. 확인 후 서비스 개선에 반영하겠습니다.</p>
+        </details>
+      </div>
+    </section>
+    <section class="closing band">
+      <h2>내 카드 관리의 시작,<br>YGO Synapse.</h2>
+      <p>지금 가지고 있는 카드부터 등록해 보세요.</p>
+      <a class="ui-button color-theme shape-capsule landing-button" href="https://ygo-synapse.web.app/" target="_blank" rel="noopener noreferrer">무료로 시작하기 <i class="material-icons" aria-hidden="true">north_east</i>
+        <span class="visually-hidden">(새 탭)</span>
+      </a>
+    </section>
   </main>
-  <footer class="landing-footer landing-wrap"><p>YGO Synapse는 비공식 팬 사이트이며, 코나미(KONAMI)와 제휴하거나 보장받지 않았습니다.</p><div><a href="https://ygo-synapse.web.app/terms.html" target="_blank" rel="noopener noreferrer">이용약관<span class="visually-hidden">(새 탭)</span></a><a href="https://ygo-synapse.web.app/privacy.html" target="_blank" rel="noopener noreferrer">개인정보 처리방침<span class="visually-hidden">(새 탭)</span></a><a href="https://ygo-synapse.web.app/licenses.html" target="_blank" rel="noopener noreferrer">라이선스 및 출처<span class="visually-hidden">(새 탭)</span></a></div></footer>
+  <footer class="landing-footer landing-wrap">
+    <strong>YGO Synapse</strong>
+    <div>
+      <a href="/terms.html">이용약관</a>
+      <a href="/privacy.html">개인정보 처리방침</a>
+      <a href="/licenses.html">오픈소스 라이선스</a>
+      <a href="https://discord.gg/gF4vhyFTd4">Discord</a>
+    </div>
+    <p>YGO Synapse는 비공식 팬 사이트이며, 코나미(KONAMI)와 제휴하거나 보장받지 않았습니다.</p>
+  </footer>
 </body>
 </html>

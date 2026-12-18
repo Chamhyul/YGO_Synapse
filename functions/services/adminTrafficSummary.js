@@ -1,5 +1,5 @@
 /** GA4 집계값만 제공한다. 사용자·URL·계정 차원은 응답/로그에 전달하지 않는다. */
-const CACHE_MS = 60000;
+const { CACHE_MS, canReuseSummary } = require('./adminSummaryCache');
 const METRICS = ['activeUsers', 'sessions', 'screenPageViews'];
 const HOSTNAME = 'ygo-synapse.web.app';
 const { measure, recordTrafficFailure, recordTrafficSchema } = require('./adminRequestTiming');
@@ -85,18 +85,19 @@ function createTrafficSummaryService({ run, now = Date.now }) {
       daily.set(date,count(row.metricValues[trendColumns.metricIndexes[0]].value));
     }
     const limited = response.reports.some(r=>r.metadata?.subjectToThresholding || r.metadata?.dataLossFromOtherRow || r.metadata?.samplingMetadatas?.length);
-    return {today,yesterday,timeZone:'Asia/Seoul',hostname:HOSTNAME,queriedAt:new Date(now()).toISOString(),cacheSeconds:60,
+    return {today,yesterday,timeZone:'Asia/Seoul',hostname:HOSTNAME,queriedAt:new Date(now()).toISOString(),cacheSeconds:CACHE_MS / 1000,
       limited:!!limited,current:summary(current,currentColumns),previous:summary(previous,previousColumns),
       daily:Array.from({length:30},(_,i)=>{const date=shiftDate(start,i);return {date,value:daily.get(date)||0};})};
     } catch (error) { throw error?.[DETAIL] ? error : failure('SCHEMA_UNEXPECTED'); }
     });
   }
-  return async function getSummary() {
-    if (cached && now()-cached.time<CACHE_MS && cached.value.today===koreanDate(now())) return measure('admin.traffic.cache', () => cached.value);
+  return async function getSummary({ home = false } = {}) {
+    const time = now();
+    if (canReuseSummary(cached, time, home) && cached.value.today===koreanDate(time)) return measure('admin.traffic.cache', () => cached.value);
     if (pending) return measure('admin.traffic.shared', () => pending);
     if (now()<retryAt) return measure('admin.traffic.cooldown', () => { recordTrafficFailure({ category: 'COOLDOWN' }); throw Error('traffic-cooldown'); });
     pending=measure('admin.traffic.load', () => load()).then(value=>{cached={value,time:now()};return value;})
-      .catch(error=>{recordTrafficFailure(error?.[DETAIL] || {category:'UPSTREAM_UNKNOWN'});retryAt=now()+10000;throw Error('traffic-summary-unavailable');}).finally(()=>{pending=null;});
+      .catch(error=>{cached=undefined;recordTrafficFailure(error?.[DETAIL] || {category:'UPSTREAM_UNKNOWN'});retryAt=now()+10000;throw Error('traffic-summary-unavailable');}).finally(()=>{pending=null;});
     return pending;
   };
 }

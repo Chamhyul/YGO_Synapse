@@ -31,3 +31,72 @@ test('카드 안내 대상은 실제 관리 모드와 앱의 모바일 판정을
  const f=fixture();f.context.UIStore.mode='move';assert.equal(vm.runInContext("getOnboardingTarget('container')",f.context),'#desktop-cards-list-move');
  f.context.document.documentElement.classList.contains=()=>true;f.context.UIStore.mode='discard';assert.equal(vm.runInContext("getOnboardingTarget('container')",f.context),'#mobile-cards-list-discard');
 });
+test('위치 탭 완료 기록은 등록과 독립적이며 계정별로 복원한다',()=>{
+ const f=fixture();
+ f.manager.restore({add:true});
+ assert.equal(f.manager.isPageDone('location'),false);
+ f.manager.restore({location:true});
+ assert.equal(f.manager.isPageDone('location'),true);
+ assert.equal(f.manager.isPageDone('add'),true);
+ f.context.UserStore.user={uid:'synthetic-B'};
+ assert.equal(f.manager.isPageDone('location'),false);
+ f.context.UserStore.user={uid:'synthetic-A'};
+ assert.equal(f.synced.at(-1)?.location,true);
+ f.manager.resetAllPages();
+ assert.equal(f.manager.isPageDone('location'),false);
+});
+test('환경 설정은 기존 완료 기록이 있어도 안내를 시작하지 않는다',()=>{
+ const f=fixture();
+ f.context.UIStore.mode='settings';
+ f.manager.restore({settings:true});
+ assert.equal(f.manager.isPageDone('settings'),false);
+ f.manager.start('settings',true);
+ assert.equal(f.manager.isActive(),false);
+});
+test('모든 화면은 강조 없는 개요로 시작하고 이후 단계에서 대상을 강조한다',()=>{
+ const f=fixture();
+ const topics=vm.runInContext('ONBOARDING_STEPS',f.context);
+ assert.deepEqual(Object.keys(topics).sort(),['add','discard','home','inventory','location','move','search']);
+ for(const steps of Object.values(topics)){
+  assert.match(steps[0][1],/한눈에 보기$/);
+  assert.equal(steps[0][0],null);
+  assert.ok(steps[0][2]);
+  for(const [selector,title,content] of steps.slice(1))assert.ok(selector && title && content);
+ }
+ assert.deepEqual(Array.from(topics.home,step=>step[1]),[
+  '홈 한눈에 보기','카드 검색','추천 목록에서 선택','보유 카드 요약','카드 관리','보유 현황','내 계정','공지사항','화면 테마','언어 설정'
+ ]);
+ assert.equal(topics.location[1][0],'#add-location');
+ assert.equal(topics.location[6][0],'#stock-rows .stock-printing button');
+ assert.deepEqual(Array.from(topics.add.slice(1,4),step=>step[0]),['@card','#manage-auto-loc-container','@new']);
+ for(const topic of [topics.home,topics.search]){
+  assert.ok(topic.some(([, ,text])=>text.includes('스탯') && text.includes('일러스트')));
+ }
+ for(const mode of ['add','move','discard']){
+  const selectors=topics[mode].map(([key])=>key);
+  assert.ok(selectors.indexOf('@no')<selectors.indexOf('@loc'));
+  assert.ok(selectors.indexOf('@loc')<selectors.indexOf('@qty'));
+  assert.deepEqual(Array.from(selectors.slice(-2)),['#manage-primary-btn','@result']);
+  assert.deepEqual(Array.from(selectors.slice(selectors.indexOf('@search'),selectors.indexOf('@loc'))),['@search','@no','@illust','@rare']);
+ }
+ assert.deepEqual(Array.from(new Set(topics.location.map(step=>step[3]))),[undefined,'create','detail','printing','stock-list','stock-move','stock-delete','menu','edit','merge','bulk','delete']);
+});
+test('홈의 원본 입력 노드와 요약을 데모에서 분리하고 종료할 때 원본을 돌려놓는다',()=>{
+ const f=fixture(),nodes=new Map(),undo=[];
+ function node(selector,value){
+  return {value,dataset:{},cloneNode:()=>node(selector,value),querySelectorAll:()=>[],replaceWith(other){nodes.set(selector,other);}};
+ }
+ for(const key of ['#home-auth-content .ui-stat-grid','#total-cards','#kind-cards','#card-search'])nodes.set(key,node(key,'작성 중'));
+ const input=nodes.get('#card-search'),summary=nodes.get('#home-auth-content .ui-stat-grid');
+ f.context.document.querySelector=key=>nodes.get(key);
+ vm.runInContext('mountOnboardingPage',f.context)('home',undo,{rows:[],total:21,kinds:10,places:[]});
+ assert.equal(nodes.get('#total-cards').textContent,'21');
+ assert.equal(nodes.get('#kind-cards').textContent,'10');
+ assert.notEqual(nodes.get('#home-auth-content .ui-stat-grid'),summary);
+ assert.equal(nodes.get('#card-search').value,'푸른 눈');
+ while(undo.length)undo.pop()();
+ assert.equal(nodes.get('#card-search'),input);
+ assert.equal(input.value,'작성 중');
+ assert.equal(nodes.get('#home-auth-content .ui-stat-grid'),summary);
+ assert.equal(f.synced.length,0);
+});

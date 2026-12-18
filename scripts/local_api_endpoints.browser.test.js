@@ -109,6 +109,14 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
         }));
         const seed = { sdk: 'undefined', places: 3, total: 21 };
         assert.deepEqual(await summary(), seed);
+        assert.equal(await page.evaluate(() => {
+            OnboardingManager.start(UIStore.mode);
+            return OnboardingManager.isActive();
+        }), false);
+        await page.locator('#app-page-inventory .help-trigger-btn').click({ timeout: 4000 });
+        await page.locator('.onboarding-btn-skip').waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        assert.equal(await page.evaluate(() => OnboardingManager.isActive()), false);
         const results = await page.evaluate(async () => {
             const row = AppBackend.getLocationRows()[0];
             const request = (name, data) => AppBackend.request(name, {}, data);
@@ -126,6 +134,53 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
         await page.reload();
         await ready();
         assert.deepEqual(await summary(), seed);
+        assert.deepEqual(unexpected, []);
+    });
+
+    await t.test('데모 사진 검색은 로그인 없이 App Check로 분석하고 후보 이름을 표시한다', async t => {
+        const page = await browser.newPage({ ignoreHTTPSErrors: true });
+        t.after(() => page.close());
+        page.setDefaultTimeout(6000);
+        const origin = 'https://127.0.0.1:5005';
+        const unexpected = [], requests = [];
+        page.on('pageerror', error => unexpected.push(error.message));
+        await page.addInitScript(() => { window.Worker = undefined; });
+        await page.route('**/*', route => {
+            const request = route.request();
+            const url = new URL(request.url()), path = url.pathname;
+            const js = body => route.fulfill({ contentType: 'text/javascript', body });
+            if (url.origin === origin && !request.headers().authorization) {
+                if (path === '/__photo/firebase/init.json') return route.fulfill({ json: { apiKey: 'sample', appId: 'sample', projectId: 'sample' } });
+                if (path === '/__photo/firebase/13.0.0/firebase-app-compat.js') return js('window.firebase = { initializeApp: () => firebase };');
+                if (path === '/__photo/firebase/13.0.0/firebase-app-check-compat.js') return js(appCheckSdk);
+                if (path === '/api/v2/searchCardByImage' && request.headers()['x-firebase-appcheck'] === 'synthetic-app-token') {
+                    requests.push([path, request.postDataJSON().images.length]);
+                    return route.fulfill({ json: { success: true, regions: [{ matches: [{ cid: '12345', ciid: 1, passcode: '12345678' }] }] } });
+                }
+                if (path === '/api/v2/photo/card-names') {
+                    requests.push([path, request.postDataJSON().cids]);
+                    return route.fulfill({ json: { cards: [{ cid: '12345', name: '합성 후보', localizations: [{ locale: 'ko', name: '합성 후보' }], artworks: [] }] } });
+                }
+                if (request.method() === 'GET' && !path.startsWith('/__/') && !path.startsWith('/api/v2/')) return route.continue();
+            }
+            unexpected.push(path);
+            return route.abort();
+        });
+        await page.goto(origin + '/demo');
+        await page.waitForFunction(() => window.AppBackend?.inventoryState.phase === 'ready');
+        await page.locator('#card-search').focus();
+        await page.locator('#desktop-photo-search-btn').click();
+        const png = await page.evaluate(() => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 320;
+            canvas.height = 460;
+            canvas.getContext('2d').fillRect(0, 0, 320, 460);
+            return canvas.toDataURL().split(',')[1];
+        });
+        await page.locator('[data-photo-file]').setInputFiles({ name: 'sample.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+        await page.locator('[data-analyze]').click();
+        await page.locator('[data-candidate]').filter({ hasText: '합성 후보' }).waitFor();
+        assert.deepEqual(requests, [['/api/v2/searchCardByImage', 1], ['/api/v2/photo/card-names', ['12345']]]);
         assert.deepEqual(unexpected, []);
     });
 

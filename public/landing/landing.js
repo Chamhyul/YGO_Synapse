@@ -1,10 +1,28 @@
 'use strict';
-// 제품 인증·API·저장 처리는 불러오지 않고 소개 페이지 안의 상태만 다룬다.
+
+// 소개 페이지의 테마, 데모 화면 캡처와 미리보기 탭을 동기화한다.
 const themeButton = document.querySelector('#theme-theme-toggle-btn');
 const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+const screenVersions = {
+  desktop: { direct: 4, move: 4, discard: 4, dashboard: 3 },
+  mobile: { direct: 4, dashboard: 3 },
+};
 let overridden = false;
 function setTheme(dark) {
   document.documentElement.classList.toggle('dark-mode', dark);
+  const theme = dark ? 'dark' : 'light';
+  const screen = (kind, device) => {
+    const version = screenVersions[device][kind] ?? 2;
+    return `/landing/screens/${kind}-${device}-${theme}.png?v=${version}`;
+  };
+  document.querySelectorAll('.hero-device image').forEach(image => {
+    const version = image.dataset.device === 'phone' ? '?v=2' : '';
+    image.setAttribute('href', `/landing/screens/hero-${image.dataset.device}-${theme}.png${version}`);
+  });
+  document.querySelectorAll('[data-screen]').forEach(picture => {
+    picture.querySelector('source').srcset = screen(picture.dataset.mobileScreen || picture.dataset.screen, 'mobile');
+    picture.querySelector('img').src = screen(picture.dataset.screen, 'desktop');
+  });
   themeButton.setAttribute('aria-pressed', String(dark));
   themeButton.setAttribute('aria-label', dark ? '라이트 모드로 전환' : '다크 모드로 전환');
   themeButton.querySelector('.material-icons').textContent = dark ? 'light_mode' : 'dark_mode';
@@ -12,6 +30,46 @@ function setTheme(dark) {
 themeButton.addEventListener('click', () => { overridden = true; setTheme(!document.documentElement.classList.contains('dark-mode')); });
 systemTheme.addEventListener('change', event => { if (!overridden) setTheme(event.matches); });
 setTheme(systemTheme.matches);
+
+const hero = document.querySelector('.hero');
+const devices = [...hero.querySelectorAll('.hero-device')];
+const tiltEnabled = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
+let tiltFrame = 0;
+let pointerX, pointerY;
+
+function updateTilt() {
+  tiltFrame = 0;
+  const bounds = devices.map(device => device.getBoundingClientRect());
+  devices.forEach((device, i) => {
+    const { left, top, width, height } = bounds[i];
+    const dx = pointerX - (left + width / 2);
+    const dy = pointerY - (top + height / 2);
+    // 기기 중심에서 멀어질수록 회전량이 완만하게 한계에 가까워진다.
+    const distance = Math.hypot(dx, dy, height * 0.55);
+    device.style.setProperty('--tilt-y', `${5 * dx / distance}deg`);
+    device.style.setProperty('--tilt-x', `${-3 * dy / distance}deg`);
+  });
+}
+
+function resetTilt() {
+  cancelAnimationFrame(tiltFrame);
+  tiltFrame = 0;
+  for (const device of devices) {
+    device.style.removeProperty('--tilt-x');
+    device.style.removeProperty('--tilt-y');
+  }
+}
+
+hero.addEventListener('pointermove', event => {
+  if (!tiltEnabled.matches || event.pointerType !== 'mouse') return;
+  pointerX = event.clientX;
+  pointerY = event.clientY;
+  if (!tiltFrame) tiltFrame = requestAnimationFrame(updateTilt);
+});
+hero.addEventListener('pointerleave', resetTilt);
+hero.addEventListener('pointercancel', resetTilt);
+window.addEventListener('blur', resetTilt);
+tiltEnabled.addEventListener('change', resetTilt);
 
 const destinations = { add: ['등록', '#add'], move: ['이동', '#move'], discard: ['제거', '#discard'], location: ['위치', '#location'] };
 const radios = [...document.querySelectorAll('#preview-manage-top-segment input')];
@@ -27,33 +85,16 @@ radios.forEach(radio => {
   });
 });
 
-const searchForm = document.querySelector('#landing-search-form');
-const desktopInput = document.querySelector('#search-card-search');
-const mobileInput = document.querySelector('#mobile-search-mobile-card-search');
-const mobileWidth = window.matchMedia('(max-width: 600px)');
-const searchInputs = [desktopInput, mobileInput];
-const searchButtons = [document.querySelector('#search-search-btn'), document.querySelector('#mobile-search-mobile-search-btn')];
-const mobileClear = document.querySelector('#mobile-search-mobile-search-clear-btn');
-searchInputs.forEach(input => {
-  input.placeholder = '카드 검색';
-  input.addEventListener('input', () => {
-    searchInputs.forEach(other => { if (other !== input) other.value = input.value; });
-    mobileClear.hidden = !input.value;
+const inventoryTabs = document.querySelectorAll('input[name="inventory-mode"]');
+const inventoryLink = document.querySelector('.inventory-link');
+function showInventory(mode) {
+  inventoryTabs.forEach(tab => {
+    document.getElementById(tab.value).hidden = tab.value !== mode;
   });
-});
-searchButtons.forEach(button => { button.type = 'submit'; button.setAttribute('aria-label', '서비스에서 카드 검색 (새 탭)'); });
-mobileClear.addEventListener('click', () => { searchInputs.forEach(input => { input.value = ''; }); mobileClear.hidden = true; mobileInput.focus(); });
-function syncSearchLabel() {
-  document.querySelector('.landing-search > label').htmlFor = (mobileWidth.matches ? mobileInput : desktopInput).id;
+  inventoryLink.hash = 'inventory/' + mode;
 }
-mobileWidth.addEventListener('change', syncSearchLabel);
-syncSearchLabel();
-searchForm.addEventListener('submit', event => {
-  event.preventDefault();
-  const input = mobileWidth.matches ? mobileInput : desktopInput;
-  const query = input.value.trim();
-  if (!query) { input.focus(); return; }
-  const url = new URL('https://ygo-synapse.web.app/');
-  url.hash = `search?${new URLSearchParams({ q: query })}`;
-  window.open(url.href, '_blank', 'noopener,noreferrer');
+inventoryTabs.forEach(tab => {
+  tab.setAttribute('aria-controls', tab.value);
+  tab.addEventListener('change', () => showInventory(tab.value));
+  if (tab.checked) showInventory(tab.value);
 });

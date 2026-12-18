@@ -29,8 +29,9 @@
     <script defer src="/authentication-result.js?v=2"></script>
     <script defer src="/admin-session.js?v=5"></script>
     <script defer src="/admin.js?v=7"></script>
-    <link rel="stylesheet" href="/styles/admin-home.css?v=20261125-shared-css">
-    <script defer src="/admin-home.js?v=4"></script>
+    <link rel="stylesheet" href="/styles/admin-home.css?v=20261218-inquiries">
+    <script defer src="/admin-inquiries.js?v=1"></script>
+    <script defer src="/admin-home.js?v=5"></script>
     <script defer src="/admin-membership-csv.js?v=2"></script>
 </head>
 <body>
@@ -67,6 +68,18 @@
                         <span class="ui-chip color-tint-theme shape-capsule">실제 데이터</span>
                     </div>
                     <p class="admin-home-intro color-text-001">방문 흐름과 최근 오류를 한눈에 확인하세요. GA4 방문 통계와 Error Reporting의 수집 결과를 표시합니다.</p>
+                    <section id="inquiries" class="admin-home-panel color-surface-001 shape-rounded-lg" aria-labelledby="inbox-heading">
+                        <div class="admin-home-section-heading">
+                            <h2 id="inbox-heading">회원 문의</h2>
+                            <div class="inbox-actions">
+                                <label class="admin-home-note"><input id="inbox-all" type="checkbox"> 확인한 문의 포함</label>
+                                <button id="inbox-refresh" type="button" class="ui-button color-type000 shape-capsule admin-home-record-link">새로고침</button>
+                            </div>
+                        </div>
+                        <p id="inbox-status" class="admin-home-note color-text-001" role="status">문의를 불러오는 중입니다.</p>
+                        <div id="inbox-items"></div>
+                        <button id="inbox-more" type="button" class="ui-button color-type000 shape-capsule admin-home-record-link" hidden>더 보기</button>
+                    </section>
                     <section class="admin-home-section" aria-labelledby="traffic-title">
                         <div class="admin-home-section-heading"><h2 id="traffic-title">방문 요약</h2><button id="admin-traffic-refresh" type="button" class="ui-button color-type000 shape-capsule admin-home-record-link">방문 통계 새로고침</button></div>
                         <dl class="admin-home-metrics">
@@ -121,7 +134,7 @@
                         <p id="membership-csv-status" class="admin-home-note color-text-001" role="status" aria-live="polite">파일 선택만으로는 회원 목록이 변경되지 않습니다.</p>
                         <noscript><p class="admin-home-note color-text-001">CSV를 업로드하려면 JavaScript를 사용해 주세요.</p></noscript>
                     </section>
-                    <p class="admin-home-footer color-text-001">GA4 · Error Reporting · 진입 시 조회 또는 수동 새로고침 · 조회 결과는 최대 1분간 재사용</p>
+                    <p class="admin-home-footer color-text-001">GA4 · Error Reporting · 조회 결과는 홈 진입 시 최대 3분, 수동 새로고침 시 최대 1분간 재사용합니다.</p>
                 </main>
             </div>
             <nav class="app-navi--mobile admin-bottom-nav" aria-label="관리자 하단 메뉴">

@@ -637,7 +637,7 @@ function inventoryFixture(mobile=false) {
  c.AppOverlays={openPopup(root){root.hidden=false;},closePopup(root){root.hidden=true;}};
  const start=appSource.indexOf('let inventoryFilterEditor = null;'),end=appSource.indexOf('function switchToMode(',start);
  vm.runInContext(appSource.slice(start,end),c);
- const filterStart=appSource.indexOf('function applyGridFiltersAndSort()'),filterEnd=appSource.indexOf('function renderInventoryListTable()',filterStart);
+ const filterStart=appSource.indexOf('function applyGridFiltersAndSort('),filterEnd=appSource.indexOf('function renderInventoryListTable()',filterStart);
  vm.runInContext(appSource.slice(filterStart,filterEnd),c);return {c,body};
 }
 test('보유 이름 체크박스는 닫기에 미반영하고 빈 선택과 전체 선택을 구분한다',()=>{

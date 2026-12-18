@@ -1,0 +1,192 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { isolatedBrowserTest } = require('./fixtures/browser-test.cjs');
+const test = isolatedBrowserTest({ headless:true, args:['--no-sandbox'] });
+
+async function openDemo(page) {
+    const root = path.resolve(__dirname,'../public');
+    await page.route('**/*', route => {
+        const url = new URL(route.request().url());
+        const file = path.join(root,url.pathname === '/demo' ? 'index.html' : url.pathname);
+        if (url.origin !== 'https://localhost' || !file.startsWith(root+path.sep) ||
+            !fs.existsSync(file) || !fs.statSync(file).isFile()) return route.abort();
+        return route.fulfill({path:file});
+    });
+    await page.goto('https://localhost/demo#inventory');
+    await page.waitForFunction(() => window.AppBackend?.inventoryState.phase === 'ready');
+}
+
+test('데스크톱 온보딩은 데모 초기값을 사용하고 자동 위치와 판본 버튼을 벗어나지 않는다', async browser => {
+    const page = await browser.newPage({viewport:{width:1280,height:800}});
+    await openDemo(page);
+    const result = await page.evaluate(async () => {
+        applyTheme('dark');
+        const find = selector => document.querySelector(selector);
+        const next = () => find('.onboarding-btn-next').click();
+        const frame = () => new Promise(resolve=>requestAnimationFrame(resolve));
+        // 체험 세션에만 한 장을 더해 초기 예시와 실제 목록이 구분되는지 확인한다.
+        const row = AppBackend.getLocationRows()[0];
+        await AppBackend.request('addCards',{}, {rows:[row.slice(0,7)]});
+        const before = JSON.stringify(AppBackend.getLocationRows());
+        const beforeTotal = AppBackend.getLocationRows().reduce((n,r)=>n+r[3],0);
+        const original = find('#inventory-mode-forms');
+        await OnboardingManager.start('inventory',true);
+        const hasHighlight = () => Boolean(find('#onboarding-holes-container rect'));
+        const highlights = [hasHighlight()];
+        next();
+        highlights.push(hasHighlight());
+        find('.onboarding-btn-prev').click();
+        await frame();
+        highlights.push(hasHighlight());
+        const totals = ['#inv-total-cards','#inv-kind-cards'].map(id=>find(id).textContent);
+        const places = [...find('#inv-location-stats [data-stat-content]').querySelectorAll('.stat-cnt')].map(n=>n.textContent);
+        for (let i=1;i<ONBOARDING_STEPS.inventory.length;i++) next();
+        const filtered = [...find('#inventory-grid-body').rows].map(r=>[r.cells[3].textContent,r.cells[4].textContent]);
+        OnboardingManager.stop();
+        const restoredInventory = original === find('#inventory-mode-forms');
+        const checks = [];
+        for (const [mode,step,selector] of [
+            ['add',3,'#manage-auto-loc-container'],
+            ['location',7,'#stock-rows .stock-printing button']
+        ]) {
+            switchToMode(mode,true);
+            await frame();
+            await frame();
+            const draft = find('#auto-location-input');
+            draft.value = '작성 중';
+            await OnboardingManager.start(mode,true);
+            for (let i=1;i<step;i++) next();
+            const started = performance.now();
+            let covered = true, inside = true;
+            do {
+                await frame();
+                const hole = find('#onboarding-holes-container rect');
+                const get = key => Number(hole.getAttribute(key));
+                const x = get('x'), y = get('y'), right = x+get('width'), bottom = y+get('height');
+                const target = find(selector);
+                const box = target.getBoundingClientRect();
+                const tip = find('.onboarding-tooltip').getBoundingClientRect();
+                covered &&= box.width>0 && box.height>0 && x<=box.left && y<=box.top &&
+                    right>=box.right && bottom>=box.bottom &&
+                    (tip.top>=bottom || tip.bottom<=y || tip.left>=right || tip.right<=x);
+                if (mode === 'location') {
+                    const printing = target.closest('.stock-printing').getBoundingClientRect();
+                    inside &&= y>printing.top && bottom<printing.bottom;
+                }
+            } while (performance.now()-started < 350);
+            OnboardingManager.stop();
+            checks.push({mode,covered,inside,restored:draft===find('#auto-location-input') && draft.value==='작성 중'});
+        }
+        return {highlights,totals,places,checks,beforeTotal,filtered,restoredInventory,unchanged:before===JSON.stringify(AppBackend.getLocationRows())};
+    });
+    assert.deepEqual(result.highlights,[false,true,false]);
+    assert.equal(result.beforeTotal,22);
+    assert.deepEqual(result.filtered,[['1','컬렉션 바인더'],['3','푸른 눈 덱']]);
+    assert.deepEqual(result.totals,['21','10']);
+    assert.deepEqual(result.places,['10종','3종','3종']);
+    assert.ok(result.restoredInventory && result.unchanged);
+    for (const check of result.checks) assert.deepEqual(check,{mode:check.mode,covered:true,inside:true,restored:true});
+});
+
+for (const mobile of [false,true]) {
+    test((mobile?'모바일':'데스크톱')+' 카드 검색은 이름과 번호만 한 영역으로 강조한다', async browser => {
+        const page = await browser.newPage(mobile ? require('playwright').devices['iPhone 13'] : {viewport:{width:1280,height:720}});
+        await openDemo(page);
+        for (const mode of ['add','move','discard']) {
+            const checks = await page.evaluate(async mode => {
+                const find = s => document.querySelector(s);
+                const settle = () => new Promise(resolve => setTimeout(resolve,350));
+                switchToMode(mode,true);
+                await settle();
+                await OnboardingManager.start(mode,true);
+                const next = () => find('.onboarding-btn-next').click();
+                for (let i=1;i<(mode==='add'?5:3);i++) next();
+                const mobile = getActiveViewMode()==='mobile-card';
+                const root = mobile ? find('#sheet-fields-container') : getOnboardingTarget('card');
+                const box = (key,grouped) => root.querySelector('[data-field="'+key+'"]')
+                    .closest(mobile&&grouped?'.sheet-form-field':'.custom-select-wrapper').getBoundingClientRect();
+                const check = async grouped => {
+                    await settle();
+                    const holes = document.querySelectorAll('#onboarding-holes-container rect');
+                    const get = key => Number(holes[0].getAttribute(key));
+                    const x=get('x'), y=get('y'), right=x+get('width'), bottom=y+get('height');
+                    const a=box(grouped?'name':'no',grouped), b=box('no',grouped);
+                    const tip=find('.onboarding-tooltip').getBoundingClientRect();
+                    return holes.length===1 && a.width>0 && b.width>0 &&
+                        x<=a.left && x>=a.left-7 && y<=a.top && y>=a.top-7 &&
+                        right>=b.right && right<=b.right+7 && bottom>=b.bottom && bottom<=b.bottom+7 &&
+                        y>=0 && bottom<=innerHeight && (tip.top>=bottom || tip.bottom<=y || tip.left>=right || tip.right<=x);
+                };
+                const grouped = await check(true);
+                next();
+                const single = await check(false);
+                find('.onboarding-btn-prev').click();
+                const back = await check(true);
+                OnboardingManager.stop();
+                return {mobile,grouped,single,back};
+            },mode);
+            assert.deepEqual(checks,{mobile,grouped:true,single:true,back:true},mode);
+        }
+    });
+}
+
+for (const mobile of [false,true]) {
+    test((mobile?'모바일':'데스크톱')+' 온보딩은 이전 선택을 분리하고 결과 확인 후 원본을 복원한다', async browser => {
+        const page = await browser.newPage(mobile ? require('playwright').devices['iPhone 13'] : {viewport:{width:1280,height:720}});
+        await openDemo(page);
+        const result = await page.evaluate(async () => {
+            const q = s => document.querySelector(s);
+            const next = () => q('.onboarding-btn-next').click();
+            const wait = () => new Promise(resolve=>setTimeout(resolve,360));
+            const initial = JSON.stringify(AppBackend.getLocationRows());
+            const original = q('#stock-popup'), progress = q('#sheet-card-progress');
+            q('#stock-delete').setAttribute('aria-pressed','true');
+            q('#stock-delete').classList.add('color-text-theme');
+            q('#stock-destination').parentElement.hidden = true;
+            q('#stock-sheet-to').closest('.sheet-form-field').hidden = true;
+            progress.textContent = '2 / 2';
+            const states = [], results = [], counters = [];
+            for (const mode of ['location','add','move','discard','inventory']) {
+                switchToMode(mode,true);
+                await wait();
+                await OnboardingManager.start(mode,true);
+                for (const [i,[key,,,phase]] of ONBOARDING_STEPS[mode].entries()) {
+                    if (i) next();
+                    if (phase?.startsWith('stock-')) {
+                        const selected = [...document.querySelectorAll('#stock-actions [aria-pressed="true"]')];
+                        const destination = q(getActiveViewMode()==='mobile-card'?'#stock-sheet-to':'#stock-target-input');
+                        states.push([selected.map(n=>n.id),destination.offsetWidth>0,q('#stock-art-input').value]);
+                    }
+                    if (key==='@search') counters.push(q('#sheet-card-progress').textContent);
+                    if (phase==='result') {
+                        const message = q('#onboarding-instruction').textContent;
+                        q('.onboarding-btn-prev').click();
+                        next();
+                        results.push([q('.onboarding-center [data-result-status]').textContent,message===q('#onboarding-instruction').textContent,message.match(/\d+장/g)]);
+                    }
+                    if (key==='@rows') {
+                        const hole = q('#onboarding-holes-container rect');
+                        const first = q('#inventory-grid-body tr').getBoundingClientRect();
+                        const second = q('#inventory-grid-body tr + tr').getBoundingClientRect();
+                        const y = Number(hole.getAttribute('y'));
+                        if (y>first.top || y+Number(hole.getAttribute('height'))<second.bottom) throw Error('위치 두 행 강조 실패');
+                    }
+                }
+                OnboardingManager.stop();
+            }
+            return {states,results,counters,restored:initial===JSON.stringify(AppBackend.getLocationRows()) &&
+                q('#stock-popup')===original && q('#stock-delete').getAttribute('aria-pressed')==='true' &&
+                q('#sheet-card-progress')===progress && progress.textContent==='2 / 2' && !q('[data-onboarding-sample]')};
+        });
+        assert.deepEqual(result.states,['list','move','delete'].map(action=>[['stock-'+action],action==='move','한글판 3rd']));
+        assert.deepEqual(result.counters,Array(3).fill(mobile?'1 / 1':'2 / 2'));
+        assert.deepEqual(result.results,[
+            ['총 1종 · 2장 등록',true,['2장','3장','3장']],
+            ['총 1종 · 1장 이동',true,['1장','2장','2장']],
+            ['총 1종 · 1장 제거',true,['1장','1장','2장']]
+        ]);
+        assert.ok(result.restored);
+    });
+}

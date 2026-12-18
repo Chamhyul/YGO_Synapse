@@ -72,11 +72,13 @@ const client=(()=>{
  }
  async function api(path,body,{includeToken=true,appCheck,signal,registrationOwner,preparedToken,resultStream}={}){
   if(portfolioDemo){
-   // 공개 카탈로그 외에는 데모 어댑터에서만 처리한다. 미지원 요청은 서버로 넘기지 않는다.
+   // 데모에서 서버로 보내는 요청은 익명 카탈로그 조회와 App Check를 거친 사진 분석으로 제한한다.
    const endpoint=path.split('?')[0];
    const catalog=body===undefined && /^(search|cards\/\d+|packs|packs\/suggestions|packs\/\d+\/cards)$/.test(endpoint)
-    || endpoint==='catalog/registration' && body && !body.includeDetails;
-   if(!catalog){
+    || endpoint==='catalog/registration' && body && !body.includeDetails
+    || localPhotoPreview && endpoint==='photo/card-names' && Array.isArray(body?.cids);
+   const photo=endpoint==='searchCardByImage' && appCheck && Array.isArray(body?.images);
+   if(!catalog && !photo){
     if(endpoint==='notices')return {success:true,notices:[]};
     if(!state.demoSession)throw Error('체험 데이터를 준비하고 있습니다.');
     return state.demoSession.request(endpoint,body,state.cards);
@@ -121,6 +123,12 @@ const client=(()=>{
   UserStore.sourceMembership=state.account.sourceMembership;
   UserStore.settings.membership=state.account.membership;
   applyMembershipStatus(state.account.membership);
+  const owner=state.firebaseUser;
+  root.YgoInquiries?.connect(owner,state.account.accountRole,state.inquiriesEnabled,async message=>{
+   requireRegistrationOwner(owner);
+   const appCheck=message ? await getRegistrationAppCheck() : undefined;
+   return api(message?'inquiries':'inquiries/status',message?{message}:undefined,{registrationOwner:owner,appCheck});
+  });
  }
  function syncAccountClaims(value,owner){
   const claims=value.membershipClaims;
@@ -897,6 +905,7 @@ const client=(()=>{
   await (signal ? awaitApiPreparation(cards,signal) : cards);
   if(!isCurrent() || token!==state.token || firebaseUser!==state.firebaseUser)throw Error('서비스 계정이 변경되었습니다.');
   if(firebaseUser)requireRegistrationOwner(firebaseUser);
+  state.practiceOnboarding=value.practiceOnboarding===true;
   store.root.session.phase='presenting';
   measureLoginStage('inventory_receive',()=>receive(value),'getUserData');
   const endRender=root.YgoLoginTiming?.current()?.begin('render');
@@ -1281,7 +1290,6 @@ const client=(()=>{
    const appCheck=state.auth==='demo'?undefined:await getRegistrationAppCheck();
    return api(action+'?'+new URLSearchParams(params),undefined,{appCheck});
   }
-  if(portfolioDemo && action==='searchCardByImage')return {...unavailable(),message:'체험 모드에서는 사진 검색을 지원하지 않습니다.'};
   if(action==='searchCardByImage'){
    const signal=AbortSignal.timeout(45000);
    const appCheck=localPhotoPreview ? await getPreviewPhotoAppCheckToken(signal) : await getRegistrationAppCheck(signal);
@@ -1722,8 +1730,9 @@ function openFirebaseSession(user){
  if(root.firebase.auth().currentUser!==user)return Promise.reject(Error('서비스 계정이 변경되었습니다.'));
  if(firebaseLoginTask?.user===user)return firebaseLoginTask.promise;
  if(client.state.firebaseUser===user && (UserStore.user===user || pendingRegistrationUser===user))return Promise.resolve();
- setSessionRestoring(!loginInProgress && !pendingServiceAuthUser);
+ setSessionRestoring(true);
  clearClientSession({preserveLogin:true});
+ root.YgoInquiries?.reset();
  client.state.firebaseUser=user;
  client.store.root.session.phase='loading';
  registrationCheckPending=true;
@@ -1867,6 +1876,7 @@ function initAuth() {
   if(productionHost && (environment?.environment!=='production' || environment.authMode!=='firebase')){
    throw Error('운영 인증 상태를 확인하지 못했습니다.');
   }
+  client.state.inquiriesEnabled=environment?.environment==='production' && environment.authMode==='firebase' && !portfolioDemo;
   client.state.localInventory=environment?.localInventory===true;
   client.state.auth=environment?.authMode==='firebase'?'firebase':'demo';
   client.state.nameAutocompleteContinuation=environment?.nameAutocompleteContinuation===true;
@@ -1923,6 +1933,7 @@ function syncOnboarding(value) {
  const epoch = client.store.root.session.epoch;
  if (!token || !client.state.profile) return Promise.resolve({pending:true});
  const keys = ['home','add','move','discard','inventory'];
+ if(client.state.practiceOnboarding)keys.push('location','search','settings');
  const patch = Object.fromEntries(keys.filter(key=>typeof value?.[key] === 'boolean').map(key=>[key,value[key]]));
  onboardingSync = onboardingSync.catch(()=>{}).then(()=>{
   if(token!==client.state.token || epoch!==client.store.root.session.epoch)return;
@@ -1959,6 +1970,8 @@ async function signIn(providerName) {
  if(loginInProgress || registrationCheckPending)return;
  loginInProgress=true;
  serviceLoginFailureCode=null;
+ if(root.document)getAppModal(document.getElementById('auth-modal'))?.close();
+ setSessionRestoring(true);
  setServiceLoginPending(true);
  toggleLoginBtn();
  try{
@@ -1981,13 +1994,14 @@ async function signIn(providerName) {
   if(auth.currentUser===result.user && pendingServiceAuthUser!==result.user)await openFirebaseSession(result.user);
  }catch(error){
   if(!registrationCheckPending && !UserStore.user){
+   if(error?.code==='auth/popup-closed-by-user')return;
    reportAuthFailure('sign-in-popup',error);
    serviceLoginFailureCode='PROVIDER_SIGN_IN_FAILED';
    toggleAuthModal(true);
   }
  }finally{
   loginInProgress=false;
-  if(!registrationCheckPending)setServiceLoginPending(false);
+  if(!registrationCheckPending){setServiceLoginPending(false);setSessionRestoring(false);}
   toggleLoginBtn();
  }
 }
@@ -1995,6 +2009,7 @@ async function retrySignIn(){
  if(loginInProgress || registrationCheckPending || !preparedFirebaseAuth)return;
  const user=preparedFirebaseAuth.currentUser;
  if(!user || pendingServiceAuthUser!==user){toggleAuthModal();return;}
+ getAppModal(document.getElementById('auth-modal'))?.close();
  return openFirebaseSession(user);
 }
 function clearClientSession({preserveLogin=false}={}){
@@ -2008,6 +2023,7 @@ function clearClientSession({preserveLogin=false}={}){
  const discordResult=document.getElementById('discord-restore-membership-result');
  if(discordResult){discordResult.hidden=true;discordResult.textContent='';}
  if(!preserveLogin){setServiceLoginPending(false);loginAppCheckWarmup=null;}
+ root.YgoInquiries?.reset();
  client.state.token=null;client.state.firebaseUser=null;client.state.account=null;sessionStorage.removeItem('synapse-sql-ui-session');
  client.state.pending.clear();client.store.clear();client.state.cards=client.state.cards.filter(card=>!card.projectionOnly);applyServiceAuthState(null);applyMembershipStatus(null);refreshNoticeReadState();showLoading(false);
  if(!preserveLogin)setSessionRestoring(false);

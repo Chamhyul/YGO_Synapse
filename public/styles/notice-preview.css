@@ -64,3 +64,11 @@
   font-size: 0.9rem;
   line-height: 1.5;
 }
+
+#inquiry-badge {
+    background: #ffce26;
+    box-shadow: 0 0 0 1px rgba(100, 67, 0, .3);
+    right: auto;
+    left: 2px;
+}
+#inquiry-alert { margin: 0 12px 12px; font-size: .9rem; }

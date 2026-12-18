@@ -19,7 +19,7 @@ async function fixture(){
 }
 test('최초 HTML에 방문 수·7일 그래프/표·오류 요약을 포함하고 원문/추가 필드를 제외한다',async()=>{
   const f=await fixture();f.readers.traffic=async()=>({...traffic,raw:'PRIVATE-GA',current:{...traffic.current,uid:'PRIVATE-UID'}});f.readers.errors=async()=>({...errors,message:'PRIVATE-ERROR',topErrors:errors.topErrors.map(e=>({...e,token:'PRIVATE-TOKEN'}))});
-  const res=await f.call(),$=cheerio.load(res.body),data=readHomeDocument($);assert.equal(res.code,200);assert.equal(res.headers['Cache-Control'],'private, no-store');assert.equal(f.state.accounts,2);
+  const res=await f.call(),$=cheerio.load(res.body),data=readHomeDocument($);assert.equal(res.code,200);assert.equal(res.headers['Cache-Control'],'private, no-store');assert.equal(f.state.accounts,1);
   assert.deepEqual(f.state.calls,['traffic','errors']);assert.equal($('#admin-traffic-activeUsers').text(),'12');assert.equal($('#admin-traffic-chart circle').length,7);assert.equal($('#admin-traffic-rows tr').length,7);
   assert.equal($('#chart-title').text(),'최근 7일 활성 방문자');assert.match($('#admin-traffic-chart circle title').first().text(),/2026-10-21: 7명/);
   assert.equal($('#admin-error-count').text(),'12');assert.equal($('#admin-errors-list li').length,2);assert.equal(data.traffic.data.daily.length,30);assert.equal(data.errors.data.groupCount,2);

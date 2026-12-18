@@ -1,0 +1,91 @@
+(() => {
+    const section = document.getElementById('support-section');
+    if (!section) return;
+    const form = document.getElementById('support-form');
+    const message = document.getElementById('support-message');
+    const trigger = document.getElementById('support-open');
+    const send = form.querySelector('[type="submit"]');
+    let modal;
+    trigger.addEventListener('click', () => {
+        if (!session) return;
+        if (!message.readOnly) result.textContent = '';
+        modal = getAppModal(form);
+        modal.open([trigger]);
+        message.focus({preventScroll:true});
+    });
+    const result = document.getElementById('support-result');
+    const badge = document.getElementById('inquiry-badge');
+    const bell = document.getElementById('noti-btn');
+    let session, timer, revision = 0;
+
+    function display(pending) {
+        badge.hidden = document.getElementById('inquiry-alert').hidden = !pending;
+        bell.setAttribute('aria-label', pending ? '공지사항 열기, 미확인 문의 있음' : '공지사항 열기');
+    }
+    function update() {
+        document.getElementById('support-count').textContent = message.value.length.toLocaleString('ko-KR') + ' / 2,000자';
+        send.disabled = message.readOnly || !message.value.trim();
+    }
+    function reset() {
+        clearInterval(timer);
+        if (modal?.isOpen) modal.close();
+        session = null;
+        revision++;
+        display(false);
+        section.hidden = true;
+        message.value = result.textContent = '';
+        message.readOnly = false;
+        update();
+    }
+    async function refresh() {
+        if (!session?.staff || document.hidden) return;
+        const ticket = ++revision;
+        try {
+            const data = await session.request();
+            if (ticket === revision) display(data.pending === true);
+        } catch {
+            if (ticket === revision) display(false);
+        }
+    }
+    function connect(owner, role, enabled, request) {
+        if (!session || owner !== session.owner) reset();
+        clearInterval(timer);
+        section.hidden = false;
+        const staff = enabled && ['admin','owner'].includes(role);
+        session = {owner,staff,request: enabled ? request : null};
+        revision++;
+        if (!staff) return display(false);
+        refresh();
+        timer = setInterval(refresh, 60000);
+    }
+    message.addEventListener('input', () => { result.textContent = ''; update(); });
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!session || !modal?.isOpen || send.disabled) return;
+        if (!session.request) {
+            result.textContent = '미리보기에서는 문의가 전송되지 않습니다.';
+            return;
+        }
+        const {owner,request} = session;
+        message.readOnly = true;
+        update();
+        result.textContent = '보내는 중입니다.';
+        try {
+            const data = await request(message.value.trim());
+            if (!data.success) throw Error();
+            if (owner !== session?.owner) return;
+            message.value = '';
+            result.textContent = '문의가 접수되었습니다.';
+            refresh();
+        } catch (error) {
+            if (owner === session?.owner) result.textContent = error.status === 429
+                ? '직전 문의를 보낸 뒤 30초 후에 다시 시도해 주세요.'
+                : '문의 접수를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+        } finally {
+            if (owner === session?.owner) { message.readOnly = false; update(); }
+        }
+    });
+    document.addEventListener('visibilitychange', refresh);
+    bell.addEventListener('click', refresh);
+    window.YgoInquiries = {connect,reset};
+})();

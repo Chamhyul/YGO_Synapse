@@ -24,7 +24,7 @@ async function fixture(kind){
 for(const kind of ['admin','server']){
   test(`${kind} 첫 HTML에는 목록·상세·조회 시각·다음 커서만 포함하고 로그 원문/추가 필드를 제외한다`,async()=>{
     const f=await fixture(kind),res=await f.call(),$=cheerio.load(res.body),state=readLogDocument($,route(kind)),prefix=kind==='server'?'server':'admin';
-    assert.equal(res.code,200);assert.equal(res.headers['Cache-Control'],'private, no-store');assert.equal(f.reads(),1);assert.equal(f.accounts(),2);
+    assert.equal(res.code,200);assert.equal(res.headers['Cache-Control'],'private, no-store');assert.equal(f.reads(),1);assert.equal(f.accounts(),1);
     assert.equal($('#'+prefix+'-logs-list li').length,1);assert.match($('#'+prefix+'-logs-list').text(),kind==='server'?/자동 동기화.*실행 설정 확인 필요/s:/공지 수정.*공지 번호/s);
     assert.equal(state.data.nextCursor,'initial_next');assert.equal($('#'+prefix+'-logs-more').is('[hidden]'),false);assert.equal(state.data.entries[0].durationMs,1234);
     assert.doesNotMatch(res.body,/PRIVATE-RAW-LOG|PRIVATE-EMAIL|PRIVATE-TOKEN/);if(kind==='server')assert.equal(state.data.currentActorKey,undefined);

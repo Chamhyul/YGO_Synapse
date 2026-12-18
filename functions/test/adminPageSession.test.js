@@ -91,6 +91,7 @@ test('서명된 세션으로 여섯 페이지를 바로 제공하고 owner 상�
   assert.equal(f.calls.filter(c => c[0] === 'token').length, before);
   // 홈·공지·작업 기록 문서는 외부 자료를 포함하므로 조회 전과 응답 직전에 세션을 검사한다.
   assert.equal(f.calls.filter(c => c[0] === 'cookie').length, 10);
+  assert.equal(f.calls.filter(c => c[0] === 'claims').length, 7); // 로그인 1회 + 문서별 1회
   assert.ok(f.calls.filter(c => c[0] === 'cookie').every(c => c[1] === false));
 });
 test('일반 관리자는 다섯 화면만 접근하고 설정 HTML과 owner 링크를 받지 않는다', async () => {
@@ -253,7 +254,7 @@ test('요청 출처 거부와 실제 관리자 권한 부족을 고정 code로 �
 
 for (const [label,change] of [
  ['logout',async f=>{await f.request('/admin/session/logout',{method:'POST',cookie:f.cookie});}],
- ['권한 회수',async f=>f.role('user')],['계정 중지',async f=>f.disable()],['철회',async f=>f.revoke()],
+ ['서명 쿠키 무효',async f=>f.revoke()],
  ['30분 만료',async f=>f.advance(IDLE_MS)],
 ]) test(`읽기 중 ${label}가 완료되면 수집한 응답을 전달하지 않는다`,async()=>{
  let release,entered;const gate=new Promise(r=>release=r),ready=new Promise(r=>entered=r);
@@ -262,6 +263,84 @@ for (const [label,change] of [
  const pending=f.request('/admin/api/errors',{cookie:f.cookie});await ready;
  await change(f);release();const result=await pending;
  assert.equal(result.code,401);assert.doesNotMatch(JSON.stringify(result.body),/synthetic-private-result/);
+});
+test('목록·통계·미리보기는 각각 현재 계정 1회와 조회 전후 서버 세션 2회를 검사한다', async () => {
+  const read = async () => ({ count: 1 });
+  const f = fixture('admin', read, read, { list: read, preview: read }, { summary: read, preview: read });
+  await f.signIn();
+  const get = f.store.get;
+  let sessions = 0;
+  f.store.get = key => { sessions++; return get(key); };
+  for (const path of ['errors', 'traffic', 'notices', 'membership-csv', 'notices/preview', 'membership-csv/preview']) {
+    f.calls.length = 0;
+    sessions = 0;
+    const method = path.endsWith('/preview') ? 'POST' : 'GET';
+    const result = await f.request('/admin/api/' + path, { cookie: f.cookie, method });
+    assert.equal(result.code, 200, path);
+    assert.equal(f.calls.filter(c => c[0] === 'claims').length, 1, path);
+    assert.equal(sessions, 2, path);
+  }
+});
+test('일반 조회 중 Firebase 변경은 다음 요청부터 차단하고 현재 계정은 요청마다 한 번만 확인한다', async () => {
+  for (const change of ['role', 'disabled', 'revoked']) {
+    let changed = false, reads = 0, accounts = 0;
+    const f = fixture('owner', async () => {
+      assert.equal(accounts, 1);
+      reads++;
+      changed = true;
+      return { count: 1 };
+    });
+    await f.signIn();
+    f.auth.verifySessionCookie = async () => ({ uid: 'test-owner', auth_time: 1 });
+    f.auth.getUser = async () => {
+      accounts++;
+      return {
+        disabled: changed && change === 'disabled',
+        customClaims: { role: changed && change === 'role' ? 'user' : 'owner' },
+        tokensValidAfterTime: new Date(changed && change === 'revoked' ? 2000 : 0).toISOString(),
+      };
+    };
+    const request = () => f.request('/admin/api/errors', { cookie: f.cookie });
+    assert.equal((await request()).body.count, 1, change);
+    assert.equal(accounts, 1);
+    assert.equal((await request()).code, 401, change);
+    assert.equal(accounts, 2);
+    assert.equal(reads, 1);
+  }
+});
+test('조회 후 세션의 계정 불일치·절대 만료·저장소 장애 시 응답을 폐기한다', async () => {
+  for (const mode of ['uid', 'expired', 'unavailable']) {
+    const f = fixture('owner', async () => ({ data: 'protected-result' }));
+    await f.signIn();
+    const get = f.store.get;
+    let reads = 0;
+    f.store.get = async key => {
+      const session = await get(key);
+      if (++reads === 1) return session;
+      if (mode === 'unavailable') throw Error('synthetic-failure');
+      return mode === 'uid' ? { ...session, uid: 'other' } : { ...session, expiresAt: 0 };
+    };
+    const result = await f.request('/admin/api/errors', { cookie: f.cookie });
+    assert.equal(result.code, mode === 'unavailable' ? 503 : 401);
+    assert.doesNotMatch(JSON.stringify(result.body), /protected-result/);
+    assert.equal(reads, 2);
+  }
+});
+test('멤버십 목록 교체는 반영 직전 현재 계정을 다시 확인한다', async () => {
+  let applied = false;
+  const f = fixture('owner', undefined, undefined, undefined, {
+    async apply(_body, _uid, confirm) {
+      f.role('user');
+      await confirm();
+      applied = true;
+    },
+  });
+  await f.signIn();
+  f.calls.length = 0;
+  const result = await f.request('/admin/api/membership-csv', { method: 'POST', cookie: f.cookie });
+  assert.equal(result.code, 401);
+  assert.equal(applied, false);
+  assert.equal(f.calls.filter(c => c[0] === 'claims').length, 2);
 });
 test('정적 페이지와 로그인은 최신 계정 한 번으로 철회·역할을 검사하고 이전 요청 값을 재사용하지 않는다',async()=>{
  const f=fixture();await f.signIn();assert.equal(f.calls.filter(c=>c[0]==='claims').length,1);

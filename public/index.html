@@ -25,7 +25,8 @@
     </script>
     <script src="backend/inventory-state.js?v=20261211-artwork-v2" defer></script>
     <script id="card-autocomplete-matching" src="card-name-autocomplete.js?v=20261209-shared-priority" defer></script>
-    <script src="backend/supabase.js?v=20261217-portfolio-demo" defer></script>
+    <script src="inquiries.js?v=3" defer></script>
+    <script src="backend/supabase.js?v=20261218-inquiries" defer></script>
     <!-- 기존 OAuth 복귀 주소는 유지하고, 팝업만 일반 앱 부팅 전에 분리한다. -->
     <script>
         (function () {
@@ -98,7 +99,7 @@
             document.head.append(controllerScript);
         })();
     </script>
-    <link rel="preload" as="script" href="script.js?v=0.40.0-move-arrow" fetchpriority="high">
+    <link rel="preload" as="script" href="script.js?v=0.40.0-onboarding-grid" fetchpriority="high">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
@@ -272,9 +273,9 @@
     <link rel="stylesheet" href="styles/management-auto-location.css?v=20261214-field-focus">
     <link rel="stylesheet" href="styles/desktop-card-fields.css?v=20261217-move-arrow-24">
     <link rel="stylesheet" href="styles/card-row-actions.css?v=20261125-form-actions">
-    <link rel="stylesheet" href="styles/settings.css?v=20261216-semantics">
+    <link rel="stylesheet" href="styles/settings.css?v=20261218-inquiry-dialog">
     <link rel="stylesheet" href="styles/dashboard.css?v=20261217-heading">
-    <link rel="stylesheet" href="styles/search.css?v=20261217-backdrop">
+    <link rel="stylesheet" href="styles/search.css?v=20261217-help-symbol-700">
     <link rel="stylesheet" href="styles/photo-card-ui.css?v=20261130-candidate-strip">
     <link rel="stylesheet" href="styles/search-results.css?v=20261214-location-cleanup">
     <link rel="stylesheet" href="styles/home.css?v=20261216-home-first-paint">
@@ -283,10 +284,10 @@
     <link rel="stylesheet" href="styles/card-info-sheet.css?v=20261215-stock-remove">
     <link rel="stylesheet" href="styles/quantity-sheet.css?v=20261215-qty-opacity">
     <link rel="stylesheet" href="styles/rarity-sheet.css?v=20261215-sheet-options">
-    <link rel="stylesheet" href="styles/notice-preview.css?v=20261105-notice-list-surface">
+    <link rel="stylesheet" href="styles/notice-preview.css?v=20261218-inquiries">
     <link rel="stylesheet" href="styles/illustration-picker.css?v=20261216-location-csv">
     <link rel="stylesheet" href="styles/documents.css?v=20261125-shared-css">
-    <link rel="stylesheet" href="styles/onboarding.css?v=20261124-service-css-cleanup">
+    <link rel="stylesheet" href="styles/onboarding.css?v=20261218-tour-examples">
     <link rel="stylesheet" href="/styles/keyboard-focus.css?v=20261215-stock-filled">
     <!-- /local-preview:styles -->
     <script src="/keyboard-focus.js?v=20261212-auto-location-button" defer></script>
@@ -378,6 +379,7 @@
             <div id="noti-btn-wrapper">
                 <button type="button" id="noti-btn" class="ui-button color-type000 shadow-small app-header-button shape-capsule noti-btn-capsule" aria-label="공지사항 열기" onclick="toggleNotiPopup(event)">
                     <i class="material-icons">notifications_none</i>
+                    <span id="inquiry-badge" class="noti-badge" aria-hidden="true" hidden></span>
                     <span id="noti-badge" class="noti-badge" hidden></span>
                 </button>
                 <!-- 알림 팝업 -->
@@ -415,12 +417,21 @@
             </div>
     </header>
 
-    <template id="session-placeholder-template">
-        <div class="session-placeholder" role="status">
-            <span class="visually-hidden">계정 정보를 불러오는 중입니다.</span>
-            <div aria-hidden="true"><span class="shape-capsule"></span></div>
-            <div aria-hidden="true"><span class="shape-capsule"></span></div>
-            <div aria-hidden="true"><span class="shape-capsule"></span></div>
+    <template id="stat-placeholder-template">
+        <div class="session-placeholder stat-placeholder" role="status">
+            <span class="visually-hidden">보유 정보를 불러오는 중입니다.</span>
+            <div class="stat-item" aria-hidden="true">
+                <span class="stat-name session-placeholder-bar">&nbsp;</span>
+                <span class="stat-cnt ui-chip color-tint-theme shape-capsule">&nbsp;</span>
+            </div>
+            <div class="stat-item" aria-hidden="true">
+                <span class="stat-name session-placeholder-bar">&nbsp;</span>
+                <span class="stat-cnt ui-chip color-tint-theme shape-capsule">&nbsp;</span>
+            </div>
+            <div class="stat-item" aria-hidden="true">
+                <span class="stat-name session-placeholder-bar">&nbsp;</span>
+                <span class="stat-cnt ui-chip color-tint-theme shape-capsule">&nbsp;</span>
+            </div>
         </div>
     </template>
     <div id="loading-overlay" class="color-backdrop-navi" hidden>
@@ -501,7 +512,7 @@
             <div class="search-box" role="search" aria-label="카드 검색">
                 <div class="search-header-row">
                     <button type="button" class="ui-button ui-button--text color-text-002 help-trigger-btn" onclick="handleHelpClick()" inert>
-                        <i class="fa-solid fa-circle-question"></i>
+                        <i class="help-trigger-icon" aria-hidden="true">help</i>
                         <span>사용법</span>
                     </button>
                 </div>
@@ -585,7 +596,10 @@
                                     <dd id="kind-cards" class="ui-stat__value color-text-theme">0</dd>
                                 </div>
                             </dl>
-                            <!-- 상세 현황은 보유 현황 대시보드 탭으로 이동됨 -->
+                            <button type="button" class="ui-button ui-button--text color-text-002 help-trigger-btn onboarding-mobile-help" onclick="handleHelpClick()">
+                                <i class="help-trigger-icon" aria-hidden="true">help</i>
+                                <span>사용법</span>
+                            </button>
                         </section>
                     </div>
 
@@ -1704,6 +1718,7 @@
 
             <div id="app-page-search" class="content-section" inert>
                 <div class="page-transition-inner">
+                    <button type="button" class="ui-button ui-button--text color-text-002 help-trigger-btn onboarding-replay" onclick="OnboardingManager.start(UIStore.mode,true)"><i class="help-trigger-icon" aria-hidden="true">help</i><span>사용법</span></button>
                     <section id="result-area" class="search-results" aria-label="카드 검색 결과"></section>
                     <!-- 검색 결과 하단 광고 슬롯 -->
                     <div id="search-result-ad" class="ad-slot ad-slot-inline ad-margin-top color-surface-000 color-text-003 border-basic shape-rounded002" hidden>
@@ -1716,9 +1731,7 @@
             <div id="app-page-manage" class="content-section centered-content-area" inert>
                 <div class="page-transition-inner">
                     <h2 class="content-title">카드 관리</h2>
-                    <p class="content-subtitle">사용자가 보유한 카드
-                        정보를
-                        관리합니다.</p>
+                    <p class="content-subtitle">사용자가 보유한 카드 정보를 관리합니다.</p>
 
                     <!-- 관리 페이지 상단 광고 (통합) -->
                     <div id="manage-page-ad" class="ad-slot ad-slot-inline color-surface-000 color-text-003 border-basic shape-rounded002" hidden>
@@ -1939,6 +1952,7 @@
 
                         <!-- [통합] 카드 관리 공통 하단 푸터 -->
                         <div id="manage-common-footer" class="manage-common-footer">
+                            <button type="button" class="ui-button ui-button--text color-text-002 help-trigger-btn onboarding-replay" onclick="OnboardingManager.start(UIStore.mode,true)"><i class="help-trigger-icon" aria-hidden="true">help</i><span>사용법</span></button>
                             <div class="manage-footer-right">
                                 <div id="manage-entry-actions"></div>
                                 <button type="button" id="add-location" class="ui-button color-theme shape-capsule manage-footer__primary" aria-haspopup="dialog" aria-controls="manage-location-dialog" hidden>
@@ -1975,6 +1989,7 @@
                                 <div class="ui-segment__indicator color-surface-002 shape-capsule" aria-hidden="true"></div>
                             </fieldset>
                         </div>
+                        <button type="button" class="ui-button ui-button--text color-text-002 help-trigger-btn onboarding-replay" onclick="OnboardingManager.start(UIStore.mode,true)"><i class="help-trigger-icon" aria-hidden="true">help</i><span>사용법</span></button>
                     </div>
 
                     <div id="inventory-mode-forms">
@@ -2017,6 +2032,7 @@
                         <div id="form-inventory-list" class="mode-form shape-rounded003 anim-hidden" inert>
                             <div class="mode-form-content">
                                 <div id="inventory-grid-container" data-session-panel class="color-surface-001 shape-rounded003">
+                                    <span class="session-placeholder visually-hidden" role="status">보유 목록을 불러오는 중입니다.</span>
                                     <div class="inventory-grid-wrapper" id="inventory-scroll-area">
                                         <table class="inventory-table color-text-000">
                                             <thead class="color-type001 shadow-small">
@@ -2093,6 +2109,7 @@
                                                     </th>
                                                 </tr>
                                             </thead>
+                                            <tbody class="inventory-placeholder" aria-hidden="true" hidden></tbody>
                                             <tbody id="inventory-grid-body" class="color-type001">
                                                 <!-- 데이터 행 혹은 준비 상태 메시지가 삽입될 공간 -->
                                             </tbody>
@@ -2184,6 +2201,20 @@
                                         onclick="signOutCurrentUser()">로그아웃</button>
                                 </div>
                             </div>
+                            <div class="session-placeholder account-placeholder" role="status">
+                                <span class="visually-hidden">계정 정보를 불러오는 중입니다.</span>
+                                <div class="account-card__details" aria-hidden="true" inert>
+                                    <div class="account-card__nickname-row">
+                                        <span class="account-card__nickname session-placeholder-bar">&nbsp;</span>
+                                    </div>
+                                    <p class="account-card__joined session-placeholder-bar">&nbsp;</p>
+                                    <p class="account-card__membership session-placeholder-bar">&nbsp;</p>
+                                    <div class="account-card__actions">
+                                        <span class="account-card__action-button session-placeholder-bar">멤버십 확인</span>
+                                        <span class="account-card__action-button session-placeholder-bar">로그아웃</span>
+                                    </div>
+                                </div>
+                            </div>
                         </section>
 
 
@@ -2232,7 +2263,7 @@
 
                         </div>
 
-                        <fieldset id="settings-data-controls" class="settings-data-controls" aria-label="데이터 관리 및 위험 구역" disabled hidden>
+                        <fieldset id="settings-data-controls" class="settings-data-controls" aria-label="데이터 관리, 문의 및 위험 구역" disabled hidden>
                             <div class="settings-data-actions">
                                 <h3 class="settings-data-actions__heading border-section-000">
                                     데이터 관리</h3>
@@ -2249,6 +2280,14 @@
                                         data-requires-inventory onclick="openExportModal()">내보내기</button>
                                 </div>
                             </div>
+
+                            <section class="settings-data-actions" id="support-section" aria-labelledby="support-heading" hidden>
+                                <h3 id="support-heading" class="settings-data-actions__heading border-section-000">운영진에게 문의</h3>
+                                <div class="settings-data-actions__row">
+                                    <span class="settings-data-actions__description color-text-001">불편한 점이나 제안을 운영진에게 전달합니다.</span>
+                                    <button id="support-open" type="button" class="ui-button color-theme settings-data-actions__button" aria-haspopup="dialog" aria-controls="support-form">문의하기</button>
+                                </div>
+                            </section>
 
                             <div>
                                 <h3 class="settings-data-actions__heading border-section-danger color-text-red">
@@ -2430,6 +2469,24 @@
     </div>
 
     <!-- 데이터 삭제 확인 모달 -->
+    <form id="support-form" class="modal ui-overlay ui-overlay__panel ui-overlay--modal color-surface-001 color-text-001 shape-rounded-lg shadow-modal" role="dialog" aria-labelledby="support-title" hidden>
+        <header class="ui-overlay__header">
+            <h2 id="support-title" class="color-text-000">운영진에게 문의</h2>
+            <button type="button" class="ui-button ui-button--text color-text-001 modal-close" aria-label="문의 창 닫기"><i class="material-icons" aria-hidden="true">close</i></button>
+        </header>
+        <div class="ui-overlay__body">
+            <label for="support-message" class="color-text-000">문의 내용</label>
+            <textarea id="support-message" class="color-surface-000 color-text-000 border-basic shape-rounded002" rows="6" maxlength="2000" required placeholder="불편한 점이나 제안을 남겨 주세요." aria-describedby="support-guide support-count"></textarea>
+            <div id="support-count" class="settings-data-actions__description color-text-001">0 / 2,000자</div>
+            <p id="support-guide" class="settings-data-actions__description color-text-001">문의 내용과 닉네임이 운영진에게 전달됩니다. 비밀번호 등 개인정보는 적지 마세요.</p>
+            <div id="support-result" class="settings-data-actions__description" role="status"></div>
+        </div>
+        <footer class="ui-overlay__footer">
+            <button type="button" class="ui-button ui-button--text color-text-001 modal-close">닫기</button>
+            <button type="submit" class="ui-button color-theme shape-capsule ui-control--disabled color-disabled" disabled>문의 보내기</button>
+        </footer>
+    </form>
+
     <div id="data-clear-confirm-modal" class="modal ui-overlay ui-overlay__panel ui-overlay--modal color-surface-001 color-text-001 shape-rounded-lg shadow-modal" data-overlay-size="small" role="dialog" aria-labelledby="data-clear-title" hidden>
         <header class="ui-overlay__header">
             <h2 id="data-clear-title" class="color-text-000">보유 카드 전체 삭제</h2>
@@ -2582,6 +2639,7 @@
             <h2 class="color-text-000">공지사항</h2>
             <button type="button" class="ui-button ui-button--text color-text-001" onclick="closeNotiPopup()" aria-label="닫기"><i class="material-icons" aria-hidden="true">close</i></button>
         </header>
+        <p id="inquiry-alert" role="status" hidden>운영자 홈에 미확인 문의가 있습니다.</p>
         <div id="noti-list-container" class="noti-list ui-overlay__body color-surface-000 shape-rounded003"></div>
         <footer class="ui-overlay__footer"><button type="button" class="ui-button ui-button--text color-highlight-theme" onclick="openNoticeModal()">더 보기</button></footer>
     </section>
@@ -2732,13 +2790,13 @@
     </section>
 
     <script src="feedback.js?v=20261125-ui-standardization" defer></script>
-    <script src="onboarding.js?v=20261216-location-csv" defer></script>
+    <script src="onboarding.js?v=20261218-tour-examples" defer></script>
     <script src="illustration-images.js?v=20261216-location-csv" defer></script>
     <script src="illustration-picker.js?v=20261216-management-cleanup" defer></script>
     <script src="photo-card-geometry.js?v=1" defer></script>
     <script src="photo-card-ui.js?v=20261130-candidate-strip-shadow-levels" defer></script>
-    <script src="photo-card-search.js?v=20261208-cleanup" defer></script>
-    <script src="search-illustrations.js?v=20261214-region-hover" defer></script>
+    <script src="photo-card-search.js?v=20261217-landing-photo" defer></script>
+    <script src="search-illustrations.js?v=20261218-tour-examples" defer></script>
     <script src="catalog-filters.js?v=3-type-labels" defer></script>
     <script src="filter-editor.js?v=5-type-labels" defer></script>
     <script src="search-navigation.js?v=20261212-search-recent-kinds" defer></script>
@@ -2747,8 +2805,8 @@
     <script src="import-attempt.js?v=2" defer></script>
     <script src="spreadsheet-loader.js?v=1" defer></script>
     <script src="overlays.js?v=20261215-qty-scroll" defer></script>
-    <script src="catalog-search.js?v=20261212-search-prepare-recent-kinds-shadow-levels" defer></script>
-    <script src="owned-cards.js?v=20261216-management-cleanup" defer></script>
+    <script src="catalog-search.js?v=20261217-page-tour" defer></script>
+    <script src="owned-cards.js?v=20261218-tour-examples" defer></script>
     <script src="auth-session.js?v=2" defer></script>
     <script src="authentication-result.js?v=3" defer></script>
     <script src="admin-session.js?v=5" defer></script>
@@ -2756,7 +2814,7 @@
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
     <script src="registration-lookup.js?v=20261205-catalog-identity" defer></script>
-    <script src="script.js?v=0.40.0-move-arrow" defer></script>
+    <script src="script.js?v=0.40.0-onboarding-grid" defer></script>
     <script src="management-locations.js?v=20261216-semantics" defer></script>
   <template id="manage-location-card">
       <li class="manage-location-card color-surface-001 shape-rounded003 shadow-medium">

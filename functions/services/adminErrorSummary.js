@@ -1,5 +1,5 @@
 /** Error Reporting 원본 메시지·계정·URL·그룹 식별자는 응답/로그에 전달하지 않는다. */
-const CACHE_MS = 60000;
+const { CACHE_MS, canReuseSummary } = require('./adminSummaryCache');
 const PERIOD = 'PERIOD_1_DAY';
 function countOf(value) {
   if (!/^\d+$/.test(String(value))) throw new Error('invalid-count');
@@ -47,12 +47,12 @@ function createErrorSummaryService({ list, now = Date.now }) {
       occurrenceCount: count, groupCount: groups.length,
       topErrors: groups.sort((a, b) => b.count - a.count).slice(0, 5) };
   }
-  return async function getSummary() {
-    if (cached && now() - cached.time < CACHE_MS) return cached.value;
+  return async function getSummary({ home = false } = {}) {
+    if (canReuseSummary(cached, now(), home)) return cached.value;
     if (pending) return pending;
     if (now() < retryAt) throw new Error('query-cooldown');
     pending = load().then(value => { cached = { value, time: now() }; return value; })
-      .catch(() => { retryAt = now() + 10000; throw new Error('error-summary-unavailable'); })
+      .catch(() => { cached = undefined; retryAt = now() + 10000; throw new Error('error-summary-unavailable'); })
       .finally(() => { pending = null; });
     return pending;
   };

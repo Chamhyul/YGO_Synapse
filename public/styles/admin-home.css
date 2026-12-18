@@ -69,3 +69,10 @@
     .admin-home-heading h1 { font-size: 1.5rem; }
     .admin-home-chart { height: 180px; }
 }
+
+.inbox-actions, .inbox-meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.inbox-meta { justify-content: space-between; }
+#inbox-items { max-height: 55vh; overflow: auto; overflow-wrap: anywhere; }
+#inbox-items article { padding: 16px 0; }
+#inbox-items p { white-space: pre-wrap; line-height: 1.6; margin: 8px 0 0; }
+#inbox-items article + article { border-top: 1px solid currentColor; }

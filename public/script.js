@@ -2231,12 +2231,12 @@ function manualSyncInventory() {
 /**
  * 필터링 및 정렬 로직 적용
  */
-function applyGridFiltersAndSort() {
-    let data = [...inventoryGridState.allData];
+function applyGridFiltersAndSort(grid = inventoryGridState) {
+    let data = [...grid.allData];
 
     // 1. 필터 적용
-    Object.keys(inventoryGridState.filters).forEach(colIdx => {
-        const filter = inventoryGridState.filters[colIdx];
+    Object.keys(grid.filters).forEach(colIdx => {
+        const filter = grid.filters[colIdx];
         const idx = parseInt(colIdx);
 
         if (filter instanceof Set) {
@@ -2250,7 +2250,7 @@ function applyGridFiltersAndSort() {
     });
 
     // 2. 정렬 적용
-    const { colIndex, dir } = inventoryGridState.sort;
+    const { colIndex, dir } = grid.sort;
     if (dir && colIndex >= 0) data.sort((a, b) => {
         let valA = a[colIndex];
         let valB = b[colIndex];
@@ -2286,7 +2286,7 @@ function applyGridFiltersAndSort() {
         data = Array.from(groupedMap.values());
     }
 
-    inventoryGridState.filteredData = data;
+    grid.filteredData = data;
 }
 
 /**
@@ -2321,8 +2321,8 @@ function renderInventoryListTable() {
 /**
  * 그리드 헤더의 정렬 및 필터 아이콘 UI 업데이트
  */
-function updateGridHeaderUI() {
-    const { colIndex, dir } = inventoryGridState.sort;
+function updateGridHeaderUI(grid = inventoryGridState) {
+    const { colIndex, dir } = grid.sort;
     const ths = document.querySelectorAll('.inventory-table th');
 
     ths.forEach((th, idx) => {
@@ -2341,8 +2341,8 @@ function updateGridHeaderUI() {
         // 필터 활성화 여부 표시
         const filterBtn = th.querySelector('.filter-trigger-btn');
         if (filterBtn) {
-            const hasFilter = inventoryGridState.filters[idx] &&
-                (inventoryGridState.filters[idx] instanceof Set ? true : inventoryGridState.filters[idx] !== "");
+            const hasFilter = grid.filters[idx] &&
+                (grid.filters[idx] instanceof Set ? true : grid.filters[idx] !== "");
             filterBtn.classList.toggle('active-filter', !!hasFilter);
         }
     });
@@ -2435,19 +2435,20 @@ function formatInventoryIllustration(value) {
 /**
  * 인피니트 스크롤 배치 렌더링
  * @param {boolean} isInitial 초기 렌더링 여부
+ * @param {object} grid 안내 중에는 원본과 분리한 목록 상태를 사용한다.
  */
-function renderInventoryBatch(isInitial = false) {
+function renderInventoryBatch(isInitial = false, grid = inventoryGridState) {
     const tbody = document.getElementById('inventory-grid-body');
     if (!tbody) return;
 
     if (isInitial) tbody.replaceChildren();
 
-    const start = isInitial ? 0 : inventoryGridState.displayLimit - 50;
-    const end = Math.min(inventoryGridState.displayLimit, inventoryGridState.filteredData.length);
+    const start = isInitial ? 0 : grid.displayLimit - 50;
+    const end = Math.min(grid.displayLimit, grid.filteredData.length);
     const Fragment = document.createDocumentFragment();
 
     for (let i = start; i < end; i++) {
-        const row = inventoryGridState.filteredData[i];
+        const row = grid.filteredData[i];
         const tr = document.createElement('tr');
         tr.innerHTML = `
             <td>${escapeHTML(row[0])}</td>
@@ -2457,7 +2458,7 @@ function renderInventoryBatch(isInitial = false) {
             <td>${escapeHTML(row[4])}</td>
             <td>${escapeHTML(formatInventoryIllustration(row[5]))}</td>
         `;
-        const artworkUrl = globalThis.AppBackend?.inventoryArtworkUrl?.(row[6], row[7]);
+        const artworkUrl = grid === inventoryGridState && globalThis.AppBackend?.inventoryArtworkUrl?.(row[6], row[7]);
         if (artworkUrl) {
             tr.cells[5].dataset.artworkUrl = artworkUrl;
             tr.cells[5].tabIndex = 0;
@@ -2470,7 +2471,7 @@ function renderInventoryBatch(isInitial = false) {
     // 더 불러올 데이터가 없으면 센서 숨김
     const sensor = document.getElementById('grid-append-sensor');
     if (sensor) {
-        sensor.hidden = end >= inventoryGridState.filteredData.length;
+        sensor.hidden = end >= grid.filteredData.length;
     }
 }
 
@@ -7461,6 +7462,24 @@ function checkAndHideInitialLoading() {
 
 
 
+function renderInventoryPlaceholder(panel, pending) {
+    const table = panel.querySelector('.inventory-table');
+    const placeholder = table.querySelector('.inventory-placeholder');
+    table.tHead.inert = pending;
+    if (pending && !placeholder.rows.length) {
+        for (let i = 0; i < 6; i++) {
+            const row = placeholder.insertRow();
+            for (let j = 0; j < table.tHead.rows[0].cells.length; j++) {
+                const bar = document.createElement('span');
+                bar.className = 'session-placeholder-bar';
+                bar.textContent = '\u00a0'; // 실제 한 줄과 동일한 글꼴 높이를 확보한다.
+                row.insertCell().append(bar);
+            }
+        }
+    }
+    placeholder.hidden = !pending;
+}
+
 function renderSessionLoading(pending) {
     document.body.classList.toggle('session-restoring', pending);
     const summary = pending || Boolean(UserStore.user);
@@ -7468,19 +7487,22 @@ function renderSessionLoading(pending) {
     document.getElementById('home-auth-content').hidden = !summary;
     for (const panel of document.querySelectorAll('[data-session-panel]')) {
         panel.setAttribute('aria-busy', String(pending));
-        if (pending && !panel.querySelector('.session-placeholder')) {
-            panel.append(document.getElementById('session-placeholder-template').content.cloneNode(true));
+        if (panel.id === 'inventory-grid-container') {
+            renderInventoryPlaceholder(panel, pending);
+        } else if (pending && panel.matches('.stat-list') && !panel.querySelector('.stat-placeholder')) {
+            panel.append(document.getElementById('stat-placeholder-template').content.cloneNode(true));
         }
     }
     const accountButton = document.getElementById('auth-capsule-btn');
     accountButton.disabled = pending;
-    if (pending) {
-        for (const id of ['total-cards', 'kind-cards', 'inv-total-cards', 'inv-kind-cards']) {
-            document.getElementById(id).textContent = '-';
-        }
-    } else if (!UserStore.user) {
+    for (const id of ['total-cards', 'kind-cards', 'inv-total-cards', 'inv-kind-cards']) {
+        const value = document.getElementById(id);
+        value.setAttribute('aria-busy', String(pending));
+        if (pending) value.textContent = '';
+    }
+    if (!pending && !UserStore.user) {
         updateTotals();
-    } else if (UIStore.mode === 'settings') {
+    } else if (!pending && UIStore.mode === 'settings') {
         prepareMembershipEntry();
     }
     globalThis.ManagementLocations?.render();
@@ -10877,6 +10899,7 @@ function getProviderInstance(providerName) {
 }
 
 function toggleAuthModal(showGuide = false) {
+    if (globalThis.AppBackend?.restoringSession && !serviceLoginFailureCode) return;
     if (UserStore.user) {
         switchToMode('settings');
         return;
