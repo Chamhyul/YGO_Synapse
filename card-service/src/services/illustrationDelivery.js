@@ -3,6 +3,30 @@
 
 const PREFIX = 'private/illustrations';
 const INDEX = 'private/illustrations-index.json';
+const localImageOrigin = 'https://localhost:5005';
+const imageOrigins = new Set([
+  'https://ygosynapse.com',
+  'https://ygo-synapse.web.app', 'https://ygo-synapse.firebaseapp.com',
+  localImageOrigin, 'https://127.0.0.1:5005',
+]);
+const emulatorOrigins = new Set([localImageOrigin, 'https://127.0.0.1:5005',
+  'http://localhost:5005', 'http://127.0.0.1:5005']);
+
+// 일반 img 요청에는 Origin이 없을 수 있다. 제공된 출처는 모두 일치해야 한다.
+// 브라우저의 외부 삽입을 제한하는 용도이며 사용자 인증 근거로 사용하지 않는다.
+function allowsImageRequest(headers = {}, accepts = origin => imageOrigins.has(origin)) {
+  const { origin, referer } = headers;
+  if (origin !== undefined && (typeof origin !== 'string' || !accepts(origin))) return false;
+  if (referer === undefined) return origin !== undefined;
+  if (typeof referer !== 'string' || !/^https?:\/\//i.test(referer)) return false;
+  try {
+    const url = new URL(referer);
+    return !url.username && !url.password && accepts(url.origin)
+      && (origin === undefined || origin === url.origin);
+  } catch {
+    return false;
+  }
+}
 
 function parseRequest(path) {
   const match = /^\/api\/illustrations\/([1-9]\d{0,9})(?:_([1-9]\d{0,3})\.webp|\.json)$/.exec(path);
@@ -20,7 +44,7 @@ function cardIndex(index, cid) {
   return { files };
 }
 
-function createHandler({ download, allow }) {
+function createHandler({ download, checkAccess }) {
   let cachedIndex;
   let expires = 0;
   return async (req, res) => {
@@ -29,7 +53,12 @@ function createHandler({ download, allow }) {
     if (req.method !== 'GET') return res.status(405).end();
     const input = parseRequest(req.path);
     if (!input) return res.status(404).end();
-    if (!allow(req.ip)) return res.status(429).end();
+    if (!allowsImageRequest(req.headers)) return res.status(403).end();
+    const denied = checkAccess(req);
+    if (denied) {
+      if (denied.retry) res.setHeader('Retry-After', String(denied.retry));
+      return res.status(denied.status).end();
+    }
     try {
       if (input.ciid) {
         const bytes = await download(`${PREFIX}/${input.cid}_${input.ciid}.webp`);
@@ -61,7 +90,7 @@ function createLimiter(limit = 180, windowMs = 60000) {
     return ++value.count <= limit;
   };
 }
-module.exports = { PREFIX, INDEX, parseRequest, cardIndex, createHandler, createLimiter };
+module.exports = { PREFIX, INDEX, parseRequest, cardIndex, createHandler, createLimiter, allowsImageRequest, localImageOrigin };
 
 // 이미지 요소에는 App Check 헤더를 붙일 수 없어 기존 카드별 경로·요청량 제한을 유지한다.
 function createProductionIllustrationDownload({ fetchImpl = fetch } = {}) {
@@ -69,6 +98,7 @@ function createProductionIllustrationDownload({ fetchImpl = fetch } = {}) {
     const match = /^private\/illustrations\/([1-9]\d{0,9}_[1-9]\d{0,3})\.webp$/.exec(objectPath);
     if (!match) throw new Error('허용되지 않은 일러스트 경로입니다.');
     const response = await fetchImpl(`https://ygo-synapse.web.app/api/illustrations/${match[1]}.webp`, {
+      headers: { Origin: localImageOrigin },
       redirect: 'error', signal: AbortSignal.timeout(12000),
     });
     if (!response.ok) throw Object.assign(new Error('일러스트 조회 실패'), { code: response.status === 404 ? 404 : 503 });
@@ -86,6 +116,7 @@ function createProductionIllustrationHandler({ fetchImpl = fetch, allow = create
     if (req.method !== 'GET') return res.status(405).end();
     const input = parseRequest(req.path);
     if (!input) return res.status(404).end();
+    if (!allowsImageRequest(req.headers, origin => emulatorOrigins.has(origin))) return res.status(403).end();
     if (!allow(req.ip)) return res.status(429).end();
     try {
       if (input.ciid) {
@@ -93,6 +124,7 @@ function createProductionIllustrationHandler({ fetchImpl = fetch, allow = create
         return res.send(await download(`private/illustrations/${input.cid}_${input.ciid}.webp`));
       }
       const response = await fetchImpl(`https://ygo-synapse.web.app/api/illustrations/${input.cid}.json`, {
+        headers: { Origin: localImageOrigin },
         redirect: 'error', signal: AbortSignal.timeout(12000),
       });
       if (!response.ok) throw Object.assign(new Error('조회 실패'), { code: response.status });

@@ -1,6 +1,6 @@
 const fail = (status, code, message) => Object.assign(new Error(message), { status, code });
 const ID = /^\d{17,20}$/;
-const DISCORD_REDIRECTS = new Set(['https://ygo-synapse.web.app/', 'http://localhost:5005/']);
+const { DISCORD_REDIRECTS } = require('../config/discordRedirects');
 const ROLE_MAP = [
   ['1462257396020809804', '이사님'], ['1462257396020809803', '간부'],
   ['1462257396020809802', '분대장'], ['1462257396020809801', '대원'],

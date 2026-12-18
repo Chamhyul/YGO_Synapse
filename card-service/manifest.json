@@ -32,6 +32,7 @@
     "services/cardService.js",
     "services/cardWriteService.js",
     "services/draw2CardClassifierService.js",
+    "services/illustrationAccess.js",
     "services/illustrationDelivery.js",
     "services/packService.js",
     "services/publicCardContract.js",

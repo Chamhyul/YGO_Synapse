@@ -15,9 +15,11 @@ COPY public/card-name-autocomplete.js /public/card-name-autocomplete.js
 COPY public/vendor/ui/1c892e8a26f8b37e51cd118e4cc61d864de6e4fc1f1df5d3386bdfe5277a0b7f.js /public/vendor/ui/
 COPY functions/services/migrationService.js functions/services/inventoryImportRequests.js /functions/services/
 COPY functions/services/publicReadTransport.js /functions/services/
+COPY card-service/src/services/illustrationAccess.js card-service/src/services/illustrationDelivery.js /card-service/src/services/
 COPY functions/services/membershipPolicy.js functions/services/requestAccount.js /functions/services/
 COPY functions/services/supabaseMembershipProviders.js functions/services/supabaseMembershipVerification.js functions/services/supabaseMembershipLocks.js functions/services/supabaseMembershipClaimsDispatch.js /functions/services/
 COPY functions/integrations/discordMembership.js functions/integrations/youtubeMembership.js /functions/integrations/
+COPY functions/config/discordRedirects.js /functions/config/
 COPY functions/scrapers/deckScraper.js /functions/scrapers/
 COPY functions/integrations/googleSheets.js /functions/integrations/
 COPY transition/supabase/migrations/20261030071800_link_existing_images_only.sql /app/migrations/20261030071800_link_existing_images_only.sql

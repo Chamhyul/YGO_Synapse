@@ -1,7 +1,7 @@
 /** GA4 집계값만 제공한다. 사용자·URL·계정 차원은 응답/로그에 전달하지 않는다. */
 const { CACHE_MS, canReuseSummary } = require('./adminSummaryCache');
 const METRICS = ['activeUsers', 'sessions', 'screenPageViews'];
-const HOSTNAME = 'ygo-synapse.web.app';
+const HOSTNAMES = Object.freeze(['ygosynapse.com', 'ygo-synapse.web.app', 'ygo-synapse.firebaseapp.com']);
 const { measure, recordTrafficFailure, recordTrafficSchema } = require('./adminRequestTiming');
 const DETAIL = Symbol('traffic-failure');
 const failure = (category, detail = {}) => Object.assign(Error('traffic-validation-failed'), { [DETAIL]: { category, ...detail } });
@@ -54,7 +54,7 @@ function createTrafficSummaryService({ run, now = Date.now }) {
   async function load() {
     const today = koreanDate(now()), yesterday = shiftDate(today, -1), start = shiftDate(today, -29);
     const filter = { andGroup: { expressions: [
-      { filter: { fieldName: 'hostName', stringFilter: { matchType: 'EXACT', value: HOSTNAME, caseSensitive: false } } },
+      { filter: { fieldName: 'hostName', inListFilter: { values: HOSTNAMES, caseSensitive: false } } },
       { notExpression: { filter: { fieldName: 'pagePath', stringFilter: { matchType: 'PARTIAL_REGEXP', value: '^/admin(?:/|$|\\.html$)', caseSensitive: false } } } }
     ] } };
     const request = (from, to, metrics, dimensions = []) => ({dateRanges:[{startDate:from,endDate:to}],
@@ -85,7 +85,7 @@ function createTrafficSummaryService({ run, now = Date.now }) {
       daily.set(date,count(row.metricValues[trendColumns.metricIndexes[0]].value));
     }
     const limited = response.reports.some(r=>r.metadata?.subjectToThresholding || r.metadata?.dataLossFromOtherRow || r.metadata?.samplingMetadatas?.length);
-    return {today,yesterday,timeZone:'Asia/Seoul',hostname:HOSTNAME,queriedAt:new Date(now()).toISOString(),cacheSeconds:CACHE_MS / 1000,
+    return {today,yesterday,timeZone:'Asia/Seoul',hostname:HOSTNAMES[0],hostnames:HOSTNAMES,queriedAt:new Date(now()).toISOString(),cacheSeconds:CACHE_MS / 1000,
       limited:!!limited,current:summary(current,currentColumns),previous:summary(previous,previousColumns),
       daily:Array.from({length:30},(_,i)=>{const date=shiftDate(start,i);return {date,value:daily.get(date)||0};})};
     } catch (error) { throw error?.[DETAIL] ? error : failure('SCHEMA_UNEXPECTED'); }
@@ -101,4 +101,4 @@ function createTrafficSummaryService({ run, now = Date.now }) {
     return pending;
   };
 }
-module.exports={createTrafficSummaryService,koreanDate,shiftDate};
+module.exports={HOSTNAMES,createTrafficSummaryService,koreanDate,shiftDate};

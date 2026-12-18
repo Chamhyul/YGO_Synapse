@@ -34,9 +34,14 @@ public/_local-card-suggestions/
 !functions/integrations/
 !functions/integrations/googleSheets.js
 !functions/integrations/discordMembership.js
+!functions/config/
+!functions/config/discordRedirects.js
 !functions/integrations/youtubeMembership.js
 !card-service/
 !card-service/src/
+!card-service/src/services/
+!card-service/src/services/illustrationDelivery.js
+!card-service/src/services/illustrationAccess.js
 !card-service/src/scrapers/
 !card-service/src/scrapers/cardScraper.js
 !card-service/src/utils/

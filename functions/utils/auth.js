@@ -171,6 +171,7 @@ async function verifyRegisteredUser(req, res, options) {
 function setCors(res, req) {
   const origin = (req && req.headers.origin) || "";
   const allowed = [
+    "https://ygosynapse.com",
     "https://ygo-synapse.web.app",
     "https://ygo-synapse.firebaseapp.com",
     "http://192.168.0.22:5005",

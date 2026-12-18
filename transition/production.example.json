@@ -4,6 +4,8 @@
   "discordClientId": "1536191827705733191",
   "discordGuildId": "670629266328649749",
   "secretVersions": {
+    "ARTWORK_SIGNING_KEY": null,
+    "ARTWORK_EDGE_TOKEN": null,
     "DATABASE_URL": null,
     "TRANSITION_MEMBERSHIP_DATABASE_URL": null,
     "DISCORD_CLIENT_SECRET": null,

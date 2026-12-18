@@ -18,7 +18,7 @@ function contentSecurityPolicy(pathname) {
   const ancestors = pathname === '/palette/specimen.html' ? "'self'" : "'none'";
   return "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://apis.google.com; "
     + "style-src 'self' 'unsafe-inline'; connect-src 'self' https://firebaseappcheck.googleapis.com https://www.google.com/recaptcha/ https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; "
-    + "frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/ https://ygo-synapse.firebaseapp.com https://ygo-synapse.web.app; img-src 'self' data: blob:; "
+    + "frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/ https://ygosynapse.com https://ygo-synapse.firebaseapp.com https://ygo-synapse.web.app; img-src 'self' data: blob:; "
     + "font-src 'self'; base-uri 'self'; frame-ancestors " + ancestors;
 }
 function publicPath(pathname) {

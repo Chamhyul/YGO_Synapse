@@ -2,6 +2,8 @@
 const { performance } = require('node:perf_hooks');
 const moduleStart = performance.now();
 const { readPublicNotices } = require('./notices.cjs');
+const { allowsImageRequest } = require('../../card-service/src/services/illustrationDelivery.js');
+const { createImageAccess, route: imageGrantRoute } = require('../../card-service/src/services/illustrationAccess.js');
 const { createPackPreviewDatabase } = require('./pack-preview-db.cjs');
 const http = require('node:http');
 const { randomUUID } = require('node:crypto');
@@ -130,13 +132,18 @@ function createCatalogDatabase(config) {
 
 function createServer({ config, database, authentication, repository, loadNotices = readPublicNotices, readSheet = readPublicSheet,
   deckSource=createDeckSource(), classifyPhoto=analyzePhoto, membershipWriter, cardDetailNow=()=>performance.now(),
-  packPreviewDatabase, previewInventoryDatabase, artworkAssets, readArtworkObject,
+  packPreviewDatabase, previewInventoryDatabase, artworkAssets, readArtworkObject, imageAccess,
   readPreviewRegistration = readProductionRegistration,
   logAutocompleteTiming=entry=>process.stdout.write(JSON.stringify(entry)+'\n') } = {}) {
   config ||= configuration();
+  imageAccess ||= createImageAccess({ local:config.environment !== 'production', secret:process.env.ARTWORK_SIGNING_KEY, edgeToken:process.env.ARTWORK_EDGE_TOKEN });
   const previewFirebase = config.environment === 'preview' && config.mode === 'firebase';
   const allowPrPreviewOrigins = config.allowPrPreviewOrigins && config.environment === 'preview'
     && config.mode === 'demo' && Boolean(previewInventoryDatabase);
+  const allowedOrigins = (process.env.TRANSITION_ALLOWED_ORIGINS || (config.environment === 'production'
+    ? 'https://ygosynapse.com,https://ygo-synapse.web.app,https://ygo-synapse.firebaseapp.com'
+    : 'http://127.0.0.1:5005,http://localhost:5005')).split(',');
+  const acceptsOrigin = origin => allowedOrigins.includes(origin) || (allowPrPreviewOrigins && prPreviewOrigin.test(origin));
   if (previewFirebase && (!previewInventoryDatabase?.ensureUser || membershipWriter)) {
     throw Error('PREVIEW_FIREBASE_REQUIRES_ISOLATED_DATA');
   }
@@ -214,6 +221,10 @@ function createServer({ config, database, authentication, repository, loadNotice
     res.setHeader('Referrer-Policy','same-origin');
     res.setHeader('Content-Security-Policy', contentSecurityPolicy('/'));
     const json = (status, value) => { res.writeHead(status, { 'Content-Type':'application/json; charset=utf-8', 'Server-Timing':serverTiming() }); res.end(JSON.stringify(value)); };
+    const imageResponse = result => {
+      if (result.retry) res.setHeader('Retry-After', result.retry);
+      return json(result.status, { success:false, ...result });
+    };
     const catalogJson = async (value, { compressSmall = false } = {}) => {
       const jsonStarted=performance.now();
       let body = Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value));
@@ -247,6 +258,12 @@ function createServer({ config, database, authentication, repository, loadNotice
       }
       const artwork = parseArtworkRequest(endpoint);
       if(req.method==='GET'&&artwork){
+        res.setHeader('Vary', 'Origin, Referer');
+        if (!allowsImageRequest(req.headers, config.environment === 'production' ? undefined : acceptsOrigin)) {
+          return json(403, { success:false, code:'ORIGIN_DENIED' });
+        }
+        const denied = imageAccess.check(req, endpoint, url.search);
+        if (denied) return imageResponse(denied);
         const result = await deliverArtwork(artwork, req.headers['if-none-match']);
         if (result.code) return json(result.status, { success:false, code:result.code });
         res.writeHead(result.status, result.headers);
@@ -259,8 +276,7 @@ function createServer({ config, database, authentication, repository, loadNotice
       const initialLoginRead=endpoint==='/api/v2/registration' && url.searchParams.get('includeUserData')==='true'
         && url.searchParams.get('initialView')==='inventory-v1';
       if (req.headers.origin) {
-        const allowed = (process.env.TRANSITION_ALLOWED_ORIGINS || 'http://127.0.0.1:5005,http://localhost:5005').split(',');
-        if (!allowed.includes(req.headers.origin) && !(allowPrPreviewOrigins && prPreviewOrigin.test(req.headers.origin))) {
+        if (!acceptsOrigin(req.headers.origin)) {
           return json(403,{success:false,code:'ORIGIN_DENIED'});
         }
         res.setHeader('Access-Control-Allow-Origin',req.headers.origin); res.setHeader('Vary','Origin');
@@ -273,6 +289,10 @@ function createServer({ config, database, authentication, repository, loadNotice
         res.writeHead(204,{'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Content-Type,Authorization,X-Firebase-AppCheck'});return res.end();
       }
       // 공개 준비 요청에도 기존 허용 Origin 정책을 적용한다. 응답은 인증·DB 접근 권한이 아니다.
+      if (req.method === 'POST' && endpoint === imageGrantRoute) {
+        if (!allowsImageRequest(req.headers, acceptsOrigin)) return json(403,{success:false,code:'ORIGIN_DENIED'});
+        return imageResponse(await imageAccess.issue(req, await readBody(req), authentication.verifyAppCheck));
+      }
       if (req.method === 'GET' && endpoint === '/api/v2/environment') return json(200,{success:true,environment:config.environment,authMode:config.mode,nameAutocompleteContinuation:true,cardSuggestionVersion:1,inventoryCsvReferenceVersion:1,inventoryCsvLocationVersion:1,
         ...(config.environment==='production'&&config.mode==='firebase'?{loginReadDirectVersion:1}:{}),
         membershipProviders:Object.keys(membershipWriter?.providers || {})});

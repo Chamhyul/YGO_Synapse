@@ -3,6 +3,7 @@
 const METRICS=['activeUsers','sessions','screenPageViews'],UNITS=['명','회','회'];
 const DESCRIPTIONS=['처리 시간 초과','외부 서비스 연결 실패','요청 한도 초과','분류되지 않은 오류'];
 const FEATURES=['외부 연동','이미지 처리','공지 관리','카드 데이터 처리','서버 처리'];
+const { HOSTNAMES } = require('./adminTrafficSummary');
 const BOOTSTRAP_ID='home-bootstrap';
 const count=n=>Number.isSafeInteger(n)&&n>=0;
 const instant=s=>typeof s==='string'&&Number.isFinite(Date.parse(s));
@@ -11,11 +12,14 @@ const shift=(s,n)=>new Date(Date.parse(s+'T00:00:00Z')+n*86400000).toISOString()
 const unavailable=()=>({unavailable:true});
 const formatTime=value=>value?new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(value)):'시각 확인 불가';
 function trafficData(value){
+  const combined = value?.hostname===HOSTNAMES[0] && Array.isArray(value.hostnames)
+    && value.hostnames.length===HOSTNAMES.length && HOSTNAMES.every((host,i)=>value.hostnames[i]===host);
+  const legacy = value?.hostname==='ygo-synapse.web.app' && value.hostnames===undefined;
   if(!value||!day(value.today)||!day(value.yesterday)||value.yesterday!==shift(value.today,-1)||value.timeZone!=='Asia/Seoul'
-    ||value.hostname!=='ygo-synapse.web.app'||!instant(value.queriedAt)||typeof value.limited!=='boolean'
+    ||!(combined||legacy)||!instant(value.queriedAt)||typeof value.limited!=='boolean'
     ||!METRICS.every(m=>count(value.current?.[m])&&count(value.previous?.[m]))||!Array.isArray(value.daily)||value.daily.length!==30
     ||!value.daily.every((entry,i)=>entry&&day(entry.date)&&entry.date===shift(value.today,i-29)&&count(entry.value)))return null;
-  return {today:value.today,yesterday:value.yesterday,timeZone:'Asia/Seoul',hostname:value.hostname,queriedAt:value.queriedAt,limited:value.limited,
+  return {today:value.today,yesterday:value.yesterday,timeZone:'Asia/Seoul',hostname:value.hostname,...(combined?{hostnames:HOSTNAMES}:{}),queriedAt:value.queriedAt,limited:value.limited,
     current:Object.fromEntries(METRICS.map(m=>[m,value.current[m]])),previous:Object.fromEntries(METRICS.map(m=>[m,value.previous[m]])),daily:value.daily.map(({date,value})=>({date,value}))};
 }
 function errorData(value){
@@ -56,7 +60,7 @@ function renderHomeDocument($,value){
     $('#admin-traffic-chart').html(trafficChart(traffic));
     $('#admin-traffic-rows').empty();for(const entry of traffic.daily.slice(-7))$('<tr>').append($('<th>').attr('scope','row').text(entry.date),$('<td>').text(entry.value.toLocaleString('ko-KR')+'명')).appendTo('#admin-traffic-rows');
     $('#trend-range').text(`기간: ${traffic.daily.at(-7).date}–${traffic.today} · 오늘 집계 중`);
-    $('#admin-traffic-source').text(`GA4 · ${traffic.hostname} 일반 페이지 · 조회 ${formatTime(traffic.queriedAt)} (한국 시간)`);
+    $('#admin-traffic-source').text(`GA4 · ${traffic.hostnames ? '운영 도메인 3개' : traffic.hostname} 일반 페이지 · 조회 ${formatTime(traffic.queriedAt)} (한국 시간)`);
     $('#admin-traffic-status').text(traffic.limited?'GA4의 데이터 제한 또는 표본 추출이 적용된 결과입니다. 오늘 수치는 집계 중입니다.':'GA4 수집 결과입니다. 수집되지 않은 날짜는 0으로 표시하며 집계 지연이 있을 수 있습니다.');
     $('[data-trend-days]').removeAttr('disabled');
   }else{

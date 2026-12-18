@@ -11,6 +11,8 @@ const service = 'ygo-supabase-production';
 const job = 'ygo-user-storage-writer';
 const supabase = 'xeipznzgzvmybnsxavin';
 const apiSecrets = {
+  ARTWORK_SIGNING_KEY: 'ARTWORK_SIGNING_KEY',
+  ARTWORK_EDGE_TOKEN: 'ARTWORK_EDGE_TOKEN',
   DATABASE_URL: 'ygo-supabase-production-db',
   TRANSITION_MEMBERSHIP_DATABASE_URL: 'ygo-supabase-production-membership-db',
   DISCORD_CLIENT_SECRET: 'DISCORD_CLIENT_SECRET',
@@ -95,7 +97,7 @@ function prepare(input, hosting) {
             TRANSITION_AUTH_MODE: 'firebase',
             FIREBASE_PROJECT_ID: project,
             SUPABASE_PROJECT_REF: supabase,
-            TRANSITION_ALLOWED_ORIGINS: `${origin},https://${project}.firebaseapp.com`,
+            TRANSITION_ALLOWED_ORIGINS: `${origin},https://${project}.firebaseapp.com,https://ygosynapse.com`,
             TRANSITION_ARTWORK_BUCKET: 'ygo-synapse-transition-artworks',
             TRANSITION_DISCORD_REDIRECT_URI: origin + '/',
             DISCORD_CLIENT_ID: input.discordClientId,

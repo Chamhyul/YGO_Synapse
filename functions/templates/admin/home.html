@@ -21,7 +21,7 @@
     <link rel="stylesheet" href="/styles/base.css?v=20261125-shared-css">
     <link rel="stylesheet" href="/styles/components.css?v=20261125-shared-css">
     <link rel="stylesheet" href="/styles/layout.css?v=20261125-shared-css">
-    <link rel="stylesheet" href="/styles/admin.css?v=20261125-style-audit">
+    <link rel="stylesheet" href="/styles/admin.css?v=20261218-controls">
     <script defer src="/__/firebase/13.0.0/firebase-app-compat.js"></script>
     <script defer src="/__/firebase/13.0.0/firebase-auth-compat.js"></script>
     <script defer src="/__/firebase/init.js"></script>
@@ -29,9 +29,9 @@
     <script defer src="/authentication-result.js?v=2"></script>
     <script defer src="/admin-session.js?v=5"></script>
     <script defer src="/admin.js?v=7"></script>
-    <link rel="stylesheet" href="/styles/admin-home.css?v=20261218-inquiries">
-    <script defer src="/admin-inquiries.js?v=1"></script>
-    <script defer src="/admin-home.js?v=5"></script>
+    <link rel="stylesheet" href="/styles/admin-home.css?v=20261218-controls">
+    <script defer src="/admin-inquiries.js?v=3"></script>
+    <script defer src="/admin-home.js?v=7"></script>
     <script defer src="/admin-membership-csv.js?v=2"></script>
 </head>
 <body>
@@ -73,15 +73,15 @@
                             <h2 id="inbox-heading">회원 문의</h2>
                             <div class="inbox-actions">
                                 <label class="admin-home-note"><input id="inbox-all" type="checkbox"> 확인한 문의 포함</label>
-                                <button id="inbox-refresh" type="button" class="ui-button color-type000 shape-capsule admin-home-record-link">새로고침</button>
+                                <button id="inbox-refresh" type="button" class="ui-button ui-control--disabled color-disabled color-type000 shape-capsule admin-home-record-link">새로고침</button>
                             </div>
                         </div>
                         <p id="inbox-status" class="admin-home-note color-text-001" role="status">문의를 불러오는 중입니다.</p>
                         <div id="inbox-items"></div>
-                        <button id="inbox-more" type="button" class="ui-button color-type000 shape-capsule admin-home-record-link" hidden>더 보기</button>
+                        <button id="inbox-more" type="button" class="ui-button ui-control--disabled color-disabled color-type000 shape-capsule admin-home-record-link" hidden>더 보기</button>
                     </section>
                     <section class="admin-home-section" aria-labelledby="traffic-title">
-                        <div class="admin-home-section-heading"><h2 id="traffic-title">방문 요약</h2><button id="admin-traffic-refresh" type="button" class="ui-button color-type000 shape-capsule admin-home-record-link">방문 통계 새로고침</button></div>
+                        <div class="admin-home-section-heading"><h2 id="traffic-title">방문 요약</h2><button id="admin-traffic-refresh" type="button" class="ui-button ui-control--disabled color-disabled color-type000 shape-capsule admin-home-record-link">방문 통계 새로고침</button></div>
                         <dl class="admin-home-metrics">
                             <div class="ui-stat admin-home-metric color-surface-001 shape-rounded-lg"><dt class="ui-stat__label color-text-001">활성 방문자</dt><dd class="ui-stat__value"><span id="admin-traffic-activeUsers">—</span><span class="admin-home-unit">명</span></dd><dd class="admin-home-comparison color-text-001" id="admin-previous-activeUsers">어제 —</dd></div>
                             <div class="ui-stat admin-home-metric color-surface-001 shape-rounded-lg"><dt class="ui-stat__label color-text-001">세션</dt><dd class="ui-stat__value"><span id="admin-traffic-sessions">—</span><span class="admin-home-unit">회</span></dd><dd class="admin-home-comparison color-text-001" id="admin-previous-sessions">어제 —</dd></div>
@@ -91,7 +91,7 @@
                     </section>
                     <div class="admin-home-dashboard">
                     <section class="admin-home-panel color-surface-001 shape-rounded-lg" aria-labelledby="trend-title">
-                        <div class="admin-home-section-heading"><div><h2 id="trend-title">방문 추이</h2><p class="admin-home-note color-text-001">일별 활성 방문자 · 오늘 포함</p></div><div class="admin-home-periods ui-segment ui-segment--compact color-surface-000 shape-capsule" role="group" aria-label="방문 추이 기간"><button type="button" class="ui-button ui-segment__option color-theme shape-capsule" data-trend-days="7" aria-pressed="true">7일</button><button type="button" class="ui-button ui-segment__option color-type000 shape-capsule" data-trend-days="30" aria-pressed="false">30일</button><span class="ui-segment__indicator color-surface-002 shape-capsule" aria-hidden="true"></span></div></div>
+                        <div class="admin-home-section-heading"><div><h2 id="trend-title">방문 추이</h2><p class="admin-home-note color-text-001">일별 활성 방문자 · 오늘 포함</p></div><div class="admin-home-periods ui-segment ui-segment--compact color-surface-000 shape-capsule" role="group" aria-label="방문 추이 기간"><button type="button" class="ui-button ui-segment__option color-text-selectable color-disabled shape-capsule" data-trend-days="7" aria-pressed="true">7일</button><button type="button" class="ui-button ui-segment__option color-text-selectable color-disabled shape-capsule" data-trend-days="30" aria-pressed="false">30일</button><span class="ui-segment__indicator color-surface-002 shape-capsule" aria-hidden="true"></span></div></div>
                         <div class="admin-home-chart-heading"><span id="trend-range" class="color-text-001">조회 대기 중</span><span class="color-text-001">단위: 명</span></div>
                         <svg id="admin-traffic-chart" class="admin-home-chart" viewBox="0 0 700 210" role="img" aria-labelledby="chart-title chart-description"><title id="chart-title">최근 7일 활성 방문자</title><desc id="chart-description">날짜별 정확한 값은 아래 데이터 표에서 확인할 수 있습니다.</desc></svg>
                         <details class="admin-home-table-details"><summary>날짜별 데이터 보기</summary><div class="admin-home-table-scroll"><table class="admin-home-table"><caption class="color-text-001">일별 활성 방문자 · 한국 시간</caption><thead><tr><th scope="col">날짜</th><th scope="col">활성 방문자</th></tr></thead><tbody id="admin-traffic-rows"></tbody></table></div></details>
@@ -100,7 +100,7 @@
                         <noscript><p class="color-text-001">통계 새로고침과 기간 전환에는 JavaScript가 필요합니다.</p></noscript>
                     </section>
                     <section class="admin-home-section" aria-labelledby="errors-title">
-                        <div class="admin-home-section-heading"><h2 id="errors-title">오류 요약</h2><button id="admin-errors-refresh" type="button" class="ui-button color-type000 shape-capsule admin-home-record-link">오류 새로고침</button></div>
+                        <div class="admin-home-section-heading"><h2 id="errors-title">오류 요약</h2><button id="admin-errors-refresh" type="button" class="ui-button ui-control--disabled color-disabled color-type000 shape-capsule admin-home-record-link">오류 새로고침</button></div>
                         <dl class="admin-home-metrics admin-home-metrics--errors">
                             <div class="ui-stat admin-home-metric color-surface-001 shape-rounded-lg"><dt class="ui-stat__label color-text-001">오류 발생</dt><dd class="ui-stat__value"><span id="admin-error-count">—</span><span class="admin-home-unit">건</span></dd><dd class="admin-home-comparison color-text-001">수집된 오류 기준</dd></div>
                             <div class="ui-stat admin-home-metric color-surface-001 shape-rounded-lg"><dt class="ui-stat__label color-text-001">오류 그룹</dt><dd class="ui-stat__value"><span id="admin-error-groups">—</span><span class="admin-home-unit">종</span></dd><dd class="admin-home-comparison color-text-001">같은 유형을 하나로 묶은 수</dd></div>

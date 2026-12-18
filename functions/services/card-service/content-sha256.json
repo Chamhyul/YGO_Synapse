@@ -8,7 +8,7 @@
   "routes/cardCatalog.js": "387ca74c3c776c23cee7bbbe256cccf71ceff1589fe8f439bb83356a33b3580a",
   "routes/cardImageSearch.js": "456577ff216e8bf64a80303c4cef10c355115bd8b8aa7537f11aa97309285c52",
   "routes/cardInfo.js": "9806f1df723ab9771ef02b822e73af630280be0d74e7239dd9a2b8672bfce010",
-  "routes/illustrationDelivery.js": "20db04cd2151c842fb031310f63f175f1c58379b306c357a7964215f34a90a66",
+  "routes/illustrationDelivery.js": "e99f999fbe085db10c8d48f619d0d433d58d6788c27ce73c4bdebe7f8c41df37",
   "routes/pack.js": "0d230318b809372116a25bb9e29d8fcb3549fd1cc3bbe9b33d1a12aa290b6a54",
   "schedules/autoCrawler.js": "4ed365010d3410c85204cde6bfaa805d85f4f0a057a2021cedd43bd381a49b83",
   "scrapers/cardScraper.js": "474835dfe9dd0454e15fe361beb935c7a04896711bfb39efcedd64b832a48f49",
@@ -30,7 +30,8 @@
   "services/cardService.js": "0b8735f2f273d5c0cf54985eeb9be2601c6d7de28c79fab53e5f9ee90738a16e",
   "services/cardWriteService.js": "030fa68a943b11d87d37247487b68a7968770ea07b2b3315a85ac8ff93dce52b",
   "services/draw2CardClassifierService.js": "e192df23614bbf703ff2cb4a14f05f2a86f96199b03e4c02d1f5345eedb24d4a",
-  "services/illustrationDelivery.js": "c323fb89cfa756ec5d2741a5aa2124738f3f94b65098cebd8f141ce677384d39",
+  "services/illustrationAccess.js": "7bafe58cb3218a06e3678640c980159da25411967fcc7fce692c61b6b6426278",
+  "services/illustrationDelivery.js": "07bb5669e4162a80203e146ab9ad05437036029388863c0db467efc219bd2b7e",
   "services/packService.js": "3f7854c2dea241d4963bfe40730e1264e03b37562b62c506c2e5d414266382b1",
   "services/publicCardContract.js": "0c02ebe965cdb97edae6e9a223217fb11e150876a9d484fbe26281d2171876f7",
   "services/publicCardReadApi.js": "f9d5979a8bf229be962555e7a0989c2e935b59be50b04542fd13d98d9204c1f4",
@@ -54,6 +55,6 @@
   "services/supabaseCatalogJobs.js": "7467b1ef5df5383f7b1eff243ab7fdeceed64599e1be0f6ccdea6ea879fbfac3",
   "services/publicReadTransport.js": "e0fdb07528b4b162ba50cfe167dd2b4a175b36de3e934384f71589357fdb974f",
   "utils/auth.js": "23244133800df5b159db936a5d44af8c547a1785d549dbd32140454368f5232c",
-  "manifest.json": "294863335ca1b27ea7b22679c0043c7a435af477a9df4d506b125dec94097b6d",
-  "release.json": "1f56664f02e18805a3a8cc68fa2ea05bc6d71c8c5698ea822e21af9dd21a31e3"
+  "manifest.json": "94258028fd612bb8319cc65cf66f0afaf4990f1247c9ea18c644bdf20c4c295a",
+  "release.json": "a264cad622cca63d290dee335ec2b3be97edb433ab33d1dc12cebf04dab5dbc9"
 }

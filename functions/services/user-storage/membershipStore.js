@@ -12,7 +12,7 @@ const invalidState = () => fail('USER_STORAGE_INVALID_MEMBERSHIP_STATE', '멤버
 const invalidMembership = () => fail('USER_STORAGE_INVALID_MEMBERSHIP', '멤버십 저장 형식이 올바르지 않습니다.');
 const expired = () => fail('MEMBERSHIP_VERIFICATION_EXPIRED', '인증이 만료되었거나 이미 사용되었습니다. 다시 인증해 주세요.');
 const hashPattern = /^[a-f0-9]{64}$/;
-const redirects = new Set(['https://ygo-synapse.web.app/', 'http://localhost:5005/']);
+const { DISCORD_REDIRECTS: redirects } = require('../../config/discordRedirects');
 const validTime = value => Number.isSafeInteger(value) && value >= 0;
 
 function fields(value, required, optional = []) {
