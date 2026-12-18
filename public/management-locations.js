@@ -1013,7 +1013,7 @@
         if (status.textContent !== message) status.textContent = message;
         status.hidden = loading || !user || !message;
 
-        if (!ready) footer.hidden = true;
+        if (!ready) footer.hidden = Boolean(user || loading);
         const nextRevision = ready ? backend.inventoryState.revision : null;
         if (revision === nextRevision && nextLocations.length === locations.length &&
             nextLocations.every((l,i) => l.id === locations[i].id && l.name === locations[i].name &&

@@ -6,7 +6,7 @@ function fixture(){
  const context=vm.createContext({
   console,Map,UserStore:{user:{uid:'synthetic-A'},isUserDataSyncDone:true},UIStore:{mode:'add'},
   AppBackend:{syncOnboarding(value){synced.push(JSON.parse(JSON.stringify(value)));return Promise.resolve();}},
-  localStorage:{getItem:key=>records.get(key)??null,setItem(key,value){if(blocked)throw Error('QUOTA');records.set(key,value);}},
+  localStorage:{getItem:key=>records.get(key)??null,removeItem:key=>records.delete(key),setItem(key,value){if(blocked)throw Error('QUOTA');records.set(key,value);}},
   document:{documentElement:{classList:{contains:()=>false}}},window:{},saveUserSetting(){},
  });
  vm.runInContext(fs.readFileSync(require.resolve('../public/onboarding.js'),'utf8'),context);
@@ -99,4 +99,55 @@ test('홈의 원본 입력 노드와 요약을 데모에서 분리하고 종료�
  assert.equal(input.value,'작성 중');
  assert.equal(nodes.get('#home-auth-content .ui-stat-grid'),summary);
  assert.equal(f.synced.length,0);
+});
+
+const guestKey='ygo_onboarding_done:pending-guest';
+test('임시 완료는 유효한 화면만 병합하고 저장 응답에서 확인한 항목만 지운다',async()=>{
+ const f=fixture(),now=Date.now();
+ const fresh={owner:null,expiresAt:now+60000};
+ f.records.set(guestKey,JSON.stringify({home:fresh,location:fresh,other:fresh,move:{owner:null,expiresAt:now-1}}));
+ let sent;
+ f.context.AppBackend.syncOnboarding=async patch=>{
+  sent={...patch};
+  return {success:true,onboarding:{home:true,inventory:true}};
+ };
+ await f.manager.restore({home:false,inventory:true});
+ assert.deepEqual(sent,{home:true,inventory:true,location:true});
+ assert.deepEqual(JSON.parse(f.records.get(guestKey)),{location:{...fresh,owner:'synthetic-A'}});
+ assert.equal(f.manager.isPageDone('location'),true);
+ assert.equal(JSON.parse(f.records.get('ygo_onboarding_done:supabase:synthetic-A')).location,undefined);
+ f.context.AppBackend.syncOnboarding=async patch=>({success:true,onboarding:patch});
+ await f.manager.restore({home:true,inventory:true});
+ assert.equal(f.records.has(guestKey),false);
+ assert.equal(f.manager.isPageDone('location'),true);
+});
+test('저장 실패 후 다른 계정에 전달하지 않고 원래 계정의 미전송 완료도 만료된다',async()=>{
+ const f=fixture(),now=Date.now();
+ f.context.Date={now:()=>now};
+ f.records.set(guestKey,JSON.stringify({add:{owner:null,expiresAt:now+3600000}}));
+ f.context.AppBackend.syncOnboarding=async()=>{throw Error('offline');};
+ await f.manager.restore({});
+ assert.equal(f.manager.isPageDone('add'),true);
+ f.context.UserStore.user={uid:'synthetic-B'};
+ let sent;
+ f.context.AppBackend.syncOnboarding=async patch=>{sent={...patch};return {success:true,onboarding:patch};};
+ await f.manager.restore({search:true});
+ assert.deepEqual(sent,{search:true});
+ assert.equal(f.manager.isPageDone('add'),false);
+ f.context.Date.now=()=>now+3599999;
+ f.context.UserStore.user={uid:"synthetic-A"};
+ assert.equal(f.manager.isPageDone("add"),true);
+ f.context.Date.now=()=>now+3600000;
+ await f.manager.restore({});
+ assert.equal(f.manager.isPageDone('add'),false);
+ assert.equal(f.records.has(guestKey),false);
+});
+test('체험 계정은 비로그인 완료 정보를 가져가지 않는다',async()=>{
+ const f=fixture();
+ f.context.AppBackend.capabilities={guestOnboardingTransfer:false};
+ const json=JSON.stringify({home:{owner:null,expiresAt:Date.now()+60000}});
+ f.records.set(guestKey,json);
+ await f.manager.restore({});
+ assert.equal(f.records.get(guestKey),json);
+ assert.deepEqual(f.synced.at(-1),{});
 });

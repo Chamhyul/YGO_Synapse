@@ -191,6 +191,9 @@ function mountOnboardingPage(page, undo, example) {
         stage.style.height = '';
         const overview = find('#location-overview'), detail = find('#location-detail');
         const footer = replace('#manage-common-footer');
+        find('#manage-location-login').hidden = true;
+        find('#add-location').hidden = false;
+        enable(find('#add-location'));
         const list = find('#manage-location-list');
         list.replaceChildren();
         find('#manage-location-status').hidden = true;
@@ -563,7 +566,11 @@ function mountOnboardingPage(page, undo, example) {
         };
     }
     if (page === 'home') {
-        replace('#home-auth-content .ui-stat-grid');
+        if (!UserStore.user) {
+            replace('#home-auth-section');
+            find('#home-unauth-content').hidden = true;
+            find('#home-auth-content').hidden = false;
+        } else replace('#home-auth-content .ui-stat-grid');
         find('#total-cards').textContent = String(total);
         find('#kind-cards').textContent = String(kinds);
         const input = replace('#card-search');
@@ -698,22 +705,111 @@ const OnboardingManager = (() => {
         return pages;
     }
 
+    // 화면마다 완료 시점부터 1시간. 로그인한 계정의 영구 저장소와 분리한다.
+    const guestKey = STORAGE_KEY + ':pending-guest';
+    const guestTTL = 60 * 60 * 1000;
+    let guestFallback, expiryTimer;
+
+    function guestPages(change) {
+        const now = Date.now();
+        let stored = guestFallback;
+        if (stored === undefined) {
+            try { stored = localStorage.getItem(guestKey); } catch (_) {}
+        }
+        let parsed;
+        try { parsed = JSON.parse(stored || '{}'); } catch (_) {}
+        const pages = {};
+        for (const page of Object.keys(ONBOARDING_STEPS)) {
+            const entry = parsed?.[page];
+            if (Number.isSafeInteger(entry?.expiresAt) && entry.expiresAt > now &&
+                entry.expiresAt <= now + guestTTL && (entry.owner === null || typeof entry.owner === 'string')) {
+                pages[page] = entry;
+            }
+        }
+        change?.(pages);
+        const entries = Object.values(pages);
+        const next = entries.length ? JSON.stringify(pages) : null;
+        if (next !== (stored ?? null) || guestFallback !== undefined) {
+            try {
+                if (next) localStorage.setItem(guestKey,next);
+                else localStorage.removeItem(guestKey);
+                guestFallback = undefined;
+            } catch (_) { guestFallback = next; }
+        }
+        window.clearTimeout?.(expiryTimer);
+        if (entries.length) expiryTimer = window.setTimeout?.(()=>guestPages(),
+            Math.min(...entries.map(entry=>entry.expiresAt))-now);
+        return pages;
+    }
+    guestPages();
+    window.addEventListener?.('storage', event => {
+        if (event.key === guestKey || event.key === null) guestPages();
+    });
+
+    function syncPages(merged) {
+        const uid = userId(), backend = globalThis.AppBackend;
+        if (!uid || !backend?.syncOnboarding) return;
+        const claimed = {};
+        if (backend.capabilities?.guestOnboardingTransfer !== false && globalThis.location?.pathname !== '/demo') {
+            guestPages(pages => {
+                for (const [page,entry] of Object.entries(pages)) {
+                    if (entry.owner === null) entry.owner = uid;
+                    if (entry.owner === uid) claimed[page] = entry.expiresAt;
+                }
+            });
+        }
+        const patch = {...merged};
+        for (const page of Object.keys(claimed)) patch[page] = true;
+        return backend.syncOnboarding(patch).then(result => {
+            if (userId() !== uid || !result?.success || !result.onboarding) return;
+            const confirmed = {};
+            guestPages(pages => {
+                for (const [page,expiry] of Object.entries(claimed)) {
+                    if (pages[page]?.owner !== uid || pages[page].expiresAt !== expiry ||
+                        result.onboarding[page] !== true) continue;
+                    confirmed[page] = true;
+                    delete pages[page];
+                }
+            });
+            if (Object.keys(confirmed).length) writePages({...getDonePages(),...confirmed});
+        }).catch(()=>{}); // 연결 복구 또는 다음 로그인 때 같은 계정으로 재시도한다.
+    }
+    window.addEventListener?.('online', () => {
+        if (userId() && UserStore.isUserDataSyncDone && Object.values(guestPages()).some(e=>e.owner===userId())) {
+            syncPages(getDonePages());
+        }
+    });
+
     function restore(value) {
+        if (!userId()) return;
         const local = getDonePages(), server = cleanPages(value);
         const merged = { ...local, ...server };
         writePages(merged);
-        if (userId()) globalThis.AppBackend?.syncOnboarding?.(merged).catch(() => {});
+        return syncPages(merged);
     }
 
     function markPageDone(page) {
-        if (!userId() || owner !== userId()) return;
+        if (owner !== userId()) return;
+        if (!owner) {
+            guestPages(pages=>{ pages[page] = {owner:null,expiresAt:Date.now()+guestTTL}; });
+            return;
+        }
         const done = writePages({ ...getDonePages(), [page]: true });
-        if (typeof saveUserSetting === 'function') saveUserSetting('onboarding', done);
+        if (Object.values(guestPages()).some(entry=>entry.owner === owner)) {
+            // 이전 전송이 처리 중일 때 다른 화면의 완료가 서버 값을 되돌리지 않게 한다.
+            syncPages(done);
+        } else if (typeof saveUserSetting === 'function') saveUserSetting('onboarding', done);
     }
 
-    function isPageDone(page) { return getDonePages()[page] === true; }
+    function isPageDone(page) {
+        return (userId() && getDonePages()[page] === true) || guestPages()[page]?.owner === userId();
+    }
 
     function resetAllPages() {
+        guestPages(pages=>{
+            for (const page of Object.keys(pages)) if (pages[page].owner === userId()) delete pages[page];
+        });
+        if (!userId()) return;
         const cleared = writePages(Object.fromEntries(Object.keys(ONBOARDING_STEPS).map(page => [page, false])));
         if (userId() && typeof saveUserSetting === 'function') saveUserSetting('onboarding', cleared);
     }
@@ -788,7 +884,7 @@ const OnboardingManager = (() => {
                     <button type="button" class="onboarding-btn-next ui-button color-theme shape-rounded002">다음</button>
                 </div>
             </div>`;
-        tooltip.querySelector('.onboarding-btn-skip').onclick = () => stop(true);
+        tooltip.querySelector('.onboarding-btn-skip').onclick = () => stop(Boolean(owner));
         tooltip.querySelector('.onboarding-btn-prev').onclick = () => showStep(currentStepIndex - 1);
         tooltip.querySelector('.onboarding-btn-next').onclick = () => {
             if (currentStepIndex + 1 < steps.length) showStep(currentStepIndex + 1);
@@ -929,7 +1025,8 @@ const OnboardingManager = (() => {
 
     async function start(page, force = false) {
         if (!force && globalThis.location?.pathname === '/demo') return;
-        if (!userId() || !UserStore.isUserDataSyncDone || UIStore.mode !== page || !Object.hasOwn(ONBOARDING_STEPS,page)) return;
+        if (!userId() && (!force || globalThis.AppBackend?.restoringSession)) return;
+        if (!UserStore.isUserDataSyncDone || UIStore.mode !== page || !Object.hasOwn(ONBOARDING_STEPS,page)) return;
         if (!force && (pending || isActive || isPageDone(page) || document.activeElement?.matches('input:not([type=radio]):not([type=checkbox]), textarea, [contenteditable="true"]'))) return;
         if (document.querySelector('.modal:not([hidden]).open, #location-actions:not([hidden]), #stock-popup:not([hidden]), #location-detail .is-editing, #location-detail .is-moving, dialog[open], .ui-overlay__panel:not([hidden])[aria-modal="true"], #location-edit-sheet:not([hidden]), #location-input-overlay:not([hidden]), #mobile-entry-bottom-sheet:not([hidden]), #mobile-search-overlay:not([hidden])')) return;
         if (!sample || sample.page !== page) {
@@ -980,6 +1077,10 @@ const OnboardingManager = (() => {
         window.addEventListener('scroll', updateOverlayHighlight, true);
         currentPage = page;
         steps = ONBOARDING_STEPS[page];
+        if (!owner && page === 'home') {
+            steps = steps.map(step => step[0] === '#auth-capsule-btn'
+                ? [step[0],'로그인','로그인하면 보유 카드를 저장하고 다른 기기에서도 확인할 수 있습니다.'] : step);
+        }
         if (sample.result) {
             const [binderCount,deckCount] = sample.result.counts;
             steps = steps.map(step => step[3] !== 'result' ? step : [

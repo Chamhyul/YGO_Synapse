@@ -188,7 +188,8 @@ html:not(.is-mobile-device) [data-onboarding-sample] .filter-trigger-btn.active-
   translate: -2px 0;
 }
 
-body:not(:has(#auth-capsule-btn.is-logged-in)) .onboarding-replay { display: none; }
+/* 비로그인 위치 탭에서는 사용법만 표시한다. */
+#app-page-manage:has(#manage-location-login:not([hidden])) #add-location:disabled { display: none; }
 
 .onboarding-active .onboarding-center:not([hidden]) {
   display: flex;

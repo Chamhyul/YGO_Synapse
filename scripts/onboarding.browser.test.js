@@ -190,3 +190,82 @@ for (const mobile of [false,true]) {
         assert.ok(result.restored);
     });
 }
+
+for (const mobile of [false,true]) {
+    test((mobile?'모바일':'데스크톱')+' 비로그인 사용법은 수동으로 열리고 계정 저장 확인 후 임시 기록을 지운다', async browser => {
+        const page = await browser.newPage(mobile ? require('playwright').devices['iPhone 13'] : {viewport:{width:1280,height:720}});
+        page.setDefaultTimeout(5000);
+        const root = path.resolve(__dirname,'../public');
+        const key = 'ygo_onboarding_done:pending-guest';
+        const read = () => page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
+        let release;
+        const hold = new Promise(resolve=>{ release=resolve; });
+        const patches = [];
+        await page.addInitScript(()=>{
+            const app = {name:'[DEFAULT]',options:{}};
+            const auth = {currentUser:null,onAuthStateChanged(fn){ this.notify=fn; queueMicrotask(()=>fn(null)); }};
+            window.firebase = {apps:[app],app:()=>app,auth:()=>auth,appCheck:()=>({activate(){},getToken:async()=>({token:'synthetic'})})};
+            firebase.appCheck.ReCaptchaEnterpriseProvider = class {};
+            window.testLogin = () => {
+                auth.currentUser = {uid:'test-owner',providerData:[],getIdToken:async()=>'synthetic',getIdTokenResult:async()=>({claims:{}})};
+                auth.notify(auth.currentUser);
+            };
+        });
+        await page.route('**/*',async route=>{
+            const url = new URL(route.request().url());
+            if (url.origin!=='https://localhost') return route.abort();
+            if (url.pathname==='/api/v2/environment') return route.fulfill({json:{environment:'local',authMode:'firebase'}});
+            if (url.pathname==='/api/v2/registration') return route.fulfill({json:{success:true,registered:true,initialData:{
+                success:true,practiceOnboarding:true,profile:{userId:'test-owner',nickname:'테스트',revision:'1'},
+                items:[],locations:[],generation:'1',preferences:{onboarding:{home:false,inventory:true}}
+            }}});
+            if (url.pathname==='/api/v2/preferences') {
+                const patch=route.request().postDataJSON();
+                if (patch.onboarding) { patches.push(patch.onboarding); await hold; }
+                return route.fulfill({json:{success:true,preferences:patch}});
+            }
+            const file=path.join(root,url.pathname==='/'?'index.html':url.pathname);
+            return file.startsWith(root+path.sep) && fs.statSync(file,{throwIfNoEntry:false})?.isFile()
+                ? route.fulfill({path:file}) : route.abort();
+        });
+        await page.goto('https://localhost/');
+        await page.waitForFunction(()=>window.isAuthInitialized);
+        const home = page.locator(mobile?'.onboarding-mobile-help':'.search-header-row .help-trigger-btn');
+        const finish = async () => {
+            await page.locator('.onboarding-btn-next').waitFor();
+            await page.evaluate(()=>{
+                for (const step of ONBOARDING_STEPS[UIStore.mode]) document.querySelector('.onboarding-btn-next').click();
+            });
+        };
+        await home.click();
+        await page.locator('.onboarding-btn-skip').click();
+        assert.equal(await read(),null);
+        await home.click();
+        const before = await page.evaluate(()=>Date.now());
+        await finish();
+        const after = await page.evaluate(()=>Date.now());
+        const {expiresAt} = (await read()).home;
+        assert.ok(expiresAt >= before + 3600000 && expiresAt <= after + 3600000);
+        assert.ok(await page.locator('#home-unauth-content').isVisible());
+        await page.evaluate(()=>switchToMode('location',true));
+        await page.waitForTimeout(600);
+        assert.equal(await page.locator('.onboarding-tooltip').count(),0);
+        await page.locator('#manage-common-footer .onboarding-replay').click();
+        await finish();
+        assert.ok(await page.locator('#manage-location-login').isVisible());
+        assert.deepEqual(Object.keys(await read()).sort(),['home','location']);
+        await page.reload();
+        await page.waitForFunction(()=>window.isAuthInitialized);
+        const saving = page.waitForRequest(r=>r.url().endsWith('/preferences') && r.postDataJSON()?.onboarding);
+        await page.evaluate(()=>testLogin());
+        try {
+            await saving;
+            await page.waitForTimeout(450);
+            assert.equal(await page.locator('.onboarding-tooltip').count(),0);
+            assert.equal((await read()).location.owner,'test-owner');
+            assert.deepEqual(patches,[{home:true,location:true,inventory:true}]);
+        } finally { release(); }
+        await page.waitForFunction(k=>localStorage.getItem(k)===null,key);
+        assert.equal(await page.evaluate(()=>OnboardingManager.isPageDone('location')),true);
+    });
+}

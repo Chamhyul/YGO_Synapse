@@ -26,7 +26,7 @@
     <script src="backend/inventory-state.js?v=20261211-artwork-v2" defer></script>
     <script id="card-autocomplete-matching" src="card-name-autocomplete.js?v=20261209-shared-priority" defer></script>
     <script src="inquiries.js?v=3" defer></script>
-    <script src="backend/supabase.js?v=20261218-inquiries" defer></script>
+    <script src="backend/supabase.js?v=20261218-guest-help" defer></script>
     <!-- 기존 OAuth 복귀 주소는 유지하고, 팝업만 일반 앱 부팅 전에 분리한다. -->
     <script>
         (function () {
@@ -287,7 +287,7 @@
     <link rel="stylesheet" href="styles/notice-preview.css?v=20261218-inquiries">
     <link rel="stylesheet" href="styles/illustration-picker.css?v=20261216-location-csv">
     <link rel="stylesheet" href="styles/documents.css?v=20261125-shared-css">
-    <link rel="stylesheet" href="styles/onboarding.css?v=20261218-tour-examples">
+    <link rel="stylesheet" href="styles/onboarding.css?v=20261218-guest-help">
     <link rel="stylesheet" href="/styles/keyboard-focus.css?v=20261215-stock-filled">
     <!-- /local-preview:styles -->
     <script src="/keyboard-focus.js?v=20261212-auto-location-button" defer></script>
@@ -596,11 +596,11 @@
                                     <dd id="kind-cards" class="ui-stat__value color-text-theme">0</dd>
                                 </div>
                             </dl>
-                            <button type="button" class="ui-button ui-button--text color-text-002 help-trigger-btn onboarding-mobile-help" onclick="handleHelpClick()">
-                                <i class="help-trigger-icon" aria-hidden="true">help</i>
-                                <span>사용법</span>
-                            </button>
                         </section>
+                        <button type="button" class="ui-button ui-button--text color-text-002 help-trigger-btn onboarding-mobile-help" onclick="handleHelpClick()">
+                            <i class="help-trigger-icon" aria-hidden="true">help</i>
+                            <span>사용법</span>
+                        </button>
                     </div>
 
                         <!-- [FAQ & 보관 팁 세그먼트 섹션] 로그인/비로그인 공통 노출 -->
@@ -2790,7 +2790,7 @@
     </section>
 
     <script src="feedback.js?v=20261125-ui-standardization" defer></script>
-    <script src="onboarding.js?v=20261218-tour-examples" defer></script>
+    <script src="onboarding.js?v=20261218-guest-hour" defer></script>
     <script src="illustration-images.js?v=20261216-location-csv" defer></script>
     <script src="illustration-picker.js?v=20261216-management-cleanup" defer></script>
     <script src="photo-card-geometry.js?v=1" defer></script>
@@ -2815,7 +2815,7 @@
     <script src="discord-popup.js?v=4" defer></script>
     <script src="registration-lookup.js?v=20261205-catalog-identity" defer></script>
     <script src="script.js?v=0.40.0-onboarding-grid" defer></script>
-    <script src="management-locations.js?v=20261216-semantics" defer></script>
+    <script src="management-locations.js?v=20261218-guest-help" defer></script>
   <template id="manage-location-card">
       <li class="manage-location-card color-surface-001 shape-rounded003 shadow-medium">
           <span class="manage-location-card__icon color-surface-002 color-text-theme shape-rounded002" aria-hidden="true">

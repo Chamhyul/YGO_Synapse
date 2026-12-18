@@ -909,6 +909,7 @@ const client=(()=>{
   store.root.session.phase='presenting';
   measureLoginStage('inventory_receive',()=>receive(value),'getUserData');
   const endRender=root.YgoLoginTiming?.current()?.begin('render');
+  if(UserStore.user?.uid!==user.uid && typeof OnboardingManager !== 'undefined' && OnboardingManager.isActive?.())OnboardingManager.stop();
   UserStore.user=user;
   if(firebaseUser && typeof AutoLogoutManager!=='undefined' && AutoLogoutManager.start()===false)return;
   window.isAuthInitialized=true;UserStore.isInitialSyncDone=true;UserStore.isUserDataSyncDone=true;UserStore.inventorySyncStatus='ready';UserStore.settings.hideMembershipVerify=state.preferences.hideMembershipVerify!==false;
@@ -1938,8 +1939,11 @@ function syncOnboarding(value) {
  onboardingSync = onboardingSync.catch(()=>{}).then(()=>{
   if(token!==client.state.token || epoch!==client.store.root.session.epoch)return;
   const saved=client.state.preferences.onboarding || {};
-  if(Object.keys(patch).every(key=>saved[key]===patch[key]))return {success:true};
-  return client.dispatch('updateUserSettings',{}, {settings:{onboarding:patch}});
+  if(Object.keys(patch).every(key=>saved[key]===patch[key]))return {success:true,onboarding:saved};
+  return client.dispatch('updateUserSettings',{}, {settings:{onboarding:patch}}).then(result=>{
+   if(token!==client.state.token || epoch!==client.store.root.session.epoch)return {pending:true};
+   return {...result,onboarding:client.state.preferences.onboarding || {}};
+  });
  });
  return onboardingSync;
 }
@@ -2059,6 +2063,7 @@ root.AppBackend = Object.freeze({
  get restoringSession(){return restoringSession;},
  capabilities: Object.freeze({
   notices: true,
+  get guestOnboardingTransfer(){return !portfolioDemo && client.state.auth==='firebase';},
   get advertising(){return productionHost && client.state.auth==='firebase';},
   get accountLinking(){return productionHost && client.state.auth==='firebase';},
   get accountDeletion(){return productionHost && client.state.auth==='firebase';},
