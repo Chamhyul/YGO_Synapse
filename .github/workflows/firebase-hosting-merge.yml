@@ -83,11 +83,31 @@ jobs:
 
       - name: Deploy Firebase Functions
         if: steps.deploy_targets.outputs.functions == 'true'
-        # 폐기한 DB·작업은 재생성하지 않으며 SQL 시크릿을 함수 탐색에도 전달합니다.
         run: |
           mkdir -p functions/config
           gcloud secrets versions access latest --secret=ygo-supabase-production-ca > functions/config/supabase-ca.crt
           gcloud functions describe syncYoutubeMembershipCsvFromDrive --gen2 --region asia-northeast3 --project ygo-synapse --format=json | node scripts/prepare_functions_supabase_environment.cjs functions/.env.ygo-synapse
+          # CLI 자동 탐색은 운영 dotenv를 읽기 전에 실행되므로 작업 환경에서 명세를 먼저 생성한다.
+          (
+            cd functions
+            FUNCTIONS_MANIFEST_OUTPUT_PATH="$PWD/functions.yaml" ./node_modules/.bin/firebase-functions "$PWD"
+            node <<'JS'
+          const assert = require('node:assert/strict');
+          const { endpoints } = JSON.parse(require('node:fs').readFileSync('functions.yaml', 'utf8'));
+          const readers = key => Object.keys(endpoints).filter(name =>
+            endpoints[name].secretEnvironmentVariables?.some(secret => secret.key === key)).sort();
+          assert.equal(Object.keys(endpoints).length, 55);
+          assert.deepEqual(readers('ARTWORK_REVIEW_DATABASE_URL'), ['adminBackend', 'adminPages']);
+          for (const name of ['adminBackend', 'adminPages']) {
+            assert.equal(endpoints[name].availableMemoryMb, 512);
+            assert.equal(endpoints[name].concurrency, 4);
+          }
+          for (const key of ['ARTWORK_SIGNING_KEY', 'ARTWORK_EDGE_TOKEN']) {
+            assert.deepEqual(readers(key), ['getIllustration']);
+          }
+          assert.ok(readers('MEMBERSHIP_DRIVE_SUPABASE_URL').includes('processMembershipClaimsTask'));
+          JS
+          )
           npx firebase-tools@15.12.0 deploy --only functions --project ygo-synapse --non-interactive
           node scripts/reconcile_supabase_function_secrets.cjs --apply
 

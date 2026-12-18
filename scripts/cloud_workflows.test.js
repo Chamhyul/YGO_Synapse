@@ -31,6 +31,29 @@ test('각 자동 작업은 별도 단기 인증 설정을 사용하고 장기 �
   assert.equal(accounts.size, files.length);
 });
 
+test('운영 함수 배포 전에 검수 명세를 생성하고 시크릿 범위와 실행 설정을 검사한다', () => {
+  const job = workflows[0].jobs.build_and_deploy;
+  assert.equal(job.env.ARTWORK_REVIEW_ENABLED, '1');
+  const { run } = job.steps.find(step => step.name === 'Deploy Firebase Functions');
+  assert.match(run, /FUNCTIONS_MANIFEST_OUTPUT_PATH="\$PWD\/functions.yaml".*firebase-functions[\s\S]+deploy --only functions/);
+  const check = run.match(/node <<'JS'\n([\s\S]*?)\nJS\n/)[1];
+  const endpoints = Object.fromEntries(Array.from({length:51}, (_, i) => ['other' + i, {}]));
+  const secrets = (...keys) => ({secretEnvironmentVariables:keys.map(key => ({key}))});
+  for (const name of ['adminBackend', 'adminPages']) {
+    endpoints[name] = { ...secrets('ARTWORK_REVIEW_DATABASE_URL'), availableMemoryMb:512, concurrency:4 };
+  }
+  endpoints.getIllustration = secrets('ARTWORK_EDGE_TOKEN', 'ARTWORK_SIGNING_KEY');
+  endpoints.processMembershipClaimsTask = secrets('MEMBERSHIP_DRIVE_SUPABASE_URL');
+  const verify = () => vm.runInNewContext(check, { require: name => name === 'node:fs'
+    ? { readFileSync: () => JSON.stringify({endpoints}) } : require(name) });
+  verify();
+  endpoints.other0 = secrets('ARTWORK_REVIEW_DATABASE_URL');
+  assert.throws(verify);
+  endpoints.other0 = {};
+  endpoints.adminBackend.concurrency = 80;
+  assert.throws(verify);
+});
+
 test('단기 인증 설정이 빠지면 클라우드 인증·배포 전에 실패한다', () => {
   for (const workflow of workflows) {
     const job = Object.values(workflow.jobs)[0];
