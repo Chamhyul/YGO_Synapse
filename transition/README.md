@@ -110,7 +110,7 @@ Supabase Table Editor의 `catalog.artwork_sources`에서 CID·locale·official_c
 
 ## 검색·수집 계약
 
-- 팩 상세 `GET /api/v2/packs/{pid}/cards`는 요청에서 허용하는 Brotli 또는 gzip으로 동일한 JSON을 압축해 전송한다. 선호도가 같으면 Brotli를 사용한다. 로컬 5005 프록시는 브라우저가 허용하는 압축 형식을 전달하고, 원격 본문과 압축 헤더를 그대로 브라우저에 보낸다.
+- 팩 상세 `GET /api/v2/packs/{pid}/cards`는 브라우저가 허용하는 Brotli 또는 gzip을 사용하며 선호도가 같으면 Brotli를 사용한다. HTTPS 5005는 로컬 판본을 연결할 때 카드·팩·등록·보유 묶음에 일러스트 해시와 오버프레임 정보를 추가한 뒤 다시 압축한다. 배포본은 `transition/.env`의 `LOCAL_ARTWORK_RELEASE`와 `LOCAL_ARTWORK_HASH`로 선택하고, 교체 시 API 컨테이너를 다시 만든다.
 - 팩 등록표는 상세 페이지를 최대 두 건까지 미리 받는다. 페이지의 CID를 먼저 조회한 수록 목록과 대조하고, 카드 캐시와 등록표는 수록 순서대로 한 페이지씩 갱신한다. 팩 조회를 중단하면 남은 요청을 취소한다.
 - 팩 상세 API는 매 페이지에서 팩 수록 상태를 확인하고, 해당 페이지의 수록·변형·일러스트 출처·언어별 정보·레어도 조회를 한 SQL로 묶는다.
 
@@ -217,7 +217,7 @@ Firebase 모드의 브라우저는 `/api/v2/registration?includeUserData=true`�
 
 초기 자료의 `inventoryCatalogBatchVersion:1`은 `POST /api/v2/catalog/inventory-batches`를 지원한다는 표식이다. 본문은 `{locale,groups:[{index,cids}]}`이며 묶음1~4개·묶음당 CID1~25개·전체 CID 중복 금지·고유한0이상 안전 정수 index·기존16KiB 본문 한도를 적용한다. App Check를 먼저 검증하고 전체 입력이 유효해야 SQL을 실행한다. 응답은 `{success:true,groups:[{index,cards}]}`이며 각 cards는 기존25종 `inventoryOnly:true` 결과와 같다. 서버는 전체 최대100종을 기본 카드·통합 상세의 두 SQL로 읽고, 비활성 변형까지 포함한 레어도를 원래25종 묶음별로 나누어 정렬을 보존한다. SQL은 요청당 한 번에1개씩 실행하고 취소를 확인하면 다음 SQL을 시작하지 않는다. 브라우저는 HTTP 최대2개를 유지하고 전체 결과 검증 뒤 한 번 반영한다. 새 표식이 없는 API는 기존 경로를 사용하며 오류·429 뒤 자동으로 작은 요청을 보내지 않는다. SQL 쿼리 수는 최대4묶음당8개에서2개로 줄이며 HTTP·응답 계약과 보호 조건은 유지한다. 두 SQL은 같은 대여 연결에서 순차 실행하고 완료·오류·취소 후 반환한다. API 풀의 유휴 유지 시간은120초이며 TCP keepalive를 사용한다. 기존 최대4개·TLS·UID 트랜잭션 로컬 경계는 유지한다. 초기 자료의 `inventoryCatalogWireVersion:1`을 확인한 클라이언트만 `wireFormat:"shared-rarities-v1"`을 요청할 수 있다. 해당 응답은 `wireVersion:1`이며 레어도 배열을 묶음의 `rarities`에 한 번만 넣고 카드에서는 생략한다. 클라이언트는 검증 후 기존 카드 배열로 복원한다. 형식 미지정·기존 클라이언트의 응답은 그대로이고, 형식 오류는 다른 경로로 재시도하지 않는다.
 
-5005는 이 카탈로그 POST와 기존 카탈로그/가입 경로의 App Check 헤더를 고정 시험 API에 전달한다. 카탈로그 POST·초기 자료 GET은 원시 HTTPS 전송으로 압축 본문·길이·인코딩을 보존하고 Origin/본문 한도/redirect 거부/취소 정책은 유지한다. 프론트엔드는 원본 public을 새로고침해 읽지만 local-preview 서버 코드 변경은 후보 이미지와 실행 컨테이너 적용을 별도로 확인한다.
+5005는 카탈로그 POST와 가입 확인에 필요한 App Check 헤더를 고정 시험 API에 전달한다. 판본 정보를 추가하지 않는 압축 중계 대상은 원격 본문·길이·인코딩을 보존한다. Origin·본문 한도·redirect 거부·취소 정책은 유지한다. HTTPS 5005는 배포용 생성기로 같은 색인의 워커와 분할 파일을 제공한다. 원본 public 편집은 새로고침하고 마운트한 API 모듈 변경은 API를 다시 시작해 확인한다.
 
 초기 자료는 같은 UID·RLS·읽기 스냅샷 안에서 두 SELECT로 조회한다. 프로필/위치/설정과 일반 항목 행을 분리하며 식별자·수량 문자열/날짜/정렬 계약을 유지한다. 호환 집계는 같은 항목 행에서 BigInt 수량과 수록 ID 집합으로 계산해 추가 DB 집계를 하지 않는다. 초기 가입 GET과 bootstrap은 `no-store`를 보존한 gzip/Brotli 협상을 지원한다. 가입 GET의 Firebase ID 토큰과 App Check 검증은 독립 실행하되 둘 다 통과해야 자료를 조회한다. 현재 계정 권한 조회는 자료 조회 뒤에 유지한다.
 

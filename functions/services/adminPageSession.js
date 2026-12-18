@@ -68,10 +68,10 @@ async function renderAdminDocument({ template, source: preparedSource, pathname,
     if (overframesEnabled) {
       $('.admin-sidebar-links, .admin-bottom-nav').each((_, menu) => {
         const mobile = $(menu).hasClass('admin-bottom-nav');
-        const link = $('<a>').attr({ href: OVERFRAMES_PATH, 'aria-label': '오버프레임 검수',
+        const link = $('<a>').attr({ href: OVERFRAMES_PATH, 'aria-label': '일러스트 검수',
           class: 'ui-button app-navi-item color-navi app-navi-item--' + (mobile ? 'mobile' : 'sidebar') });
         link.append($('<i>').attr({ class: 'material-icons app-navi-item__icon', 'aria-hidden': 'true' }).text('collections'),
-          $('<span>').attr('class', 'app-navi-item__label').text(mobile ? 'OF 검수' : '오버프레임 검수'));
+          $('<span>').attr('class', 'app-navi-item__label').text(mobile ? '검수' : '일러스트 검수'));
         if (pathname === OVERFRAMES_PATH) link.addClass('active').attr('aria-current', 'page');
         const anchor = $(menu).find('a[href="/admin/cards"]');
         if (anchor.length) anchor.after(link);
@@ -202,6 +202,12 @@ function createAdminPageHandler({ auth, store, template, getErrorSummary, getTra
     const errorApi = pathname === '/admin/api/errors' || pathname === '/admin/api/traffic';
     const getSummary = pathname === '/admin/api/traffic' ? getTrafficSummary : getErrorSummary;
     const overframeApi = pathname === '/admin/api/overframes';
+    const reviewMedia = pathname.startsWith('/admin/overframe-media/');
+    const reviewMonitor = pathname === '/admin/api/overframes/monitor';
+    if (reviewMedia || reviewMonitor) {
+      if (!overframeReview) return res.status(404).send('');
+      if (req.method !== 'GET') return res.status(405).send('');
+    }
     if ((overframeApi || pathname === OVERFRAMES_PATH) && !overframeReview) return res.status(404).send('페이지를 찾을 수 없습니다.');
     if (overframeApi && !['GET', 'POST'].includes(req.method)) return res.status(405).json({ success: false });
     const noticeApi = pathname === '/admin/api/notices' || pathname === '/admin/api/notices/preview';
@@ -219,7 +225,7 @@ function createAdminPageHandler({ auth, store, template, getErrorSummary, getTra
           || !String(req.headers['content-type'] || '').toLowerCase().startsWith('application/json')) {
         return res.status(403).json({ success: false, code: 'ADMIN_REQUEST_REJECTED' });
       }
-    } else if (!errorApi && !auditApi && !noticeApi && !membershipApi && !overframeApi && !PAGES.has(pathname)) return res.status(404).send('페이지를 찾을 수 없습니다.');
+    } else if (!errorApi && !auditApi && !noticeApi && !membershipApi && !overframeApi && !reviewMedia && !reviewMonitor && !PAGES.has(pathname)) return res.status(404).send('페이지를 찾을 수 없습니다.');
     else if (!['GET', 'HEAD'].includes(req.method)) return res.status(405).send('허용되지 않는 요청입니다.');
     let activityIdentity;
     try {
@@ -296,6 +302,12 @@ function createAdminPageHandler({ auth, store, template, getErrorSummary, getTra
         return res.status(outcome.result.code).json(outcome.result.body);
       }
       const processRequest = async () => {
+      if (reviewMedia || reviewMonitor) {
+        if (!await checkedSession(req)) return res.status(401).send('');
+        if (reviewMonitor) return res.json({success:true,monitor:await overframeReview.monitor()});
+        const image = await overframeReview.media(pathname);
+        return image ? res.type(image.type).send(image.bytes) : res.status(404).send('');
+      }
       if (overframeApi) {
         const access = await checkedSession(req);
         if (!access) return res.status(401).json({ success: false });

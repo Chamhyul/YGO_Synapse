@@ -40,7 +40,13 @@ function requireFields(object, fields) {
 }
 
 function prepare(input, hosting) {
-  requireFields(input, ['apiImageDigest', 'jobImageDigest', 'discordClientId', 'discordGuildId', 'secretVersions']);
+  requireFields(input, ['apiImageDigest', 'jobImageDigest', 'discordClientId', 'discordGuildId', 'secretVersions',
+    ...(Object.hasOwn(input,'artwork') ? ['artwork'] : [])]);
+  if (Object.hasOwn(input,'artwork')) {
+    requireFields(input.artwork,['manifestHash','reviewEnabled']);
+    if (typeof input.artwork.reviewEnabled!=='boolean' || !/^[0-9a-f]{64}$/.test(input.artwork.manifestHash))
+      throw Error('검증된 일러스트 매니페스트 해시가 필요합니다.');
+  }
   requireFields(input.secretVersions, [...Object.keys(apiSecrets), ...Object.keys(jobSecrets), 'SUPABASE_CA_CERTIFICATE']);
   if ([input.discordClientId, input.discordGuildId].some(id => typeof id !== 'string' || !/^\d{17,20}$/.test(id))) {
     throw Error('운영 Discord 앱과 서버 ID를 확인해 주세요.');
@@ -99,6 +105,10 @@ function prepare(input, hosting) {
             SUPABASE_PROJECT_REF: supabase,
             TRANSITION_ALLOWED_ORIGINS: `${origin},https://${project}.firebaseapp.com,https://ygosynapse.com`,
             TRANSITION_ARTWORK_BUCKET: 'ygo-synapse-transition-artworks',
+            ...(input.artwork ? {
+              TRANSITION_ARTWORK_MANIFEST_OBJECT:'system/illustrations/v2/'+input.artwork.manifestHash+'.json',
+              ARTWORK_REVIEW_ENABLED:input.artwork.reviewEnabled?'1':'0',
+            } : {}),
             TRANSITION_DISCORD_REDIRECT_URI: origin + '/',
             DISCORD_CLIENT_ID: input.discordClientId,
             DISCORD_GUILD_ID: input.discordGuildId,

@@ -1,0 +1,11 @@
+**
+!transition/api/package.json
+!transition/api/package-lock.json
+!transition/api/supabase-ca.crt
+!operations/artwork-intake/*.cjs
+operations/artwork-intake/*.test.cjs
+operations/artwork-intake/*.integration.cjs
+operations/artwork-intake/prepare-cloud.cjs
+!operations/wifi-preview/match-overframes.cjs
+!public/vendor/opencv.js
+!functions/services/artworkObjects.js

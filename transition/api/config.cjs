@@ -7,6 +7,8 @@ function configuration(env = process.env) {
   const production = environment === 'production';
   const artworkManifestObject = env.TRANSITION_ARTWORK_MANIFEST_OBJECT;
   const artworkLocalDirectory = env.TRANSITION_ARTWORK_LOCAL_DIR;
+  const artworkReviewEnabled = env.ARTWORK_REVIEW_ENABLED === '1';
+  if (artworkReviewEnabled && !artworkManifestObject && !artworkLocalDirectory) throw Error('ARTWORK_BASE_REQUIRED');
   if (artworkManifestObject && (!env.TRANSITION_ARTWORK_BUCKET || !artworkManifestHash(artworkManifestObject))) {
     throw Error('일러스트 매니페스트의 버킷과 해시 경로를 확인해 주세요.');
   }
@@ -47,7 +49,7 @@ function configuration(env = process.env) {
     redirectUri:env.TRANSITION_DISCORD_REDIRECT_URI,clientId:env.DISCORD_CLIENT_ID,
     clientSecret:env.DISCORD_CLIENT_SECRET,guildId:env.DISCORD_GUILD_ID,
   } : null;
-  return { mode, environment, databaseRole, databaseUrl: env.DATABASE_URL, membershipDatabaseUrl,discord,
+  return { mode, environment, artworkReviewEnabled, databaseRole, databaseUrl: env.DATABASE_URL, membershipDatabaseUrl,discord,
     allowPrPreviewOrigins: env.TRANSITION_ALLOW_PR_PREVIEW_ORIGINS === '1',
     projectId: env.FIREBASE_PROJECT_ID, port: Number(env.PORT || 8080),
     sessionSecret:env.TRANSITION_SESSION_SECRET,artworkBucket:env.TRANSITION_ARTWORK_BUCKET,artworkManifestObject,artworkLocalDirectory,

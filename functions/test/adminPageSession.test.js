@@ -362,3 +362,28 @@ test('활동의 CSRF·조작 쿠키는 계정 조회나 쓰기를 허용하지 �
   assert.equal((await f.request('/admin/session/activity', { method: 'POST', cookie: '__session=forged' })).code, 401);
   assert.equal(f.calls.slice(before).filter(c => c[0] === 'claims').length, 0); assert.equal(writes, 0);
 });
+
+test('운영 주소별 관리자 쿠키와 권한 확인은 독립적이며 프록시를 거쳐도 출처를 섞지 않는다', async () => {
+  for (const host of ['ygosynapse.com','ygo-synapse.web.app','ygo-synapse.firebaseapp.com']) {
+    const f = fixture();
+    const origin = 'https://' + host;
+    const forwarded = { host:'internal.invalid', 'x-forwarded-host':host, 'x-forwarded-proto':'https' };
+    const login = await f.request('/admin/session', { origin, method:'POST', headers:{ ...forwarded, authorization:'Bearer valid' } });
+    assert.equal(login.code, 200);
+    assert.match(login.headers['Set-Cookie'], /Path=\/admin; HttpOnly; SameSite=Strict; Secure$/);
+    assert.doesNotMatch(login.headers['Set-Cookie'], /Domain=/i);
+    const options = { origin, cookie:f.cookie, headers:forwarded };
+    const before = f.calls.filter(([stage]) => stage === 'claims').length;
+    const page = await f.request('/admin/cards', options);
+    assert.equal(page.code, 200);
+    assert.equal(page.headers['Cache-Control'], 'private, no-store');
+    assert.equal(f.calls.filter(([stage]) => stage === 'claims').length, before + 1);
+    const other = host === 'ygosynapse.com' ? 'https://ygo-synapse.web.app' : 'https://ygosynapse.com';
+    const activity = (requestOrigin) => f.request('/admin/session/activity', { ...options, method:'POST', body:{uid:'test-owner'}, origin:requestOrigin });
+    assert.equal((await activity(other)).code, 403);
+    assert.equal((await activity(origin)).code, 204);
+    f.revoke();
+    assert.equal((await f.request('/admin/api/traffic',options)).code, 401);
+    assert.equal((await fixture('user').signIn(origin)).code, 403);
+  }
+});

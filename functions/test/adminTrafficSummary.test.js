@@ -7,7 +7,12 @@ const result=()=>({reports:[report(['activeUsers','sessions','screenPageViews'],
 test('오늘/어제/30일 보고서를 독립 조회하며 운영 호스트·관리자 제외 필터를 적용한다',async()=>{
  let requests;const data=await createTrafficSummaryService({now:()=>time,run:async r=>{requests=r;return result();}})();
  assert.deepEqual(requests.map(r=>r.dateRanges[0]),[{startDate:'2026-10-07',endDate:'2026-10-07'},{startDate:'2026-10-06',endDate:'2026-10-06'},{startDate:'2026-09-08',endDate:'2026-10-07'}]);
- assert.equal(requests[0].dimensionFilter.andGroup.expressions[0].filter.stringFilter.value,'ygo-synapse.web.app');
+ const hosts=['ygosynapse.com','ygo-synapse.web.app','ygo-synapse.firebaseapp.com'];
+ assert.deepEqual(data.hostnames,hosts);
+ for(const request of requests){
+   assert.deepEqual(request.dimensionFilter.andGroup.expressions[0].filter,{fieldName:'hostName',inListFilter:{values:hosts,caseSensitive:false}});
+   assert.ok(!request.dimensions.some(d=>d.name==='hostName'));
+ }
  const pattern=new RegExp(requests[0].dimensionFilter.andGroup.expressions[1].notExpression.filter.stringFilter.value);
  assert.ok(pattern.test('/admin/settings'));assert.ok(pattern.test('/admin.html'));assert.equal(pattern.test('/administrator'),false);
  assert.deepEqual(data.current,{activeUsers:1,sessions:2,screenPageViews:3});assert.deepEqual(data.previous,{activeUsers:0,sessions:0,screenPageViews:0});

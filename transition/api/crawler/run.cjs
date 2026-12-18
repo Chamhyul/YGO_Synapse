@@ -12,5 +12,6 @@ const {collect}=require('./fetch.cjs'),{writeSnapshot}=require('./writer.cjs');
   if(process.env.CRAWL_OUTPUT){await fs.mkdir(process.env.CRAWL_OUTPUT,{recursive:true});await fs.writeFile(process.env.CRAWL_OUTPUT+'/snapshot-'+cid+'.json',JSON.stringify(snapshot));}
   if(process.env.CRAWL_DRY_RUN==='true'){console.log(JSON.stringify({stage:'dry-run',cid,locales:snapshot.pages.length,rows:snapshot.pages.reduce((n,p)=>n+p.rows.length,0)}));return;}
   console.log(JSON.stringify({stage:'stored',...await writeSnapshot(pool,snapshot)}));
+  await require('./artwork-trigger.cjs').triggerArtwork({status:'complete',stored:1});
  }finally{if(locked)await lock.query('select pg_advisory_unlock(941052,1)');lock?.release();if(pool)await pool.end();}
 })().catch(error=>{console.error(JSON.stringify({stage:'failed',code:/^[A-Z0-9_]+$/.test(error.message)?error.message:'CRAWL_FAILED'}));process.exitCode=1;});

@@ -77,6 +77,7 @@ services:
       - ./test/location-role.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzzz-01-location-role.sql:ro
       - ./supabase/migrations/20261216054500_location_update_grants.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzzz-02-location-grants.sql:ro
       - ./supabase/migrations/20261217152000_support_inquiries.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzzz-03-inquiries.sql:ro
+      - ./supabase/migrations/20261218130617_artwork_review_pipeline.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzzz-04-artwork.sql:ro
     tmpfs: [/var/lib/postgresql/data]
     networks: [isolated]
     healthcheck:

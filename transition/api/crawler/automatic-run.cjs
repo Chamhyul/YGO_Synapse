@@ -35,6 +35,7 @@ async function main(){
    recordReleaseDates:packs=>recordPackReleaseDates(lock,packs),
    store:s=>writeSnapshot(pool,s,{verify:true}),finish:p=>finishPack(pool,p),partial:p=>recordPartialPack(pool,p)});
   console.log(JSON.stringify({stage:'automatic-result',...result,requests:limiter.requests,imageRequests:0}));
+  await require('./artwork-trigger.cjs').triggerArtwork(result);
   if(['paused','deferred'].includes(result.status))process.exitCode=1;
  }finally{if(readOnly&&!lost)await lock.query('ROLLBACK').catch(()=>{});if(repairLock&&!lost)await lock.query('select pg_advisory_unlock(941053,1)').catch(()=>{});if(fullLock&&!lost)await lock.query('select pg_advisory_unlock(941052,1)').catch(()=>{});lock.release();await pool.end();}
 }

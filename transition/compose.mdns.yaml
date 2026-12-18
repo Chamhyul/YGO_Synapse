@@ -1,10 +1,25 @@
 services:
   api:
+    mem_limit: 512m
     # Wi-Fi 주소는 macOS 중계가 관리한다. Docker는 기본 루프백 포트만 사용한다.
     environment:
       TRANSITION_ALLOWED_ORIGINS: https://127.0.0.1:5005,https://localhost:5005,${TRANSITION_MDNS_ORIGIN:?Set the host Bonjour origin}
       TRANSITION_LOCAL_HTTPS: "1"
+      TRANSITION_LOCAL_ADMIN: "1"
+      TRANSITION_LOCAL_OVERFRAME_REVIEW: ${TRANSITION_LOCAL_OVERFRAME_REVIEW:-0}
+      TRANSITION_LOCAL_ARTWORK_HASH: ${LOCAL_ARTWORK_HASH:-}
     volumes:
+      - ./api/local-artwork.cjs:/app/api/local-artwork.cjs:ro
+      - ${LOCAL_ARTWORK_RELEASE:-../previews/5005-artwork}/system/illustrations/v2:/artwork/system/illustrations/v2:ro
+      - ${LOCAL_ARTWORK_RELEASE:-../previews/5005-artwork}/private/illustrations/v2:/artwork/private/illustrations/v2:ro
+      - ./api/local-admin.cjs:/app/api/local-admin.cjs:ro
+      - ./api/local-overframes.cjs:/app/api/local-overframes.cjs:ro
+      - ./api/local-intake-review.cjs:/app/api/local-intake-review.cjs:ro
+      - ../previews/artwork-intake:/review-intake:ro
+      - ../previews/admin-overframes:/review-input:ro
+      - ../previews/admin-overframe-state:/review-state
+      - ../functions/services:/app/api/admin-services:ro
+      - ../functions/templates/admin:/app/api/admin-templates:ro
       - ../operations/wifi-preview/app-check:/app/api/app-check:ro
       - ${HOME}/Library/Application Support/YGO Synapse/HTTPS/server.key:/tls/server.key:ro
       - ${HOME}/Library/Application Support/YGO Synapse/HTTPS/server.pem:/tls/server.pem:ro

@@ -65,3 +65,14 @@ test('잘못된 날짜·시간대·호스트·건수·원문 오류 분류는 �
   }
   for(const patch of [{occurrenceCount:-1},{queriedAt:'invalid'},{topErrors:[{...errors.topErrors[0],description:'PRIVATE-RAW-ERROR'}]},{topErrors:Array(6).fill(errors.topErrors[0])}])assert.equal(homeDocumentState({...state,errors:{data:{...errors,...patch}}}).errors.unavailable,true);
 });
+
+test('운영 도메인 통합 통계는 고정된 세 호스트만 받아 기존 캐시의 단일 호스트 집계와 구분한다',async()=>{
+  const f=await fixture();
+  const hostnames=['ygosynapse.com','ygo-synapse.web.app','ygo-synapse.firebaseapp.com'];
+  f.readers.traffic=async()=>({...traffic,hostname:hostnames[0],hostnames});
+  const page=cheerio.load((await f.call()).body);
+  assert.deepEqual(readHomeDocument(page).traffic.data.hostnames,hostnames);
+  assert.match(page('#admin-traffic-source').text(),/운영 도메인 3개/);
+  hostnames[2]='unexpected.invalid';
+  assert.doesNotMatch((await f.call()).body,/unexpected\.invalid|운영 도메인 3개/);
+});

@@ -70,8 +70,10 @@ test('사용자 확인은 요청의 UID 대신 실제 검증 결과만 반환하
 test('일러스트 로컬 중계는 카드별 고정 운영 경로만 읽고 전체 인덱스·리다이렉트를 허용하지 않는다',async()=>{
  let sent;
  const handler=createProductionIllustrationHandler({allow:()=>true,fetchImpl:async(url,options)=>{sent={url,options};return {ok:true,headers:{get:()=> 'image/webp'},arrayBuffer:async()=>Buffer.from('image')};}});
- const res=response();await handler({method:'GET',path:'/api/illustrations/42_1.webp',ip:'a'},res);
- assert.equal(sent.url,'https://ygo-synapse.web.app/api/illustrations/42_1.webp');assert.equal(sent.options.redirect,'error');assert.equal(sent.options.headers,undefined);
+ const blocked=response();await handler({method:'GET',path:'/api/illustrations/42_1.webp',ip:'a',headers:{referer:'https://external.example/'}},blocked);
+ assert.equal(blocked.code,403);assert.equal(sent,undefined);
+ const res=response();await handler({method:'GET',path:'/api/illustrations/42_1.webp',ip:'a',headers:{referer:'http://localhost:5005/',cookie:'test',authorization:'test'}},res);
+ assert.equal(sent.url,'https://ygo-synapse.web.app/api/illustrations/42_1.webp');assert.equal(sent.options.redirect,'error');assert.deepEqual(sent.options.headers,{Origin:'https://localhost:5005'});
  sent=null;const bad=response();await handler({method:'GET',path:'/api/illustrations/index.json',ip:'a'},bad);assert.equal(bad.code,404);assert.equal(sent,null);
 });
 test('키 없는 로컬 카드 보완은 운영 카드 결과와 로컬 수집 결과를 합치며 저장하지 않는다',async()=>{

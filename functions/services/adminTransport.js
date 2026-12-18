@@ -41,7 +41,7 @@ function createAdminBackendHandler({ handler, env = process.env }) {
     return handler(req, res);
   };
 }
-function createLocalAdminRenderer(template) {
+function createLocalAdminRenderer(template, { overframesEnabled = false } = {}) {
   return async (html, pathname, code) => {
     const $ = cheerio.load(html);
     const content = $('#admin-content');
@@ -52,7 +52,7 @@ function createLocalAdminRenderer(template) {
       access = { uid, role };
     }
     // 운영에서 확인한 접근 결과로 로컬 템플릿을 렌더링한다. 데이터 권한은 계속 운영에서 검사한다.
-    return renderAdminDocument({ template, pathname, access, code, expired: $('body').attr('data-admin-expired') === 'true',
+    return renderAdminDocument({ template, pathname, access, code, overframesEnabled, expired: $('body').attr('data-admin-expired') === 'true',
       noticeDocument: access && pathname === '/admin/notices' ? require('./adminNoticeDocument').readNoticeDocument($) : undefined,
       logDocument: access && ['/admin/admin-logs','/admin/server-logs'].includes(pathname) ? require('./adminLogDocument').readLogDocument($, pathname) : undefined,
       homeDocument: access && pathname === '/admin' ? require('./adminHomeDocument').readHomeDocument($) : undefined });

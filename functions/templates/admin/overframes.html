@@ -21,7 +21,7 @@
     <link rel="stylesheet" href="/styles/base.css?v=20261125-shared-css">
     <link rel="stylesheet" href="/styles/components.css?v=20261125-shared-css">
     <link rel="stylesheet" href="/styles/layout.css?v=20261125-shared-css">
-    <link rel="stylesheet" href="/styles/admin.css?v=20261125-style-audit">
+    <link rel="stylesheet" href="/styles/admin.css?v=20261218-controls">
     <script defer src="/__/firebase/13.0.0/firebase-app-compat.js"></script>
     <script defer src="/__/firebase/13.0.0/firebase-auth-compat.js"></script>
     <script defer src="/__/firebase/13.0.0/firebase-app-check-compat.js"></script>
@@ -30,9 +30,9 @@
     <script defer src="/authentication-result.js?v=2"></script>
     <script defer src="/admin-session.js?v=5"></script>
     <script defer src="/admin.js?v=7"></script>
-    <link rel="stylesheet" href="/styles/admin-home.css?v=20261218-inquiries">
-    <link rel="stylesheet" href="/styles/admin-overframes.css?v=20261124-css-cleanup">
-    <script defer src="/admin-overframes.js?v=1"></script>
+    <link rel="stylesheet" href="/styles/admin-home.css?v=20261218-controls">
+    <link rel="stylesheet" href="/styles/admin-overframes.css?v=20261218-schedule">
+    <script defer src="/admin-overframes.js?v=9"></script>
 </head>
 <body>
         <section id="admin-login" class="admin-login" aria-labelledby="admin-title">
@@ -45,7 +45,7 @@
             <button id="admin-retry" type="button" class="ui-button color-type000 shape-capsule" hidden>다시 확인</button>
             <button id="admin-switch" type="button" class="ui-button ui-button--text color-text-001" hidden>다른 계정으로 로그인</button>
         </section>
-        <div id="admin-content" data-admin-title="오버프레임 검수" hidden>
+        <div id="admin-content" data-admin-title="일러스트 검수" hidden>
             <a class="admin-skip ui-button color-theme shape-capsule" href="#admin-main">본문으로 이동</a>
             <aside class="app-sidebar admin-sidebar" aria-label="관리자 사이드바">
                 <a class="admin-brand color-text-000" href="/admin" aria-label="YGO Synapse 관리자 홈"><i class="material-icons" aria-hidden="true">shield</i><span>YGO Synapse<small>관리자</small></span></a>
@@ -63,13 +63,38 @@
                     <div class="admin-header-account"><span id="admin-account" class="color-text-001">관리자 계정</span><a id="admin-settings" href="/admin/settings" class="ui-button color-type000 shape-capsule" hidden>관리자 설정</a><button id="admin-logout" type="button" class="ui-button color-type000 shape-capsule">로그아웃</button></div>
                 </header>
                 <main id="admin-main" class="admin-main admin-home" tabindex="-1" aria-labelledby="admin-page-title">
-                    <h1 id="admin-page-title">오버프레임 검수</h1>
-                    <p id="overframe-environment" class="admin-home-intro color-text-001" hidden>로컬 미리보기 · 확정과 보류는 이 컴퓨터에 저장됩니다.</p>
+                    <h1 id="admin-page-title">일러스트 검수</h1>
+                    <p id="overframe-environment" class="admin-home-intro color-text-001" hidden>자동 매칭되지 않은 판본과 보류 항목을 먼저 표시합니다.</p>
+                    <p id="overframe-result" class="admin-home-note color-text-001" role="status"></p>
+                    <section id="overframe-monitor" class="admin-home-panel color-surface-001 shape-rounded-lg" aria-labelledby="overframe-monitor-title" hidden>
+                        <div class="admin-home-section-heading">
+                            <h2 id="overframe-monitor-title">정기 수집·매칭</h2>
+                            <strong id="overframe-run-status" class="overframe-badge" role="status"></strong>
+                        </div>
+                        <p id="overframe-run-schedule" class="admin-home-note color-text-001"></p>
+                        <p id="overframe-run-result"></p>
+                        <p id="overframe-run-alert" role="status"></p>
+                        <details id="overframe-run-details">
+                            <summary>최근 실행 기록</summary>
+                            <ol id="overframe-run-history"></ol>
+                        </details>
+                    </section>
                     <div class="overframe-grid">
                         <section class="admin-home-panel color-surface-001 shape-rounded-lg overframe-queue" aria-labelledby="overframe-list-title">
-                            <div class="admin-home-section-heading"><h2 id="overframe-list-title">검수 목록</h2><span id="overframe-count" class="color-text-001"></span></div>
-                            <label>카드명, CID 또는 팩<input id="overframe-search" class="ui-input--filled color-surface-000 shape-rounded003" type="search" maxlength="100" autocomplete="off" placeholder="예: 초융합, 7445"></label>
-                            <label>검수 상태<select id="overframe-filter" class="ui-input--filled color-surface-000 shape-rounded003"><option value="">전체</option><option value="pending">검수 대기</option><option value="confirmed">확정</option><option value="held">보류</option></select></label>
+                            <div class="admin-home-section-heading"><h2 id="overframe-list-title">검수 목록</h2><span id="overframe-count" class="color-text-001" aria-live="polite"></span>
+                                <button id="overframe-refresh" type="button" class="ui-button ui-control--disabled color-disabled color-type000 shape-capsule admin-home-record-link">새로 조회</button>
+                            </div>
+                            <p id="overframe-summary" class="admin-home-note color-text-001"></p>
+                            <label>카드명, CID 또는 팩<input id="overframe-search" class="ui-input--filled color-surface-000 color-text-000 shape-rounded003" type="search" maxlength="100" autocomplete="off" placeholder="초융합, 7445"></label>
+                            <label>판본 유형<select id="overframe-kind" class="ui-input--filled color-surface-000 color-text-000 shape-rounded003"><option value="">전체 판본</option><option value="ordinary">일반판</option><option value="of">오버프레임</option><option value="unknown">구분 전</option></select></label>
+                            <label>검수 상태<select id="overframe-filter" class="ui-input--filled color-surface-000 color-text-000 shape-rounded003"><option value="unresolved" selected>미해결만</option><option value="">전체</option><option value="pending">검수 대기</option><option value="auto">자동 매칭</option><option value="waiting">수집·비교 대기</option><option value="confirmed">확정</option><option value="needsArtwork">전용 이미지 필요</option><option value="held">보류</option></select></label>
+                            <label>그림 비교<select id="overframe-reason" class="ui-input--filled color-surface-000 color-text-000 shape-rounded003">
+                                <option value="">전체</option><option value="intake">신규 수집 작업 전체</option><option value="dedicated">OF 전용 그림 추정</option>
+                                <option value="noCandidate">일반판 없음</option><option value="otherRegion">다른 지역에만 일반판 있음</option>
+                                <option value="weak">일치도 낮음</option><option value="ambiguous">후보 중복</option>
+                                <option value="differentFile">현재 파일과 다름</option><option value="unscored">비교 자료 부족</option>
+                                <option value="match">일반판 구도 일치</option>
+                            </select></label>
                             <p id="overframe-list-status" class="admin-home-note color-text-001" role="status">목록을 불러오고 있습니다.</p>
                             <ul id="overframe-list" class="overframe-list"></ul>
                         </section>
@@ -78,23 +103,40 @@
                             <p id="overframe-detail-empty" class="admin-home-note color-text-001">검수할 카드를 선택해 주세요.</p>
                             <div id="overframe-workspace" hidden>
                                 <p id="overframe-identity" class="overframe-identity color-text-001"></p>
+                                <p id="overframe-analysis" class="admin-home-note color-text-001"></p>
                                 <ul id="overframe-packs" class="overframe-packs"></ul>
                                 <p id="overframe-evidence" class="admin-home-note color-text-001"></p>
                                 <div class="overframe-images">
-                                    <figure><figcaption><span class="overframe-badge" aria-label="오버프레임">OF</span> 오버프레임 원본</figcaption>
+                                    <figure><figcaption id="overframe-original-title">오버프레임 원본</figcaption>
                                         <a id="overframe-original" target="_blank" rel="noopener"><img alt=""></a>
                                         <p id="overframe-original-empty" class="color-text-001" hidden>원본 이미지를 연결하지 못했습니다.</p>
                                     </figure>
+                                    <figure id="overframe-frame-figure" hidden>
+                                        <figcaption>오버프레임 원본</figcaption>
+                                        <a id="overframe-frame" target="_blank" rel="noopener"><img alt=""></a>
+                                        <p id="overframe-frame-empty" hidden>원본 없음</p>
+                                        <select id="overframe-frames" aria-label="오버프레임 원본 비교" class="ui-input--filled color-surface-000 color-text-000 shape-rounded003" hidden></select>
+                                    </figure>
                                     <figure><figcaption>표시할 이미지</figcaption>
-                                        <a id="overframe-chosen" target="_blank" rel="noopener"><img alt=""><span class="overframe-badge overframe-image-chip" aria-label="오버프레임">OF</span></a>
+                                        <a id="overframe-chosen" target="_blank" rel="noopener"><img alt=""><span id="overframe-chip" class="overframe-badge overframe-image-chip" aria-label="오버프레임">OF</span></a>
                                         <p id="overframe-chosen-empty" class="color-text-001" hidden>아래에서 이미지를 선택해 주세요.</p>
                                     </figure>
                                 </div>
-                                <label class="overframe-picker">이미지 변경<select id="overframe-target" class="ui-input--filled color-surface-000 shape-rounded003"></select></label>
+                                <label class="overframe-picker">표시 후보<select id="overframe-target" class="ui-input--filled color-surface-000 color-text-000 shape-rounded003"></select></label>
+                                <p id="overframe-score" class="admin-home-note color-text-001" aria-live="polite"></p>
+                                <div id="overframe-upload" hidden>
+                                    <input id="overframe-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                                    <div class="overframe-actions">
+                                        <button id="overframe-choose" class="ui-button ui-control--disabled color-disabled color-type000 shape-capsule admin-home-record-link" type="button">전용 이미지 선택</button>
+                                        <button id="overframe-clear" class="ui-button ui-control--disabled color-disabled color-type000 shape-capsule admin-home-record-link" type="button" hidden>선택 취소</button>
+                                    </div>
+                                    <p class="admin-home-note color-text-001">JPEG, PNG, WebP · 최대 6MB, 2천만 화소. 확정하면 선택한 지역과 판본에만 저장됩니다.</p>
+                                </div>
                                 <div class="overframe-actions">
-                                    <button id="overframe-confirm" class="ui-button color-theme shape-capsule admin-home-record-link" type="button" disabled>확정</button>
-                                    <button id="overframe-hold" class="ui-button color-type000 shape-capsule admin-home-record-link" type="button">보류</button>
-                                    <button id="overframe-reload" class="ui-button color-type000 shape-capsule admin-home-record-link" type="button" hidden>다시 조회</button>
+                                    <button id="overframe-confirm" class="ui-button ui-control--disabled color-disabled color-theme shape-capsule admin-home-record-link" type="button" disabled>확정</button>
+                                    <button id="overframe-needs-artwork" class="ui-button ui-control--disabled color-disabled color-type000 shape-capsule admin-home-record-link" type="button">전용 이미지 필요</button>
+                                    <button id="overframe-hold" class="ui-button ui-control--disabled color-disabled color-type000 shape-capsule admin-home-record-link" type="button">보류</button>
+                                    <button id="overframe-reload" class="ui-button ui-control--disabled color-disabled color-type000 shape-capsule admin-home-record-link" type="button" hidden>다시 조회</button>
                                 </div>
                                 <p id="overframe-feedback" class="admin-home-note color-text-001" role="status"></p>
                             </div>

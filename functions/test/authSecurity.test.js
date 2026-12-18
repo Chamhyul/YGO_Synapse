@@ -362,3 +362,18 @@ test('토큰 검증 서버 장애는 무효 토큰과 구분하고 사용자 데
  assert.equal(await f.helpers.verifyUser(request(),res),null);assert.equal(res.code,503);
  assert.equal(res.body.code,'AUTH_VERIFICATION_UNAVAILABLE');assert.equal(f.writes.length,0);
 });
+
+test('Functions CORS는 등록한 운영 출처만 그대로 반환하고 유사 도메인에는 응답을 열지 않는다',()=>{
+  const {helpers}=fixture();
+  for (const origin of ['https://ygosynapse.com','https://ygo-synapse.web.app','https://ygo-synapse.firebaseapp.com','https://localhost:5005']){
+    const res=response();
+    helpers.setCors(res,{headers:{origin}});
+    assert.equal(res.headers['Access-Control-Allow-Origin'],origin);
+    assert.equal(res.headers.Vary,'Origin');
+  }
+  for(const origin of ['https://www.ygosynapse.com','https://ygosynapse.com.invalid','http://ygosynapse.com','https://ygosynapse.com:7000']){
+    const res=response();
+    helpers.setCors(res,{headers:{origin}});
+    assert.notEqual(res.headers['Access-Control-Allow-Origin'],origin);
+  }
+});

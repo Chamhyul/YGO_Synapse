@@ -176,7 +176,8 @@ test('로그인 읽기 모델도 현재 Auth·멤버십을 함께 확인하고 �
 test('공개 서버 준비는 인증·DB 읽기·쓰기를 실행하지 않고 후속 App Check·현재 역할·정지 검사를 대신하지 않는다',async t=>{
  const f=await fixture(t),initial={...f.calls};
  assert.equal((await f.get('/api/v2/environment',{token:null,appCheck:null})).status,200);assert.deepEqual(f.calls,initial);
- const source=(process.env.TRANSITION_ALLOWED_ORIGINS||'http://localhost:5005').split(',')[0];
+ const source=(process.env.TRANSITION_ALLOWED_ORIGINS||'https://ygosynapse.com').split(',')[0];
+ if(!process.env.TRANSITION_ALLOWED_ORIGINS)assert.equal((await f.get('/api/v2/environment',{token:null,appCheck:null,origin:'http://localhost:5005'})).status,403);
  const prepared=await f.get('/api/v2/environment',{token:null,appCheck:null,origin:source});
  assert.equal(prepared.status,200);assert.equal(prepared.headers.get('access-control-allow-origin'),source);assert.equal(prepared.headers.get('cache-control'),'no-store');
  assert.equal((await f.get('/api/v2/environment',{token:null,appCheck:null,origin:'https://invalid.example'})).status,403);assert.deepEqual(f.calls,initial);

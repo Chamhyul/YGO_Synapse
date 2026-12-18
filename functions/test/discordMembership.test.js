@@ -36,7 +36,8 @@ test('Discord는 허용 주소만 사용하고 사용자 동의 범위와 제공
       async writeMembershipNonce() { nonceWrites++; return { rowCount: 1 }; },
     },
   });
-  for (const redirectUri of [local, production]) {
+  const primary = 'https://ygosynapse.com/';
+  for (const redirectUri of [local, production, primary]) {
     const started = await verification.start('synthetic', 'discord', {}, { redirectUri });
     const authorize = new URL(started.authorizationUrl);
     assert.equal(authorize.origin, 'https://discord.com');
@@ -45,12 +46,20 @@ test('Discord는 허용 주소만 사용하고 사용자 동의 범위와 제공
     assert.equal(authorize.searchParams.get('state'), started.verificationId);
   }
   for (const redirectUri of [
-    'http://127.0.0.1:5005/', 'http://localhost:5006/', 'https://evil.invalid/', 'http://localhost:5005/admin',
+    'https://ygosynapse.com.evil.invalid/', 'https://www.ygosynapse.com/', 'http://ygosynapse.com/',
+    'https://ygosynapse.com/admin', 'https://ygosynapse.com/?next=x', 'http://127.0.0.1:5005/', 'http://localhost:5006/', 'https://evil.invalid/', 'http://localhost:5005/admin',
   ]) {
     await assert.rejects(verification.start('synthetic', 'discord', {}, { redirectUri }),
       { message: 'DISCORD_REDIRECT_INVALID', status: 400 });
   }
-  assert.equal(nonceWrites, 2);
-  assert.deepEqual(DISCORD_REDIRECTS, new Set([local, production]));
+  assert.equal(nonceWrites, 3);
+  assert.deepEqual(DISCORD_REDIRECTS, new Set([local, production, primary]));
 });
 test('동의 범위 누락과 외부 오류를 거부하고 비회원404는 빈 역할로 반환한다',async()=>{await assert.rejects(providerFixture({scope:'identify'}).run(),e=>e.code==='DISCORD_SCOPE_REQUIRED');for(const failAt of [1,2,3])await assert.rejects(providerFixture({failAt}).run(),e=>!e.message.includes('PRIVATE'));assert.deepEqual((await providerFixture({missing:true}).run()).roles,[]);});
+
+test('기존 저장 방식도 Discord 인증을 시작한 주소만 기록한다',()=>{
+  const {validateVerificationState}=require('../services/user-storage/membershipStore');
+  const value={nonceHash:'a'.repeat(64),startedAt:1,expiresAt:300001,localOnly:false};
+  for(const redirectUri of DISCORD_REDIRECTS)assert.equal(validateVerificationState({...value,redirectUri},'discord',false).redirectUri,redirectUri);
+  assert.throws(()=>validateVerificationState({...value,redirectUri:'https://ygosynapse.com/unexpected'},'discord',false));
+});

@@ -7,7 +7,7 @@ const path = require('node:path');
 const {chromium} = require('playwright');
 const {fulfillTestWebAsset} = require('../docker/offline-web-assets.cjs');
 const origin = 'http://admin-layout.test';
-const pages = ['home','notices','cards','settings','server-logs','admin-logs'];
+const pages = ['home','notices','cards','settings','server-logs','admin-logs','overframes'];
 const {captureScreenshot} = require('./fixtures/browser-test.cjs');
 async function fixture(page, name) {
     const html = fs.readFileSync(`functions/templates/admin/${name}.html`,'utf8')
@@ -19,10 +19,39 @@ async function fixture(page, name) {
         const url = new URL(route.request().url());
         if (url.origin !== origin) return route.abort();
         if (url.pathname === '/admin') return route.fulfill({contentType:'text/html',body:html});
+        if (name==='overframes' && url.pathname==='/admin/api/overframes') {
+            const cases=[1,2].map(id=>({id:String(id),name:'합성 검수 카드 '+id,cid:id,ciid:1,locale:'ko',
+                packs:[],decision:{status:'pending',revision:0},reason:id===1?'noCandidate':'dedicated',candidates:[]}));
+            const image='data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
+            cases[1].decision={status:'confirmed',revision:0,target:'2'};
+            cases[1].candidates.push({id:'2',current:true,ciid:1,locale:'ko',image,score:{inliers:309,total:315,tiles:14,median:.98,lower:.92}});
+            cases.push({...cases[0],id:'3',name:'합성 보류',reason:'weak',decision:{status:'held',revision:1}});
+            cases.push({...cases[0],id:'4',name:'합성 추천',reason:'match',recommended:'normal',
+                candidates:[{id:'normal',ciid:2,locale:'ko',image}]});
+            if(route.request().method()==='POST') {
+                const body=route.request().postDataJSON();
+                if(body.artwork) {
+                    assert.equal(body.id,'1');
+                    assert.equal(body.status,'confirmed');
+                    assert.equal(body.target,null);
+                    assert.equal(body.revision,1);
+                    assert.match(body.artwork,/^data:image\/png;base64,/);
+                    const upload={id:'upload:1',uploaded:true,image:body.artwork};
+                    return route.fulfill({json:{item:{...cases[0],candidates:[upload],decision:{status:'confirmed',revision:2,target:upload.id,upload}}}});
+                }
+                assert.deepEqual(body,{id:'1',revision:0,status:'needsArtwork',target:null});
+                return route.fulfill({json:{item:{...cases[0],decision:{...body,revision:1}}}});
+            }
+            return route.fulfill({json:{cases,canUpload:true}});
+        }
         if (!url.pathname.startsWith('/styles/')) return route.fulfill({status:404});
         return route.fulfill({contentType:'text/css',body:fs.readFileSync(path.join('public',url.pathname))});
     });
     await page.goto(origin + '/admin');
+    if (name==='overframes') {
+        await page.addScriptTag({path:'public/admin-overframes.js'});
+        await page.locator('#overframe-list button[aria-current="true"]').waitFor();
+    }
     await page.evaluate(name => {
         document.querySelector('#admin-settings').hidden = false;
         document.querySelector('#admin-account').textContent = '합성 관리자 · 소유자';
@@ -59,7 +88,7 @@ async function fixture(page, name) {
     },name);
     await page.evaluate(() => document.fonts.ready);
 }
-test('관리자 6개 문서의 테마·화면 폭·정렬·세그먼트·확대 글꼴을 검증한다',async()=>{
+test('관리자 7개 문서의 테마·화면 폭·정렬·세그먼트·확대 글꼴을 검증한다',async()=>{
     const browser=await chromium.launch({headless:true});
     try {
         for(const name of pages) {
@@ -67,6 +96,34 @@ test('관리자 6개 문서의 테마·화면 폭·정렬·세그먼트·확대 
             await fixture(page,name);
             for(const theme of ['light','dark']) {
                 await page.evaluate(dark=>document.documentElement.classList.toggle('dark-mode',dark),theme==='dark');
+                assert.equal(await page.locator('html').evaluate(el=>getComputedStyle(el).colorScheme),theme);
+                const wrongColor=await page.locator('main .ui-input--filled').evaluateAll(nodes=>nodes
+                    .filter(el=>el.getClientRects().length && getComputedStyle(el).color!==getComputedStyle(document.body).color)
+                    .map(el=>el.id || el.tagName));
+                assert.deepEqual(wrongColor,[],`${name}/${theme}: 입력·선택창의 본문색`);
+                if(name==='home') {
+                    const options=page.locator('[data-trend-days]');
+                    for (const option of await options.all()) {
+                        await option.hover();
+                        const colors=await option.evaluate(el=>{
+                            const sample=document.createElement('span');
+                            sample.style.color=el.getAttribute('aria-pressed')==='true'?'var(--theme-002)':'var(--text-000)';
+                            document.body.append(sample);
+                            const expected=getComputedStyle(sample).color;
+                            sample.remove();
+                            return {expected,actual:getComputedStyle(el).color,background:getComputedStyle(el).backgroundColor};
+                        });
+                        assert.equal(colors.actual,colors.expected);
+                        assert.equal(colors.background,'rgba(0, 0, 0, 0)');
+                    }
+                    await page.mouse.move(0,0);
+                }
+                if(name==='overframes') {
+                    const confirm=page.locator('#overframe-confirm');
+                    assert.ok(await confirm.isDisabled());
+                    assert.equal(await confirm.evaluate(el=>getComputedStyle(el).opacity),'1');
+                    assert.equal(await page.locator('#overframe-list button:not([aria-current])').evaluate(el=>getComputedStyle(el).color===getComputedStyle(document.body).color),true);
+                }
                 for(const width of [1440,1024,768,390,320]) {
                     await page.setViewportSize({width,height:width<500?844:1000});
                     await page.evaluate(mobile=>document.documentElement.classList.toggle('is-mobile-device',mobile),width<500);
@@ -101,6 +158,117 @@ test('관리자 6개 문서의 테마·화면 폭·정렬·세그먼트·확대 
                 await options.nth(1).evaluate(el=>{el.setAttribute('aria-pressed','true');el.previousElementSibling.setAttribute('aria-pressed','false');});
                 assert.equal(await page.locator('.ui-segment__indicator').evaluate(el=>getComputedStyle(el).transform),'matrix(1, 0, 0, 1, 64, 0)');
             }
+            if(name==='overframes') {
+                assert.equal(await page.locator('#overframe-filter').inputValue(),'unresolved');
+                assert.equal(await page.locator('#overframe-count').textContent(),'2개');
+                assert.match(await page.locator('#overframe-list').textContent(),/합성 보류/);
+                await page.locator('#overframe-filter').selectOption('');
+                assert.equal(await page.locator('#overframe-count').textContent(),'4개');
+                await page.locator('#overframe-reason').selectOption('dedicated');
+                assert.equal(await page.locator('#overframe-count').textContent(),'1개');
+                assert.match(await page.locator('#overframe-score').textContent(),/309\/315/);
+                await page.locator('#overframe-reason').selectOption('noCandidate');
+                assert.ok(await page.locator('#overframe-confirm').isDisabled());
+                assert.ok(await page.locator('#overframe-chosen-empty').isVisible());
+                await page.locator('#overframe-needs-artwork').click();
+                await page.locator('#overframe-detail-status').filter({hasText:'전용 이미지 필요'}).waitFor({timeout:3000});
+                await page.locator('#overframe-filter').selectOption('needsArtwork');
+                assert.equal(await page.locator('#overframe-count').textContent(),'1개');
+                const png=await page.evaluate(()=>document.createElement('canvas').toDataURL());
+                const choose=async()=>{
+                    await page.locator('#overframe-file').setInputFiles({name:'art.png',mimeType:'image/png',buffer:Buffer.from(png.split(',')[1],'base64')});
+                    await page.locator('#overframe-confirm').filter({hasText:'업로드 및 확정'}).waitFor({timeout:3000});
+                    assert.equal(await page.locator('#overframe-chosen img').getAttribute('src'),png);
+                    assert.ok(await page.locator('#overframe-hold').isDisabled());
+                };
+                await choose();
+                await page.locator('#overframe-clear').click();
+                assert.ok(await page.locator('#overframe-confirm').isDisabled());
+                await choose();
+                await page.locator('#overframe-confirm').click();
+                await page.locator('#overframe-result').filter({hasText:'업로드하고 확정'}).waitFor({timeout:3000});
+                assert.equal(await page.locator('#overframe-count').textContent(),'0개');
+                assert.ok(await page.locator('#overframe-workspace').isHidden());
+                await page.locator('#overframe-filter').selectOption('confirmed');
+                assert.equal(await page.locator('#overframe-chosen img').getAttribute('src'),png);
+                assert.equal(await page.locator('#overframe-target').inputValue(),'upload:1');
+            }
+            await page.close();
+        }
+    } finally {await browser.close();}
+});
+
+test('일러스트 검수에서 미해결·자동 매칭·대기를 분리하고 판본과 후보를 대조해 확정한다', async()=>{
+    const browser=await chromium.launch({headless:true});
+    try {
+        for(const mobile of [false,true]) for(const cloud of [false,true]) {
+            const page=await browser.newPage({viewport:mobile?{width:375,height:810}:{width:1280,height:960},
+                ...(mobile?{userAgent:'iPhone Mobile',isMobile:true}:{})});
+            const failures=[];
+            page.on('pageerror',error=>failures.push(error.message));
+            await fixture(page,'overframes');
+            const image='data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
+            const first={id:'asset:a',asset:{},provider:'hd-arts',image,width:624,height:624,best:true,
+                similarity:{corr:.98,edge:.93,local:.91,lower:.82}};
+            const second={...first,id:'asset:b',provider:'master-duel',width:512,height:512,best:false};
+            const item={id:'12345:ko:3',cid:'12345',locale:'ko',ciid:3,name:'검수용 일반판',packs:[],image,
+                decision:{status:'pending',revision:0},snapshot:'snapshot',shape:'ordinary',intake:'review',
+                candidates:[first,second],reason:'local_difference',regions:[24,25]};
+            const cases=[item,{...item,id:'12345:ko:4',ciid:4,name:'자동 추천',intake:'matched',reason:'unique_match',recommended:first.id},
+                {...item,id:'12345:ko:5',ciid:5,name:'대기 중',intake:'waiting',reason:'reference_unavailable',image:null},
+                {...item,id:'12345:ko:6',ciid:6,name:'전용 그림',of:true,frame:image,frames:[image],reason:'dedicated_possible',candidates:[]}];
+            let posted;
+            const monitor={cloud,interval:21600000,nextAt:Date.now()+21600000,lastSuccessAt:Date.now(),history:[{
+                startedAt:Date.now()-60000,finishedAt:Date.now(),status:'success',scanned:4009,details:30,
+                failedDetails:0,collected:28,compared:20,new:29,missing:0,changed:0,matched:0,review:1,waiting:28,
+                retry:8,pending:0,collectionBacklog:0,matchBacklog:0,sourceErrors:{'master-duel/HTTP_404':8},
+            }]};
+            await page.route('**/admin/api/overframes',route=>{
+                if(route.request().method()==='GET') return route.fulfill({json:{cases,canUpload:true,canPublish:true,monitor,
+                    environment:cloud?'production':'local'}});
+                posted=route.request().postDataJSON();
+                return route.fulfill({json:{item:{...item,applied:true,decision:{...posted,revision:1}}}});
+            });
+            const get=name=>page.locator('#overframe-'+name);
+            await get('refresh').click();
+            await get('detail-title').filter({hasText:item.name}).waitFor({timeout:3000});
+            assert.equal(await get('run-status').textContent(),'완료');
+            assert.match(await get('run-schedule').textContent(),/6시간마다/);
+            assert.match(await get('summary').textContent(),/발매판 대기 1/);
+            await get('run-details').locator('summary').click();
+            assert.ok(await get('run-history').isVisible());
+            assert.match(await get('run-history').textContent(),/Master Duel.*404.*8판본/);
+            assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+            monitor.stale=true;
+            await get('refresh').click();
+            await get('run-status').filter({hasText:'확인 필요'}).waitFor({timeout:3000});
+            assert.match(await get('run-alert').textContent(),cloud?/Cloud Run/:/Docker/);
+            assert.equal(await get('count').textContent(),'2개');
+            assert.ok(await get('chip').isHidden());
+            assert.match(await get('analysis').textContent(),/부분 형태 차이.*3, 5/);
+            assert.match(await get('score').textContent(),/윤곽 0.930/);
+            assert.equal(await get('target').inputValue(),first.id);
+            await get('kind').selectOption('of');
+            assert.equal(await get('count').textContent(),'1개');
+            assert.ok(await get('frame').isVisible());
+            assert.ok(await get('confirm').isDisabled());
+            assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+            await get('kind').selectOption('');
+            for(const state of ['auto','waiting']){
+                await get('filter').selectOption(state);
+                assert.equal(await get('count').textContent(),'1개');
+                assert.equal(await get('detail-status').textContent(),state==='auto'?'자동 매칭':'수집·비교 대기');
+            }
+            await get('filter').selectOption('unresolved');
+            await get('reason').selectOption('job-local_difference');
+            await get('target').selectOption(second.id);
+            await get('confirm').click();
+            await get('result').filter({hasText:'확정'}).waitFor({timeout:3000});
+            assert.match(await get('result').textContent(),cloud?/운영 서비스에 반영/:/5005에 반영/);
+            assert.match(await get('environment').textContent(),/검색·등록·보유/);
+            assert.deepEqual(posted,{id:item.id,status:'confirmed',revision:0,target:second.id,snapshot:item.snapshot});
+            assert.equal(await get('count').textContent(),'0개');
+            assert.deepEqual(failures,[]);
             await page.close();
         }
     } finally {await browser.close();}

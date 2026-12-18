@@ -150,27 +150,49 @@ function createServer({ config, database, authentication, repository, loadNotice
   database ||= createCatalogDatabase(config);
   authentication ||= createAuthentication(config);
   repository ||= createRepository(previewInventoryDatabase ? previewInventoryDatabase.bind(database) : database);
-  const assetFor = ({ cid, id, locale, ciid }) => {
-    const asset = artworkAssets?.[`${cid}:${locale}:${ciid}`];
+  // 한 응답에 필요한 확정분만 일괄 조회한다. 인스턴스나 카드 상세 캐시에 검수 결정을 남기지 않는다.
+  async function published(ids) {
+    if (!config.artworkReviewEnabled || !ids.length) return null;
+    const { rows } = await database.pool.query(
+      'select key,source_id::text as "sourceId",sha256,overframe from artwork.published where source_id=any($1::bigint[])',
+      [[...new Set(ids)]]);
+    return new Map(rows.map(row=>[row.key,row]));
+  }
+  const assetFor = ({cid,id,locale,ciid}, overrides) => {
+    const key = [cid,locale,ciid].join(':');
+    const current = overrides?.get(key);
+    if (current && current.sourceId === String(id)) return current;
+    const asset = artworkAssets?.[key];
     return asset && (asset.sourceId == null || String(asset.sourceId) === String(id)) ? asset : undefined;
   };
-  function withArtworkAssets(card) {
-    if (!artworkAssets || !card.artworks) return card;
+  function withArtworkAssets(card,overrides) {
+    if (!card?.artworks) return card;
     return { ...card, artworks: card.artworks.map(art => ({ ...art, sources: art.sources.map(source => {
-      const asset = assetFor(source);
+      const asset = assetFor(source,overrides);
       return asset ? { ...source, imageAssetHash: asset.sha256, ...(asset.overframe ? { overframe:true } : {}) } : source;
     }) })) };
   }
-  const artworkCards = cards => artworkAssets ? cards.map(withArtworkAssets) : cards;
-  const artworkBatches = result => artworkAssets ? { ...result,
-    groups:result.groups.map(group => ({ ...group, cards:artworkCards(group.cards) })) } : result;
-  function projectedArtworkAssets(catalog) {
-    if (!artworkAssets) return {};
+  const cardIds = card => card?.artworks?.flatMap(art=>art.sources.map(s=>s.id)) || [];
+  async function artworkCards(cards) {
+    if (!artworkAssets && !config.artworkReviewEnabled) return cards;
+    const overrides = config.artworkReviewEnabled ? await published(cards.flatMap(cardIds)) : null;
+    return cards.map(card=>withArtworkAssets(card,overrides));
+  }
+  async function artworkBatches(result) {
+    if (!artworkAssets && !config.artworkReviewEnabled) return result;
+    const overrides = config.artworkReviewEnabled ?
+      await published(result.groups.flatMap(group=>group.cards.flatMap(cardIds))) : null;
+    return { ...result, groups:result.groups.map(group => ({ ...group,
+      cards:group.cards.map(card=>withArtworkAssets(card,overrides)) })) };
+  }
+  async function projectedArtworkAssets(catalog) {
+    if (!artworkAssets && !config.artworkReviewEnabled) return {};
+    const overrides = config.artworkReviewEnabled ? await published(catalog.sources.map(row=>row[inventoryArtworkFields[1]])) : null;
     const hashes = Object.create(null);
     const overframeSourceIds = [];
     for (const row of catalog.sources) {
       const [cid, id, locale, ciid] = inventoryArtworkFields.map(index => row[index]);
-      const asset = assetFor({ cid, id, locale, ciid });
+      const asset = assetFor({ cid, id, locale, ciid },overrides);
       if (asset) {
         hashes[id] = asset.sha256;
         if (asset.overframe) overframeSourceIds.push(id);
@@ -178,8 +200,10 @@ function createServer({ config, database, authentication, repository, loadNotice
     }
     return { imageAssetHashes:hashes, ...(overframeSourceIds.length ? { overframeSourceIds } : {}) };
   }
-  const readCardDetail = createCardDetailCache(async (cid, locale) =>
-    withArtworkAssets(await repository.card(cid, locale)), cardDetailNow);
+  const readCardDetail = createCardDetailCache(async (cid,locale) => {
+    const card = await repository.card(cid,locale);
+    return config.artworkReviewEnabled ? card : withArtworkAssets(card);
+  },cardDetailNow);
   const membershipVerification=membershipWriter ? createMembershipVerification({
     ...membershipWriter, enqueueClaims:authentication.enqueueMembershipClaims,
   }) : null;
@@ -208,7 +232,7 @@ function createServer({ config, database, authentication, repository, loadNotice
       const { rows } = await database.pool.query('select cid,locale,official_ciid as ciid,image_ciid,image_variant from catalog.artwork_sources where id=$1', [sourceId]);
       return rows[0] && { ...rows[0], id:sourceId };
     },
-    lookupAsset: assetFor,
+    lookupAsset: async source=>assetFor(source,await published([source.id])),
     readObject: readArtworkObject ?? createArtworkObjectReader(config),
   });
   const demoRequests = [];
@@ -304,19 +328,19 @@ function createServer({ config, database, authentication, repository, loadNotice
         const session=authentication.createDemoSession(); const data=await repository.createDemo(session.uid);
         return json(201,{success:true,token:session.token,expiresAt:session.expiresAt,...data});
       }
-      if (req.method === 'GET' && endpoint === '/api/v2/catalog') return await catalogJson({success:true,cards:artworkCards(await repository.catalog(url.searchParams.get('q')||'',url.searchParams.get('locale')||'ko'))});
+      if (req.method === 'GET' && endpoint === '/api/v2/catalog') return await catalogJson({success:true,cards:await artworkCards(await repository.catalog(url.searchParams.get('q')||'',url.searchParams.get('locale')||'ko'))});
       if (req.method==='POST' && endpoint==='/api/v2/catalog/inventory-batches') {
         await timed('appcheck',()=>authentication.verifyAppCheck(req.headers['x-firebase-appcheck']));
         const body=await readBody(req);
         const result=await timed('catalog_read',()=>repository.inventoryCardBatches(body,{cancelled:()=>req.aborted || res.destroyed,timing:timed}));
         if(req.aborted || res.destroyed)return;
-        return await catalogJson({success:true,...artworkBatches(result)});
+        return await catalogJson({success:true,...await artworkBatches(result)});
       }
       if (req.method === 'POST' && endpoint === '/api/v2/catalog/registration') {
         const body=await readBody(req);
         if(body.includeDetails===true)await authentication.verifyAppCheck(req.headers['x-firebase-appcheck']);
         const result = await repository.registrationCards(body);
-        return await catalogJson({success:true,...result,cards:artworkCards(result.cards)});
+        return await catalogJson({success:true,...result,cards:await artworkCards(result.cards)});
       }
       if (req.method === 'GET' && endpoint === '/api/v2/search') {
         const autocomplete=url.searchParams.get('mode')==='autocomplete';
@@ -346,6 +370,11 @@ function createServer({ config, database, authentication, repository, loadNotice
         const locale = url.searchParams.get('locale') || 'ko';
         const body = await timed('catalog_read', () => readCardDetail(card[1], locale));
         if (req.aborted || res.destroyed) return;
+        if (config.artworkReviewEnabled) {
+          const data = JSON.parse(body);
+          [data.card] = await artworkCards([data.card]);
+          return await catalogJson(data);
+        }
         return await catalogJson(body);
       }
       if (req.method==='GET' && endpoint==='/api/v2/packs') {
@@ -364,7 +393,7 @@ function createServer({ config, database, authentication, repository, loadNotice
           offset:Number(url.searchParams.get('offset')||0),summaryOnly:pack[2]==='cids',
         });
         const value = {success:true,...result};
-        if (pack[2] === 'cards') return await catalogJson({ ...value, cards:artworkCards(value.cards) }, { compressSmall: true });
+        if (pack[2] === 'cards') return await catalogJson({ ...value, cards:await artworkCards(value.cards) }, { compressSmall: true });
         return json(200,value);
       }
       if (req.method==='GET' && ['/api/v2/searchDeck','/api/v2/getDeckCards'].includes(endpoint)) {
@@ -497,12 +526,12 @@ function createServer({ config, database, authentication, repository, loadNotice
             if(initialView==='inventory-v1'){
               const account=await readAccount(uid,{registered:true,compact:true,timing:timed,onTiming});
               if(req.aborted||res.destroyed)return;
-              return await catalogJson({success:true,registered:true,consentVersions,initialView:{success:true,practiceOnboarding:true,...data,...account,...projectedArtworkAssets(data.catalog)}});
+              return await catalogJson({success:true,registered:true,consentVersions,initialView:{success:true,practiceOnboarding:true,...data,...account,...await projectedArtworkAssets(data.catalog)}});
             }
             const catalogTask=includeInventoryCatalog==='true' ? timed('login_catalog',async()=>{
               const ids=[...new Set(data.items.map(item=>item.cid).filter(Boolean).map(String))].slice(0,100),groups=[];
               for(let offset=0;offset<ids.length;offset+=25)groups.push({index:groups.length,cids:ids.slice(offset,offset+25)});
-              const value=groups.length ? artworkBatches(await repository.inventoryCardBatches({locale:inventoryLocale,groups,wireFormat:'shared-rarities-v1'},
+              const value=groups.length ? await artworkBatches(await repository.inventoryCardBatches({locale:inventoryLocale,groups,wireFormat:'shared-rarities-v1'},
                 {cancelled:()=>req.aborted||res.destroyed,timing:timed})) : {wireVersion:1,groups:[]};
               return inventoryEncoding==='rows-v1' ? {version:1,locale:inventoryLocale,wireVersion:1,rows:encodeCatalogRows(value.groups)} : {version:1,locale:inventoryLocale,...value};
             }) : Promise.resolve(undefined);
@@ -682,6 +711,9 @@ async function start() {
         finally { phases.artworkRead={startMs:Math.round(start),durationMs:Math.round(performance.now()-start)}; }
       }),
     }, phases);
+    if (config.artworkReviewEnabled) {
+      await database.pool.query('select key,source_id,sha256,overframe from artwork.published limit 0');
+    }
     const startServer=performance.now();
     const membershipWriter=writer ? {database:writer,providers:createMembershipProviders({database:writer,discord:config.discord})} : undefined;
     app=createServer({config,database,membershipWriter,packPreviewDatabase,previewInventoryDatabase,artworkAssets,readArtworkObject});

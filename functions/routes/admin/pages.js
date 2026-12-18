@@ -49,6 +49,9 @@ function productionDependencies() {
     notices: createNoticeService({ storage: createStorageNoticeStore(admin.storage().bucket()), environment: 'production' }),
     template: name => fs.readFile(path.join(__dirname, '../../templates/admin', name + '.html'), 'utf8')
   };
+  if (process.env.ARTWORK_REVIEW_ENABLED === '1') {
+    dependencies.overframeReview = require('../../services/artworkReview').configuredReview(admin);
+  }
   if ((process.env.MEMBERSHIP_DRIVE_ROSTER_BACKEND || 'legacy') === 'legacy' && !process.env.MEMBERSHIP_DRIVE_SUPABASE_URL) {
     const { createMembershipCsvService } = require('../../services/membershipCsvService');
     const { getMembershipCsvStore } = require('../../services/membershipCsvRepository');
@@ -60,10 +63,12 @@ const proxy = createAdminProxy({ renderDocument: createLocalAdminRenderer(
   name => fs.readFile(path.join(__dirname, '../../templates/admin', name + '.html'), 'utf8')
 ) });
 const secrets = [
+  process.env.ARTWORK_REVIEW_ENABLED === '1' && 'ARTWORK_REVIEW_DATABASE_URL',
   process.env.MEMBERSHIP_DRIVE_ROSTER_BACKEND === 'supabase' && 'MEMBERSHIP_DRIVE_SUPABASE_URL',
   process.env.ADMIN_SESSION_BACKEND === 'supabase' && 'ADMIN_SESSION_SUPABASE_URL',
 ].filter(Boolean).map(name => require('firebase-functions/params').defineSecret(name));
-const options = { invoker: 'public', timeoutSeconds: 60, memory: '256MiB', ...(secrets.length ? { secrets } : {}) };
+const options = { invoker: 'public', timeoutSeconds: 60, memory: '256MiB', ...(secrets.length ? { secrets } : {}),
+  ...(process.env.ARTWORK_REVIEW_ENABLED === '1' ? { memory:'512MiB',concurrency:4 } : {}) };
 // 기본 로컬 경로의 운영 proxy 계약은 유지한다. RTDB 에뮬레이터 의존성은 export에 주입하지 않는다.
 const handlers = createAdminRouteHandlers({ productionDependencies, proxy });
 exports.adminPages = onRequest(options, handlers.adminPages);

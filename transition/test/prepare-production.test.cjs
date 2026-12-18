@@ -23,10 +23,19 @@ const plan = prepare(filled, hosting);
 const env = container => Object.fromEntries(container.env.filter(item => 'value' in item).map(({ name, value }) => [name, value]));
 const url = (role, ref) => `postgres://${role}@db.${ref}.supabase.co/postgres?sslmode=verify-full`;
 
+test('운영 검수 사용 시 제공 매니페스트를 해시로 고정한다',()=>{
+  const artwork={manifestHash:'c'.repeat(64),reviewEnabled:true};
+  const config=env(prepare({...filled,artwork},hosting).api.spec.template.spec.containers[0]);
+  assert.equal(config.TRANSITION_ARTWORK_MANIFEST_OBJECT,'system/illustrations/v2/'+artwork.manifestHash+'.json');
+  assert.equal(config.ARTWORK_REVIEW_ENABLED,'1');
+  assert.throws(()=>prepare({...filled,artwork:{...artwork,manifestHash:'latest'}},hosting));
+});
+
 test('입력이 비어 있으면 검토본만 출력하고 배포 명세 출력을 막는다', () => {
   const args = ['scripts/prepare_supabase_production.cjs', 'transition/production.example.json'];
   const result = JSON.parse(execFileSync(process.execPath, [...args, 'review'], { encoding: 'utf8' }));
-  assert.equal(result.missing.length, 12);
+  assert.equal(result.missing.length, 14);
+  assert.ok(result.missing.includes('ARTWORK_SIGNING_KEY'));
   assert.throws(() => execFileSync(process.execPath, [...args, 'api'], { stdio: 'pipe' }), { status: 1 });
   assert.throws(() => prepare({ ...filled, apiImageDigest: 'latest' }, hosting));
   assert.throws(() => prepare({ ...filled, secretVersions: { ...filled.secretVersions, DATABASE_URL: 'latest' } }, hosting));
@@ -40,8 +49,13 @@ test('Hosting은 기존 경로를 유지하고 운영 API 리비전으로만 연
   assert.deepEqual(plan.hosting.hosting, hosting);
   assert.deepEqual(prepare(filled, plan.hosting.hosting).hosting, plan.hosting);
   const container = plan.api.spec.template.spec.containers[0];
+  assert.deepEqual(container.env.find(item => item.name === 'ARTWORK_SIGNING_KEY').valueFrom.secretKeyRef,
+    {name:'ARTWORK_SIGNING_KEY', key:filled.secretVersions.ARTWORK_SIGNING_KEY});
   assert.ok(container.image.endsWith(filled.apiImageDigest));
   const apiEnv = env(container);
+  assert.ok(container.env.some(item=>item.valueFrom?.secretKeyRef.name==='ARTWORK_EDGE_TOKEN'));
+  assert.deepEqual(apiEnv.TRANSITION_ALLOWED_ORIGINS.split(','),['https://ygo-synapse.web.app','https://ygo-synapse.firebaseapp.com','https://ygosynapse.com']);
+  assert.equal(apiEnv.TRANSITION_DISCORD_REDIRECT_URI,'https://ygo-synapse.web.app/');
   const settings = {
     ...apiEnv,
     DATABASE_URL: url('synapse_transition_prod', apiEnv.SUPABASE_PROJECT_REF),
