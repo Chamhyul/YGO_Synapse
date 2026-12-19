@@ -301,10 +301,8 @@ test('검색 준비는 검색과 동일한 시험 서버의 공개 환경만 요
   assert.deepEqual(Object.keys(warmup.options.headers), ['Accept']);
 });
 
-test('검색·이미지·health 요청은 고정 시험 API로만 연결한다', async t => {
-  const f = await fixture(t, (url) => url.pathname.endsWith('.webp')
-    ? new Response(new Uint8Array([0, 1, 255]), { headers: { 'Content-Type': 'image/webp', 'Cache-Control': 'private,no-store' } })
-    : Response.json({ success: true, environment: 'preview' }));
+test('검색·health 요청은 고정 시험 API로만 연결한다', async t => {
+  const f = await fixture(t, () => Response.json({ success:true, environment:'preview' }));
   for (const endpoint of ['/api/v2/search?q=%ED%91%B8%EB%A5%B8&locale=ko', '/api/v2/cards/4007', '/healthz']) {
     const response = await fetch(f.origin + endpoint);
     assert.equal(response.status, 200); assert.equal((await response.json()).success, true);
@@ -313,10 +311,6 @@ test('검색·이미지·health 요청은 고정 시험 API로만 연결한다',
     assert.equal(request.url.pathname + request.url.search, endpoint === '/healthz' ? '/api/v2/environment' : endpoint);
     assert.equal(request.options.redirect, 'manual'); assert.ok(request.options.signal instanceof AbortSignal);
   }
-  const image = await fetch(await signed(f, '/api/v2/artwork-sources/9.webp'), {headers:{Referer:'http://localhost:5005/'}});
-  assert.equal(image.headers.get('content-type'), 'image/webp');
-  assert.equal(image.headers.get('cache-control'), 'private,no-store');
-  assert.deepEqual(Buffer.from(await image.arrayBuffer()), Buffer.from([0, 1, 255]));
 });
 
 test('기존 인증 응답을 유지하고 요청 본문·Authorization만 전달한다', async t => {
@@ -724,145 +718,92 @@ test('배포 색인을 쓰는 5005는 스타일 링크와 문의 표시를 보�
   assert.match(await (await fetch(f.origin, { headers })).text(), /변경$/);
 });
 
-test('시험 카탈로그에 검증된 판본만 연결하고 공개 이미지 호출에서 인증 정보와 쿼리를 제거한다', async t => {
-  const { loadLocalArtwork } = require('../local-artwork.cjs');
-  const { sha256 } = require('../artwork-delivery.cjs');
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'artwork-'));
-  t.after(() => fs.rm(directory, { recursive: true, force: true }));
-  const bytes = Buffer.from('example');
-  const hash = sha256(bytes);
-  const manifest = JSON.stringify({ schemaVersion: 1, imageSpec: { mimeType: 'image/webp', longestSide: 512 },
-    index: { '123:ja:2': { sha256: hash, overframe: true, sourceId: null },
-      '123:ko:1': { sha256: hash, overframe: false, sourceId: '77' } } });
-  const root = path.join(directory, 'system/illustrations/v2');
-  const objects = path.join(directory, 'private/illustrations/v2/123');
-  await fs.mkdir(root, { recursive: true });
-  await fs.mkdir(objects, { recursive: true });
-  await fs.writeFile(path.join(objects, hash + '.webp'), bytes);
-  await fs.writeFile(path.join(root, sha256(manifest) + '.json'), manifest);
-  const artwork = await loadLocalArtwork(sha256(manifest), directory);
-  const card = { cid: '123', artworks: [{ sources: [{ id: '25', locale: 'ja', ciid: 2 }, { id: '81', locale: 'ko', ciid: 1 }] }] };
-  let remaining = 2;
-  const f = await fixture(t, url => typeof url === 'string' ? new Response(bytes, { headers: { 'Content-Type': 'image/webp' } })
-    : Response.json({ card, cards: [card], groups: [{ cards: [card] }] }), undefined, previewOrigin,
-    { artwork, allowRemoteImage: () => remaining-- > 0 });
-  for (const route of ['cards/123', 'packs/20/cards', 'catalog', 'catalog/registration', 'catalog/inventory-batches']) {
-    const post = route.startsWith('catalog/');
-    const response = await fetch(f.origin + '/api/v2/' + route, post ? {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:5005' }, body: '{}',
-    } : {});
-    if (post) assert.equal(response.headers.get('cache-control'), 'no-store');
-    const result = await response.json();
-    for (const item of [result.card, result.cards[0], result.groups[0].cards[0]]) {
-      const [matched, wrong] = item.artworks[0].sources;
-      assert.equal(matched.imageAssetHash, hash);
-      assert.equal(matched.overframe, true);
-      assert.equal(wrong.imageAssetHash, undefined);
-    }
-  }
-  const imagePath = '/api/v2/artwork-sources/25/' + hash + '.webp';
-  const url = await signed(f, imagePath);
-  const headers = { Referer:'http://localhost:5005/' };
-  for (const target of [url, f.origin + '/api/v2/artwork-sources/999.webp', f.origin + '/api/illustrations/123.json']) {
-    for (const invalid of [{}, { Referer:'https://external.example/' }, { ...headers, Origin:'null' }]) {
-      assert.equal((await fetch(target, { headers:invalid })).status, 403);
-    }
-  }
-  assert.equal(await (await fetch(url, {headers})).text(), 'example');
-  assert.equal((await fetch(url, { headers: { ...headers, 'If-None-Match': '"' + hash + '"' } })).status, 304);
-  assert.equal((await fetch(url.replace(hash, '0'.repeat(64)), {headers})).status, 403);
-  assert.equal((await fetch(await signed(f, imagePath.replace(hash, '0'.repeat(64))), {headers})).status, 404);
-  assert.equal((await fetch(f.origin + imagePath, {headers})).status, 403);
-  assert.equal(f.requests.length, 5);
-  for (const endpoint of ['/api/illustrations/123_1.webp', '/api/v2/artwork-sources/999.webp']) {
-    const response = await fetch(await signed(f,endpoint), { headers: { ...headers, Authorization: 'Bearer example', Cookie: 'example=1' } });
-    assert.equal(response.status, 200);
-    const request = f.requests.at(-1);
-    assert.equal(request.url, 'https://ygo-synapse.web.app' + endpoint);
-    assert.deepEqual(request.options.headers, { Origin:'https://localhost:5005' });
-    assert.equal(request.options.redirect, 'error');
-  }
-  assert.equal((await fetch(await signed(f, '/api/illustrations/123.json'), {headers})).status, 429);
-  assert.equal(f.requests.length, 7);
-});
+const grantRoute = '/api/v2/artwork-urls';
+const origin = 'http://localhost:5005';
+const headers = { Origin:origin, Authorization:'Bearer ignored', Cookie:'private=test-only' };
+const source = '/api/v2/artwork-sources/25.webp';
+const versioned = '/api/v2/artwork-sources/25/' + 'd'.repeat(64) + '.webp';
+const legacy = '/api/illustrations/123_1.webp';
+const index = '/api/illustrations/123.json';
+const signature = '?expires=1999999999&sig=' + 'a'.repeat(43);
+const production = 'https://ygo-synapse.web.app';
+const issue = (f,paths,token='test') => fetch(f.origin+grantRoute,{ method:'POST', headers:{
+  ...headers,'Content-Type':'application/json','X-Firebase-AppCheck':token,
+},body:JSON.stringify({paths}) });
+const grantResponse = paths => Response.json({success:true,urls:paths.map(path=>path+signature),validFor:480});
 
-test('운영에서 서명을 요구하면 5005는 누락분에 대해서만 별도 서명을 받고 로컬 서명을 외부에 보내지 않는다', async t => {
-  const missing='/api/illustrations/123_1.webp';
-  const local='/api/v2/artwork-sources/25.webp';
-  const origin='https://ygo-synapse.web.app';
-  const grant='/api/v2/artwork-urls';
-  const f=await fixture(t,async (url,options)=>{
-    if(url===origin+missing)return new Response(null,{status:403});
-    if(url===origin+grant){
-      assert.deepEqual(JSON.parse(options.body),{paths:[missing]});
-      assert.deepEqual(options.headers,{Origin:origin,'Content-Type':'application/json','X-Firebase-AppCheck':'test'});
-      return Response.json({success:true,urls:[missing+'?remote'],validFor:300});
-    }
-    assert.equal(url,origin+missing+'?remote');
-    assert.deepEqual(options.headers,{Origin:'https://localhost:5005'});
-    return new Response('example',{headers:{'Content-Type':'image/webp'}});
-  },undefined,previewOrigin,{
-    artwork:{parseArtworkRequest:()=>null,hasSource:path=>path===local},
-    allowRemoteImage:()=>true,
+test('카드·팩·등록·보유 묶음은 로컬 확정 이력이나 배포본으로 덮어쓰지 않는다',async t=>{
+  const card={cid:'123',artworks:[{sources:[{id:'25',locale:'ko',ciid:1}]}]};
+  const payload={card,cards:[card],groups:[{cards:[card]}]};
+  const f=await fixture(t,()=>Response.json(payload),undefined,previewOrigin,{
+    artwork:{decorate:()=>assert.fail('로컬 판본 덮어쓰기 금지')},
   });
-  const headers={Origin:'http://localhost:5005'};
-  assert.equal((await fetch(await signed(f,missing),{headers})).status,503);
-  const issue=proof=>fetch(f.origin+grant,{method:'POST',body:JSON.stringify({paths:[missing,local]}),
-    headers:{...headers,'Content-Type':'application/json',Authorization:'Bearer example',...proof}});
-  assert.equal((await issue()).status,401);
-  assert.equal(f.requests.length,1);
-  const result=await (await issue({'X-Firebase-AppCheck':'test'})).json();
-  assert.equal(result.validFor,300);
-  assert.equal(result.urls[0].includes('?remote'),false);
-  assert.equal((await fetch(f.origin+result.urls[0],{headers})).status,200);
-  assert.equal(f.requests.length,3);
+  for (const route of ['cards/123','packs/20/cards','catalog','catalog/registration','catalog/inventory-batches']) {
+    const response=await fetch(f.origin+'/api/v2/'+route,route.startsWith('catalog/') ? {
+      method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:'{}',
+    } : {});
+    assert.deepEqual(await response.json(),payload);
+  }
 });
 
-async function signed(f, path) {
-  const response = await fetch(f.origin+'/api/v2/artwork-urls',{method:'POST',
-    headers:{Origin:'http://localhost:5005','Content-Type':'application/json'}, body:JSON.stringify({paths:[path]})});
-  assert.equal(response.status,200);
-  assert.equal(response.headers.get('cache-control'),'no-store');
-  return f.origin+(await response.json()).urls[0];
-}
+test('최초 요청부터 현재 운영 판본·구형 WebP·목록만 받고 로컬 파일과 로그인 정보는 사용하지 않는다',async t=>{
+  const paths=[versioned,source,legacy,index];
+  const targets=[source,source,legacy,index];
+  const f=await fixture(t,(url,options)=>{
+    assert.equal(options.redirect,'error');
+    if (options.method==='POST') {
+      assert.equal(url,production+grantRoute);
+      assert.deepEqual(options.headers,{Origin:production,'Content-Type':'application/json','X-Firebase-AppCheck':'test'});
+      assert.deepEqual(JSON.parse(options.body),{paths:targets});
+      return grantResponse(targets);
+    }
+    assert.deepEqual(options.headers,{Origin:'https://localhost:5005'});
+    return url.includes('.json?') ? Response.json({files:{}}) :
+      new Response('production',{headers:{'Content-Type':'image/webp'}});
+  },undefined,previewOrigin,{artwork:{hasSource:()=>true,deliver:()=>assert.fail('로컬 이미지 사용 금지')}});
+  assert.equal((await issue(f,paths,'')).status,401);
+  assert.equal((await issue(f,['/other'])).status,400);
+  assert.equal(f.requests.length,0);
+  const grant=await issue(f,paths);
+  assert.equal(grant.headers.get('cache-control'),'no-store');
+  const {urls,validFor}=await grant.json();
+  assert.equal(validFor,480);
+  assert.equal((await fetch(f.origin+source,{headers})).status,403);
+  assert.equal((await fetch(f.origin+urls[0])).status,403);
+  assert.equal(f.requests.length,1);
+  for(const [i,url] of urls.entries()){
+    assert.ok(url.startsWith(paths[i]+'?expires='));
+    assert.notEqual(url,paths[i]+signature);
+    const result=await fetch(f.origin+url,{headers});
+    assert.equal(result.status,200);
+    assert.equal(result.headers.get('cache-control'),'private, no-store');
+    assert.equal(await result.text(),paths[i]===index?'{"files":{}}':'production');
+    assert.equal(f.requests.at(-1).url,production+targets[i]+signature);
+  }
+});
 
-test('5005의 카드 상세·팩·등록·보유 조회와 서명된 이미지가 같은 확정 버전으로 교체된다', async t=>{
-  const {loadLocalArtwork}=require('../local-artwork.cjs');
-  const {sha256}=require('../artwork-delivery.cjs');
-  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'review-'));
-  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
-  const key='123:ko:1', sourceId='23', hash=sha256('first');
-  const index={[key]:{sha256:hash,sourceId,overframe:false}};
-  const manifest=JSON.stringify({schemaVersion:1,imageSpec:{mimeType:'image/webp',longestSide:512},index});
-  await fs.mkdir(dir+'/system/illustrations/v2',{recursive:true});
-  await fs.writeFile(dir+'/system/illustrations/v2/'+sha256(manifest)+'.json',manifest);
-  const artwork=await loadLocalArtwork(sha256(manifest),dir,dir);
-  const card={cid:'123',artworks:[{sources:[{id:sourceId,locale:'ko',ciid:1}]}]};
-  const f=await fixture(t,()=>Response.json({card,cards:[card],groups:[{cards:[card]}]},
-    {headers:{'Cache-Control':'public, max-age=86400'}}),undefined,previewOrigin,{artwork});
-  const query=async route=>{
-    const r=await fetch(f.origin+'/api/v2/'+route,route.startsWith('catalog/')?
-      {method:'POST',body:'{}',headers:{'Content-Type':'application/json',Origin:'http://localhost:5005'}}:{});
-    assert.equal(r.headers.get('cache-control'),'no-store');
-    return (await r.json()).card.artworks[0].sources[0];
-  };
-  assert.equal((await query('cards/123')).imageAssetHash,hash);
-  const bytes=await require('sharp')({create:{width:128,height:96,channels:3,background:'blue'}}).png().toBuffer();
-  const publication=await artwork.publisher.prepare({id:key,sourceId,intake:'review'},bytes,false);
-  assert.equal((await query('cards/123')).imageAssetHash,hash);
-  artwork.publisher.apply({id:key,decision:{status:'confirmed',publication}});
-  for (const route of ['cards/123','packs/20/cards','catalog','catalog/registration','catalog/inventory-batches'])
-    assert.equal((await query(route)).imageAssetHash,publication.sha256);
-  const headers={Referer:'http://localhost:5005/'};
-  const url=version=>'/api/v2/artwork-sources/23/'+version+'.webp';
-  const updated=await signed(f,url(publication.sha256));
-  assert.equal((await fetch(f.origin+url(publication.sha256),{headers})).status,403);
-  assert.equal((await fetch(await signed(f,url(hash)),{headers})).status,404);
-  const image=await fetch(updated,{headers});
-  assert.equal(image.status,200);
-  assert.equal(sha256(Buffer.from(await image.arrayBuffer())),publication.sha256);
-  assert.equal(image.headers.get('etag'),'"'+publication.sha256+'"');
-  artwork.publisher.apply({id:key,decision:{status:'held'}});
-  assert.equal((await query('cards/123')).imageAssetHash,hash);
-  assert.equal((await fetch(updated,{headers})).status,404);
+test('운영 서명·조회 오류, 잘못된 응답과 로컬 요청량 제한에서 다른 이미지로 대체하지 않는다',async t=>{
+  let reply,allow=true;
+  const f=await fixture(t,()=>reply,undefined,previewOrigin,{allowRemoteImage:()=>allow});
+  for(const status of [401,403,429,503]){
+    reply=new Response(null,{status});
+    assert.equal((await issue(f,[source])).status,status);
+  }
+  reply=grantResponse([legacy]);
+  assert.equal((await issue(f,[source])).status,502);
+  reply=grantResponse([source]);
+  const {urls}=await (await issue(f,[source])).json();
+  const get=()=>fetch(f.origin+urls[0],{headers});
+  for(const status of [404,429,503,200,403]){
+    reply=new Response('html',{status});
+    assert.equal((await get()).status,status===200?503:status);
+  }
+  const calls=f.requests.length;
+  assert.equal((await get()).status,403);
+  assert.equal(f.requests.length,calls);
+  reply=grantResponse([source]);
+  const next=await (await issue(f,[source])).json();
+  allow=false;
+  assert.equal((await fetch(f.origin+next.urls[0],{headers})).status,429);
+  assert.equal(f.requests.length,calls+1);
 });

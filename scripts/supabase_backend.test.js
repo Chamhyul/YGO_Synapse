@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { randomUUID, webcrypto } = require('node:crypto');
 
-function fixture(cardOverrides = {}, sessionToken = null, pathname = '/', hostname = 'localhost') {
+function fixture(cardOverrides = {}, sessionToken = null, pathname = '/', hostname = 'localhost', port = '') {
     const requests = [];
     const legacyRequest = () => { throw Error('기존 서버 호출 금지'); };
     const card = { cid: '4007', name: '합성 카드', type: 'Monster', properties: ['Normal'],
@@ -17,7 +17,7 @@ function fixture(cardOverrides = {}, sessionToken = null, pathname = '/', hostna
     };
     const saved = new Map(sessionToken ? [['synapse-sql-ui-session',sessionToken]] : []);
     const context = vm.createContext({
-        location: { hostname, pathname }, console, setTimeout, clearTimeout, URLSearchParams, TextEncoder, AbortSignal, AbortController, crypto:{randomUUID,subtle:webcrypto.subtle},
+        location: { hostname, pathname, port }, console, setTimeout, clearTimeout, URLSearchParams, TextEncoder, AbortSignal, AbortController, crypto:{randomUUID,subtle:webcrypto.subtle},
         loginInProgress: false, registrationCheckPending: false, serviceLoginFailureCode: null,
         setServiceLoginPending() {}, toggleLoginBtn() {}, checkAndHideInitialLoading() {},
         sessionStorage: {getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value),removeItem:key=>saved.delete(key)},
@@ -150,8 +150,9 @@ test('팩 페이지에서 바뀐 수록번호 개수를 반영하고 번호 없�
     assert.deepEqual(knownNumbers(), ['TEST-KR001', '번호 없음 (다른 팩 · ko)']);
 });
 
-test('운영 체험 화면의 서명 발급은 로그인 정보 없이 App Check만 보내고 만료 시 한 번 갱신한다',async()=>{
-    const f=fixture({},null,'/demo','ygo-synapse.web.app');
+for (const [host,port] of [['ygo-synapse.web.app',''],['localhost','5005'],['preview.local','5005']])
+test(host+' 체험 화면의 서명 발급은 로그인 정보 없이 App Check만 보내고 만료 시 한 번 갱신한다',async()=>{
+    const f=fixture({},null,'/demo',host,port);
     const calls=[];
     const paths=['/api/v2/artwork-sources/2.webp'];
     Object.assign(f.context,{
@@ -592,6 +593,18 @@ test('Supabase 일러스트 갤러리는 같은 이미지의 발매 지역을 �
     const entries = await f.backend.galleryEntries('4007');
     assert.deepEqual(Array.from(entries, ([id, regions]) => [id, [...regions]]),
         [['image:1:base', ['한국', '아시아']], ['image:7:base', ['일본']]]);
+});
+
+test('5005는 구형 연결이 없는 판본도 로컬 HD Arts 대신 운영 소스 ID로 요청한다', async () => {
+    const f = fixture({ artworks: [{ id:'38', locales:['ko'], sources:[
+        { id:'2', locale:'ko', ciid:1, released:true },
+    ] }] }, null, '/', 'localhost', '5005');
+    f.context.IllustrationImages = { resolveHdArts: () => assert.fail('로컬 후보 사용 금지') };
+    f.context.Image = class { set src(_url) { queueMicrotask(() => this.onload()); } };
+    await f.backend.request('getCardMetadata', { cid:'4007' });
+    const [[id]] = await f.backend.galleryEntries('4007');
+    const image = await f.backend.preloadArtwork('4007', id, { gallery:true });
+    assert.equal(image.url, '/api/v2/artwork-sources/2.webp');
 });
 
 test('같은 파일을 쓰는 일반판과 오버프레임은 다른 갤러리 항목으로 유지한다', async () => {

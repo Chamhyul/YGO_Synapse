@@ -1,0 +1,37 @@
+# 기본 Compose와 함께 사용하는 수동 도구. 5005 및 보유 DB와 생명주기를 분리한다.
+services:
+  artwork-tool:
+    image: ${ARTWORK_INTAKE_IMAGE:-ygo-synapse:persistent-preview}
+    profiles: [tools]
+    working_dir: /app/api
+    entrypoint: flock
+    tmpfs: ["/tmp:rw,size=512m"]
+    read_only: true
+    cap_drop: [ALL]
+    network_mode: ${INTAKE_NETWORK:-bridge}
+  review-test:
+    image: ${ARTWORK_INTAKE_IMAGE:-ygo-synapse:persistent-preview}
+    profiles: [tools]
+    entrypoint: node
+    command: [--test, test/local-intake-review.test.cjs, local-admin.test.cjs]
+    working_dir: /app/api
+    read_only: true
+    cap_drop: [ALL]
+    network_mode: none
+    tmpfs: [/tmp]
+    volumes:
+      - ./api/local-admin.cjs:/app/api/local-admin.cjs:ro
+      - ../operations/wifi-preview/local-admin.test.cjs:/app/api/local-admin.test.cjs:ro
+      - ../functions/templates/admin:/app/api/admin-templates:ro
+      - ./api/local-overframes.cjs:/app/api/local-overframes.cjs:ro
+      - ./api/local-intake-review.cjs:/app/api/local-intake-review.cjs:ro
+      - ./test/local-intake-review.test.cjs:/app/api/test/local-intake-review.test.cjs:ro
+      - ../functions/services:/app/api/admin-services:ro
+  artwork-test-db:
+    image: postgres:17-alpine
+    profiles: [tools]
+    network_mode: none
+    tmpfs: ["/var/lib/postgresql/data:rw,size=256m"]
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: artwork_test

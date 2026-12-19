@@ -4,6 +4,7 @@
 const portfolioDemo=root.location.pathname==='/demo';
 const directLoginOrigin='https://ygo-supabase-production-e4pt3uwcya-du.a.run.app';
 const localPhotoPreview=['localhost','127.0.0.1'].includes(location.hostname) && location.port==='5005';
+const localArtworkPreview=location.port==='5005';
 const client=(()=>{
  function measureLoginStage(name,work,operation='login'){
  const timing=(typeof root==='undefined'?globalThis:root).YgoLoginTiming?.request(operation);
@@ -1420,7 +1421,7 @@ function artworkRequestSignal(cancelSignal) {
 async function requestArtworkUrls(paths, cancelSignal) {
  const signal=artworkRequestSignal(cancelSignal);
  const headers={'Content-Type':'application/json'};
- if(productionHost)headers['X-Firebase-AppCheck']=await getRegistrationAppCheck(signal);
+ if(productionHost || localArtworkPreview)headers['X-Firebase-AppCheck']=await getRegistrationAppCheck(signal);
  let refreshed=false,backedOff=false;
  for(;;){
   signal.throwIfAborted();
@@ -1429,7 +1430,7 @@ async function requestArtworkUrls(paths, cancelSignal) {
   if(response.ok)return response.json();
   if(response.status===401 && !refreshed){
    refreshed=true;
-   headers['X-Firebase-AppCheck']=await getRegistrationAppCheck(signal,productionHost);
+   headers['X-Firebase-AppCheck']=await getRegistrationAppCheck(signal,productionHost || localArtworkPreview);
    continue;
   }
   if(response.status===429 && !backedOff){
@@ -1596,9 +1597,13 @@ function artworkImage(source, sameLocale = true) {
   const overframe=source.overframe===true;
   return {id:`stored:${hash}${overframe?':overframe':''}`,url:`/api/v2/artwork-sources/${source.id}/${hash}.webp`,ciid:source.ciid,variant:'stored',overframe};
  }
- const hd=sameLocale?root.IllustrationImages?.resolveHdArts(source):null;
+ const hd=!localArtworkPreview && sameLocale?root.IllustrationImages?.resolveHdArts(source):null;
  if(hd?.kind==='art')return {id:`hd-arts:${hd.id}`,url:hd.url,ciid:source.ciid,variant:'hd-arts'};
- if(!Number.isInteger(source.imageCiid)||source.imageCiid<1||!['base','jp'].includes(source.imageVariant))return null;
+ if(!Number.isInteger(source.imageCiid)||source.imageCiid<1||!['base','jp'].includes(source.imageVariant)){
+  // 시험 카탈로그에 구형 연결이 없어도 운영에서는 소스 ID로 판본을 조회할 수 있다.
+  if(!localArtworkPreview || !/^[1-9]\d{0,17}$/.test(source.id))return null;
+  return {id:'source:'+source.id,url:'/api/v2/artwork-sources/'+source.id+'.webp',ciid:source.ciid,variant:'source'};
+ }
  return {id:`image:${source.imageCiid}:${source.imageVariant}`,url:`/api/v2/artwork-sources/${source.id}.webp`,ciid:source.imageCiid,variant:source.imageVariant};
 }
 function sqlGalleryImages(card){

@@ -297,7 +297,9 @@
       destination = data.environment === 'production' ? '운영 서비스' : '5005';
       field('environment').textContent = canPublish
         ? '확정한 이미지는 ' + destination + '의 검색·등록·보유 화면에 반영됩니다. 보류하거나 전용 이미지가 필요하다고 표시하면 기존 이미지 연결로 돌아갑니다.'
-        : '확정한 이미지와 검수 결과는 관리자 검수 화면에만 저장됩니다.';
+        : data.environment === 'local'
+          ? '이미지는 운영에서 불러옵니다. 검수 결과는 5005에만 저장되며 카드 이미지에는 반영되지 않습니다.'
+          : '확정한 이미지와 검수 결과는 관리자 검수 화면에만 저장됩니다.';
       const reason = field('reason'), value = reason.value;
       reason.querySelectorAll('option[data-job]').forEach(o => o.remove());
       for (const code of new Set(cases.filter(c => c.intake).map(c => c.reason))) {

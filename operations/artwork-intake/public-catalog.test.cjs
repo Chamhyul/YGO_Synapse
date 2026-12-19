@@ -4,7 +4,6 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {mkdtemp,rm}=require('node:fs/promises');
 const {discover}=require('./public-catalog.cjs');
-const {initial,finish,interval,report}=require('./schedule.cjs');
 const {readJSON}=require('./sources.cjs');
 
 const baseline={schemaVersion:1,sources:{10:{cid:'101',key:'101:ko:1',locale:'ko',officialCiid:1,active:true,artworkId:null}}};
@@ -66,27 +65,4 @@ test('잘못된 페이지와 소스 ID 충돌은 작업 목록을 덮어쓰지 �
   assert.equal(a.catalog.sources['10'].key,'101:ko:1');
   await assert.rejects(discover({directory,baseline,limit:1,request:async()=>JSON.stringify({success:true,cards:[],next:'1'})}),/INVALID_PUBLIC_CATALOG/);
   assert.equal(await readJSON(directory+'/discovery.json',null),null);
-});
-
-test('6시간 간격과 중복 잠금, 재시작, 누락 회차 및 최근 20회 보관',()=>{
-  const s=initial(null,1000);
-  finish(s,1000,{status:'success'},1200);
-  assert.equal(s.nextAt,1000+21600000);
-  assert.equal(initial(s,2000).nextAt,1000+interval);
-  assert.equal(initial(s,4*interval).nextAt,4*interval);
-  assert.equal(initial({...s,runningAt:1201},1300).history[0].error,'INTERRUPTED');
-  finish(s,2000,report(75,'',''),2050);
-  assert.equal(s.nextAt,302050);
-  for(let i=0;i<24;i++)finish(s,3000+i,report(124,'',''),3100+i);
-  assert.equal(s.history.length,20);
-  assert.equal(s.lastSuccessAt,1200);
-});
-
-test('경고와 실패를 구분하고 오류 원문·접속 정보는 모니터에 남기지 않는다',()=>{
-  const row=report(2,JSON.stringify({discovery:{failures:1,firstError:'HTTP_503'},matching:{matched:3,review:2}}),'');
-  assert.equal(row.status,'warning');
-  assert.equal(row.error,'HTTP_503');
-  assert.equal(row.review,2);
-  assert.deepEqual(report(1,'','postgres://test'),{status:'failed',error:'INTAKE_FAILED'});
-  assert.equal(report(0,'invalid','').status,'failed');
 });

@@ -95,3 +95,16 @@ test('목록 미리보기 취소는 같은 일러스트를 기다리는 다른 �
     assert.equal(errors, 0);
   }
 });
+
+test('5005에서는 로컬 HD Arts 연결과 제삼자 CDN 대신 운영 이미지 중계만 사용한다', () => {
+  const context = { location:{port:'5005'} };
+  const code = require('node:fs').readFileSync(require.resolve('../public/illustration-images'), 'utf8');
+  require('node:vm').runInNewContext(code, context);
+  const api = context.IllustrationImages;
+  assert.equal(api.resolveHdArts({cid:'4842',ciid:1,locale:'ja'}, {'4842:ja:1':{id:'1',kind:'art'}}), null);
+  const index = {files:{'4842_1':{sourceImageId:'123',cdnAvailable:true}}};
+  const result = api.resolveFromIndex(index,'4842',1);
+  assert.equal(result.primaryUrl, null);
+  assert.equal(result.fallbackUrl, '/api/illustrations/4842_1.webp');
+  assert.ok(images.resolveFromIndex(index,'4842',1).primaryUrl);
+});

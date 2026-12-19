@@ -1,13 +1,11 @@
 #!/bin/sh
-# 저장소 루트에서 실행한다. 로컬 API와 독립된 Docker 작업이다.
+# 저장소 루트에서 실행한다. 기존 5005 프로젝트에서 필요할 때만 실행한다.
 set -eu
 mode=${1:-}
-scheduled=no
 public=no
 case "$mode" in
-  schedule) scheduled=yes; mode=sync; public=yes; shift ;;
   plan|sync|index|match) shift ;;
-  *) echo '사용법: sh operations/artwork-intake/run.sh plan|sync (--catalog FILE | --database | --public) [--verify] [--limit N] 또는 index, match [--refresh], schedule' >&2; exit 1 ;;
+  *) echo '사용법: sh operations/artwork-intake/run.sh plan|sync (--catalog FILE | --database | --public) [--verify] [--limit N] 또는 index, match [--refresh]' >&2; exit 1 ;;
 esac
 source_file=''
 database=no
@@ -35,13 +33,7 @@ test -f "$root/operations/artwork-intake/cli.cjs" || { echo '저장소 루트에
 out="$root/previews/artwork-intake"
 seed="$root/previews/artwork-storage/data/full/plan.json"
 mkdir -p "$out"
-if [ "$scheduled" = yes ]; then
-  set -- docker run -d --name ygo-artwork-intake --restart unless-stopped --init \
-    --cpus 1 --memory 768m --log-opt max-size=2m --log-opt max-file=2
-else
-  set -- docker run --rm
-fi
-set -- "$@" --read-only --cap-drop=ALL \
+set -- docker compose -f transition/compose.yaml -f transition/compose.intake.yaml run --rm --no-deps -T \
   -v "$root/operations/artwork-intake:/app/api/intake:ro" -v "$out:/output"
 if [ "$mode" = match ] || [ "$mode" = sync ]; then
   set -- "$@" -v "$root/operations/wifi-preview/match-overframes.cjs:/app/api/wifi-preview/match-overframes.cjs:ro" \
@@ -71,16 +63,11 @@ if [ "$mode" != index ]; then
     test -f "$source_file" || { echo '현재 전체 카탈로그를 --catalog FILE로 전달해 주세요.' >&2; exit 1; }
     case "$source_file" in /*) ;; *) source_file="$root/$source_file" ;; esac
     set -- "$@" -v "$source_file:/catalog.json:ro"
-    if [ "$mode" = plan ]; then set -- "$@" --network none; fi
+    if [ "$mode" = plan ]; then export INTAKE_NETWORK=none; fi
   fi
 fi
 if [ -f "$seed" ]; then set -- "$@" -v "$seed:/seed.json:ro"; fi
-image=${ARTWORK_INTAKE_IMAGE:-ygo-synapse:persistent-preview}
-if [ "$scheduled" = yes ]; then
-  set -- "$@" --entrypoint node "$image" intake/schedule.cjs
-else
-  set -- "$@" --entrypoint flock "$image" -n -E 75 -F /output/.intake.lock node intake/cli.cjs
-fi
+set -- "$@" artwork-tool -n -E 75 -F /output/.intake.lock node intake/cli.cjs
 set -- "$@" "$mode" --output /output --limit "$limit"
 if [ -f "$seed" ]; then set -- "$@" --seed /seed.json; fi
 if [ "$mode" != index ]; then

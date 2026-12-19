@@ -110,7 +110,7 @@ Supabase Table Editor의 `catalog.artwork_sources`에서 CID·locale·official_c
 
 ## 검색·수집 계약
 
-- 팩 상세 `GET /api/v2/packs/{pid}/cards`는 브라우저가 허용하는 Brotli 또는 gzip을 사용하며 선호도가 같으면 Brotli를 사용한다. HTTPS 5005는 로컬 판본을 연결할 때 카드·팩·등록·보유 묶음에 일러스트 해시와 오버프레임 정보를 추가한 뒤 다시 압축한다. 배포본은 `transition/.env`의 `LOCAL_ARTWORK_RELEASE`와 `LOCAL_ARTWORK_HASH`로 선택하고, 교체 시 API 컨테이너를 다시 만든다.
+- 팩 상세 `GET /api/v2/packs/{pid}/cards`는 브라우저가 허용하는 Brotli 또는 gzip을 사용하며 선호도가 같으면 Brotli를 사용한다. HTTPS 5005는 시험 카탈로그를 그대로 중계하고 카드 이미지는 운영에서만 가져온다. 운영 서명 발급에는 App Check가 필요하다. 5005의 검수 결정은 로컬에만 저장되며 이미지 연결을 변경하지 않는다.
 - 팩 등록표는 상세 페이지를 최대 두 건까지 미리 받는다. 페이지의 CID를 먼저 조회한 수록 목록과 대조하고, 카드 캐시와 등록표는 수록 순서대로 한 페이지씩 갱신한다. 팩 조회를 중단하면 남은 요청을 취소한다.
 - 팩 상세 API는 매 페이지에서 팩 수록 상태를 확인하고, 해당 페이지의 수록·변형·일러스트 출처·언어별 정보·레어도 조회를 한 SQL로 묶는다.
 

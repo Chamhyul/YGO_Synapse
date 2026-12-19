@@ -28,7 +28,7 @@ async function verifyRegistration(headers, fetchImpl) {
   return true;
 }
 
-function createLocalInventory({webRoot, upstreamOrigin, fetchImpl, artworkAssets}) {
+function createLocalInventory({webRoot, upstreamOrigin, fetchImpl}) {
   if (process.env.TRANSITION_ENV !== 'local' || upstreamOrigin !== trial) throw Error('LOCAL_INVENTORY_ONLY');
   const config = {environment:'preview', mode:'firebase', projectId:'ygo-synapse', webRoot};
   const inventory = createPreviewInventoryDatabase(config,'1');
@@ -52,7 +52,7 @@ function createLocalInventory({webRoot, upstreamOrigin, fetchImpl, artworkAssets
       catch { throw fail('UNAUTHORIZED',401); }
     },
   };
-  const app = createServer({config,database,authentication,artworkAssets,previewInventoryDatabase:inventory,readPreviewRegistration:registered});
+  const app = createServer({config,database,authentication,previewInventoryDatabase:inventory,readPreviewRegistration:registered});
   return {
     handles: path => path === '/healthz' || /^\/api\/v2\/(environment|bootstrap|registration|locations|inventory|preferences|profile|membership|clearUserData|checkSheet|migrateFromData|migrateFromSheet)(?:\/|$)/.test(path),
     dispatch: (req,res) => requests.run({headers:req.headers},()=>app.server.emit('request',req,res)),

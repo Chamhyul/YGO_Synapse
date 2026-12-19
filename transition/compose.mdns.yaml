@@ -7,20 +7,14 @@ services:
       TRANSITION_LOCAL_HTTPS: "1"
       TRANSITION_LOCAL_ADMIN: "1"
       TRANSITION_LOCAL_OVERFRAME_REVIEW: ${TRANSITION_LOCAL_OVERFRAME_REVIEW:-0}
-      TRANSITION_LOCAL_ARTWORK_HASH: ${LOCAL_ARTWORK_HASH:-}
       TRANSITION_LOCAL_PUBLISHED_INDEX: "1"
     volumes:
-      - ./api/local-artwork.cjs:/app/api/local-artwork.cjs:ro
       - ./api/local-suggestions.cjs:/app/api/local-suggestions.cjs:ro
       - ../scripts/prepare-card-suggestion-hosting.cjs:/scripts/prepare-card-suggestion-hosting.cjs:ro
       - ../public/card-name-autocomplete.js:/public/card-name-autocomplete.js:ro
-      - ${LOCAL_ARTWORK_RELEASE:-../previews/5005-artwork}/system/illustrations/v2:/artwork/system/illustrations/v2:ro
-      - ${LOCAL_ARTWORK_RELEASE:-../previews/5005-artwork}/private/illustrations/v2:/artwork/private/illustrations/v2:ro
       - ./api/local-admin.cjs:/app/api/local-admin.cjs:ro
       - ./api/local-overframes.cjs:/app/api/local-overframes.cjs:ro
       - ./api/local-intake-review.cjs:/app/api/local-intake-review.cjs:ro
-      - ../previews/artwork-intake:/review-intake:ro
-      - ../previews/admin-overframes:/review-input:ro
       - ../previews/admin-overframe-state:/review-state
       - ../functions/services:/app/api/admin-services:ro
       - ../functions/templates/admin:/app/api/admin-templates:ro

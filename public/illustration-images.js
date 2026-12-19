@@ -6,7 +6,8 @@
     'use strict';
 
     // Hosting rewrite를 통해 같은 출처의 getIllustration 함수를 호출합니다.
-    // 로컬 함수도 운영 Storage를 읽으므로 브라우저의 교차 출처 요청이 필요 없습니다.
+    // 5005는 구형 경로도 운영 서명 중계를 통해서만 표시한다.
+    const productionOnly = globalThis.location?.port === '5005';
     const INDEX_URL = '/api/illustrations/';
     const MOMOBAKO_BASE = 'https://cdn.233.momobako.com/ygopro/pics';
     const indexPromises = new Map();
@@ -52,6 +53,7 @@
     }
 
     function resolveHdArts(source, bindings = globalThis.YgoPreviewHdArts) {
+        if (productionOnly) return null;
         const key = officialArtworkKey(source);
         const image = key && bindings && Object.hasOwn(bindings, key) ? bindings[key] : null;
         if (!image || typeof image.id !== 'string' || !/^\d{1,10}$/.test(image.id) || !['art', 'overframe'].includes(image.kind)) return null;
@@ -65,7 +67,7 @@
     }
 
     function momobakoUrl(source) {
-        if (!source?.sourceImageId || source.cdnAvailable === false) return null;
+        if (productionOnly || !source?.sourceImageId || source.cdnAvailable === false) return null;
         const suffix = source.transform === 'artp' ? '!artp' : '!art';
         return `${MOMOBAKO_BASE}/${encodeURIComponent(source.sourceImageId)}.jpg${suffix}`;
     }

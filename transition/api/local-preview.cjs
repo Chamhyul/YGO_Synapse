@@ -4,7 +4,7 @@ const https = require('node:https');
 const { createHash, randomUUID } = require('node:crypto');
 const { performance } = require('node:perf_hooks');
 const { readPublicNotices } = require('./notices.cjs');
-const { allowsImageRequest, localImageOrigin, createLimiter } = require('../../card-service/src/services/illustrationDelivery.js');
+const { allowsImageRequest, localImageOrigin, createLimiter, parseRequest } = require('../../card-service/src/services/illustrationDelivery.js');
 const { createImageAccess, route: imageGrantRoute } = require('../../card-service/src/services/illustrationAccess.js');
 const { readFile, stat } = require('node:fs/promises');
 const { Readable } = require('node:stream');
@@ -326,9 +326,8 @@ function createLocalPreview({
   upstreamOrigin = process.env.TRANSITION_REMOTE_API_ORIGIN || previewFirebaseOrigin,
   allowedOrigins = (process.env.TRANSITION_ALLOWED_ORIGINS || 'http://localhost:5005,http://127.0.0.1:5005').split(','),
   tlsOptions,
-  artwork,
   imageAccess = createImageAccess({local:true}),
-  allowRemoteImage = () => false,
+  allowRemoteImage = createLimiter(),
   suggestions,
   fetchImpl = fetch,
   fetchEncodedImpl = fetchEncodedResponse,
@@ -338,7 +337,7 @@ function createLocalPreview({
   if (upstreamOrigin === previewRequestOrigin) upstreamOrigin = previewOrigin;
   if (![previewOrigin, previewFirebaseOrigin].includes(upstreamOrigin)) throw Error('INVALID_PREVIEW_API_ORIGIN');
   const inventory = process.env.TRANSITION_LOCAL_INVENTORY === '1'
-    ? require('./local-inventory.cjs').createLocalInventory({ webRoot, upstreamOrigin, fetchImpl, artworkAssets: artwork?.assets }) : null;
+    ? require('./local-inventory.cjs').createLocalInventory({ webRoot, upstreamOrigin, fetchImpl }) : null;
   const findAsset = createPublicAssets(webRoot);
   const findStartupIndex = startupSuggestionIndex(findAsset);
   const readPriorityAsset = createPriorityAssetReader(findAsset);
@@ -346,12 +345,10 @@ function createLocalPreview({
   const appStyles = createAppStyles(findAsset);
   const readCardWorker = createCardWorker(findAsset);
   const sendStatic = createStaticSender();
-  // 운영 전환 전까지는 기존 익명 읽기와 호환한다. 전환 후 필요한 원격 판본만 별도로 발급받는다.
+  // 5005 서명과 운영 서명은 분리한다. 이미지나 App Check 증명은 저장하지 않는다.
   const remoteGrants = new Map();
-  let remoteSigningRequired = false;
   const admin = tlsOptions && process.env.TRANSITION_LOCAL_ADMIN === '1'
-    ? require('./local-admin.cjs').createLocalAdmin({ allowedOrigins, fetchImpl,
-      reviewOptions:{ publisher:artwork?.publisher } }) : null;
+    ? require('./local-admin.cjs').createLocalAdmin({ allowedOrigins, fetchImpl }) : null;
   const handleRequest = async (req, res) => {
     const received = timeMark();
     let remoteController, remoteDeadline;
@@ -462,7 +459,7 @@ function createLocalPreview({
       const photo = req.method === 'POST' && url.pathname === '/api/v2/searchCardByImage';
       const photoCardNames = url.pathname === photoCardNamesPath;
       if (photoCardNames && !localPhotoPreviewHosts.has(req.headers.host)) return json(404, 'NOT_FOUND');
-      const legacyImage = artwork && /^\/api\/illustrations\/[1-9]\d{0,9}(?:_[1-9]\d{0,3}\.webp|\.json)$/.test(url.pathname);
+      const legacyImage = parseRequest(url.pathname);
       if (!legacyImage && !firebaseAsset && !photoAuthAsset && url.pathname !== '/healthz' && !url.pathname.startsWith('/api/v2/')) return json(404, 'NOT_FOUND');
       if (req.headers.origin) {
         if (!allowedOrigins.includes(req.headers.origin)) return json(403, 'ORIGIN_DENIED');
@@ -477,28 +474,34 @@ function createLocalPreview({
         if (req.method !== 'POST') return json(405, 'METHOD_NOT_ALLOWED');
         if (!allowsImageRequest(req.headers, origin => allowedOrigins.includes(origin))) return json(403, 'ORIGIN_DENIED');
         const body = JSON.parse(await jsonBody(req, 16384));
+        const token = req.headers['x-firebase-appcheck'];
+        if (!token) return json(401, 'APPCHECK_REQUIRED');
         const grant = await imageAccess.issue(req, body);
         if (grant.retry) res.setHeader('Retry-After', grant.retry);
         if (!grant.success) return json(grant.status, grant.code);
-        if (remoteSigningRequired && artwork) {
-          const paths = body.paths.filter(path => !artwork.hasSource(path));
-          if (paths.length) {
-            const token = req.headers['x-firebase-appcheck'];
-            if (!token) return json(401, 'APPCHECK_REQUIRED');
-            const response = await fetchImpl(productionPhotoOrigin + imageGrantRoute, {
-              method:'POST', headers:{ Origin:productionPhotoOrigin, 'Content-Type':'application/json', 'X-Firebase-AppCheck':token },
-              body:JSON.stringify({paths}), redirect:'error', signal:AbortSignal.timeout(12000),
-            });
-            const data = await response.json();
-            if (!response.ok || !data.success) return json(response.status, 'ARTWORK_GRANT_UNAVAILABLE');
-            for (const [index,path] of paths.entries()) {
-              const signed = data.urls[index];
-              if (!signed.startsWith(path + '?')) return json(502, 'INVALID_ARTWORK_URL');
-              remoteGrants.set(path, signed);
-              if (remoteGrants.size > 2048) remoteGrants.delete(remoteGrants.keys().next().value);
-            }
-            grant.validFor = Math.min(grant.validFor, data.validFor);
-          }
+        // 과거 해시가 남은 화면도 운영의 현재 판본을 요청한다. 경로는 issue에서 검증한 값만 쓴다.
+        const paths = body.paths.map(path => path.replace(/\/[a-f0-9]{64}\.webp$/, '.webp'));
+        const response = await fetchImpl(productionPhotoOrigin + imageGrantRoute, {
+          method:'POST', headers:{ Origin:productionPhotoOrigin, 'Content-Type':'application/json', 'X-Firebase-AppCheck':token },
+          body:JSON.stringify({paths}), redirect:'error', signal:AbortSignal.timeout(12000),
+        });
+        if (response.status !== 200) {
+          await response.body?.cancel();
+          if (response.status === 429) res.setHeader('Retry-After', response.headers.get('retry-after') || '10');
+          return json([401,403,429].includes(response.status) ? response.status : 503, 'ARTWORK_GRANT_UNAVAILABLE');
+        }
+        const data = await response.json();
+        if (data?.success !== true || !Number.isInteger(data.validFor) || data.validFor < 1 || data.validFor > 600 ||
+            !Array.isArray(data.urls) || data.urls.length !== paths.length ||
+            !data.urls.every((url, i) => typeof url === 'string' && url.startsWith(paths[i]) &&
+              /^\?expires=[1-9]\d{9}&sig=[A-Za-z0-9_-]{43}$/.test(url.slice(paths[i].length)))) {
+          return json(502, 'INVALID_ARTWORK_URL');
+        }
+        grant.validFor = Math.min(grant.validFor, data.validFor);
+        for (const [index, url] of grant.urls.entries()) {
+          remoteGrants.delete(url);
+          remoteGrants.set(url, data.urls[index]);
+          if (remoteGrants.size > 4096) remoteGrants.delete(remoteGrants.keys().next().value);
         }
         return res.writeHead(200, { 'Content-Type':'application/json; charset=utf-8' }).end(JSON.stringify(grant));
       }
@@ -512,29 +515,27 @@ function createLocalPreview({
           if (denied.retry) res.setHeader('Retry-After', denied.retry);
           return json(denied.status, denied.code);
         }
-      }
-      const image = artwork?.parseArtworkRequest(url.pathname);
-      if (legacyImage || image) {
-        const result = image && await artwork.deliver(image, req.headers['if-none-match']);
-        if (result?.code) return json(result.status, result.code);
-        if (result) return res.writeHead(result.status, result.headers).end(result.bytes);
-        // 검증한 로컬 요청만 중계한다. 브라우저의 원본 URL이나 인증 정보는 보내지 않는다.
+        const key = url.pathname + url.search;
+        const signed = remoteGrants.get(key);
+        if (!signed) return json(403, 'INVALID_ARTWORK_URL');
         if (!allowRemoteImage(req.socket.remoteAddress)) {
           res.setHeader('Retry-After', '60');
           return json(429, 'TOO_MANY_REQUESTS');
         }
-        const remote = await fetchImpl(productionPhotoOrigin + (remoteGrants.get(url.pathname) || url.pathname), {
-          method: 'GET', headers: { Origin: localImageOrigin }, redirect: 'error', signal: AbortSignal.timeout(12000),
+        remoteController = new AbortController();
+        res.once('close', cancelRemote);
+        const remote = await fetchImpl(productionPhotoOrigin + signed, {
+          method:'GET', headers:{ Origin:localImageOrigin }, redirect:'error',
+          signal:AbortSignal.any([remoteController.signal, AbortSignal.timeout(12000)]),
         });
-        if (remote.status === 403) {
-          remoteSigningRequired = true;
-          remoteGrants.delete(url.pathname);
-        }
         const type = url.pathname.endsWith('.json') ? 'application/json' : 'image/webp';
-        if (!remote.ok || !remote.headers.get('content-type')?.startsWith(type)) {
+        if (remote.status !== 200 || !remote.body || remote.headers.get('content-type')?.split(';')[0] !== type) {
           await remote.body?.cancel();
-          return json(remote.status === 404 ? 404 : 503, 'ARTWORK_UNAVAILABLE');
+          if (remote.status === 403) remoteGrants.delete(key);
+          if (remote.status === 429) res.setHeader('Retry-After', remote.headers.get('retry-after') || '10');
+          return json([403,404,429].includes(remote.status) ? remote.status : 503, 'ARTWORK_UNAVAILABLE');
         }
+        res.setHeader('Cache-Control', 'private, no-store');
         res.setHeader('Content-Type', type);
         return await pipeline(Readable.fromWeb(remote.body), res);
       }
@@ -569,8 +570,7 @@ function createLocalPreview({
         return res.end(JSON.stringify(value));
       }
       const headers = { Accept: req.headers.accept || 'application/json' };
-      if (imageRoute) headers.Origin = previewRequestOrigin;
-      else if (!firebaseAsset && !photoAuthAsset && !photo && !photoCardNames && req.headers.authorization) headers.Authorization = req.headers.authorization;
+      if (!firebaseAsset && !photoAuthAsset && !photo && !photoCardNames && req.headers.authorization) headers.Authorization = req.headers.authorization;
       const membership=/^\/api\/v2\/membership\/(discord|youtube)\/(start|verify)$/.test(url.pathname);
       if ((photo || membership || ['/api/v2/searchDeck','/api/v2/getDeckCards',registrationCatalogPath,'/api/v2/catalog/inventory-batches','/api/v2/registration','/api/v2/checkSheet','/api/v2/clearUserData'].includes(url.pathname)) && req.headers['x-firebase-appcheck']) {
         headers['X-Firebase-AppCheck']=req.headers['x-firebase-appcheck'];
@@ -588,7 +588,7 @@ function createLocalPreview({
         if (!photoCardNames) headers.Origin = photo ? productionPhotoOrigin : previewRequestOrigin;
       }
       // Hosting은 /api/**만 원격 API로 제공하므로 health는 공개 환경 경로로 확인한다.
-      const upstreamPath = photoCardNames ? registrationCatalogPath : photoAuthAsset || (searchWarmup || url.pathname === '/healthz' ? '/api/v2/environment' : url.pathname + (firebaseAsset||photo||imageRoute?'':url.search));
+      const upstreamPath = photoCardNames ? registrationCatalogPath : photoAuthAsset || (searchWarmup || url.pathname === '/healthz' ? '/api/v2/environment' : url.pathname + (firebaseAsset||photo?'':url.search));
       remoteController = new AbortController();
       remoteDeadline = setTimeout(() => remoteController.abort(new DOMException('Preview API timeout', 'TimeoutError')), photo?45000:25000);
       res.once('close', cancelRemote);
@@ -602,10 +602,7 @@ function createLocalPreview({
       const upstreamUrl = new URL(upstreamPath, destination);
       const encodedJson=photoCardNames || packDetail || (req.method==='POST' && [registrationCatalogPath,'/api/v2/catalog/inventory-batches'].includes(url.pathname))
         || (req.method==='GET' && ['/api/v2/bootstrap','/api/v2/registration'].includes(url.pathname));
-      const enrich = artwork && (packDetail || photoCardNames
-        || (req.method === 'GET' && (url.pathname === '/api/v2/catalog' || /^\/api\/v2\/cards\/[1-9]\d*$/.test(url.pathname)))
-        || (req.method === 'POST' && [registrationCatalogPath, '/api/v2/catalog/inventory-batches'].includes(url.pathname)));
-      const forwardEncoding = !enrich && (encodedJson || firebaseAsset || photoAuthAsset);
+      const forwardEncoding = encodedJson || firebaseAsset || photoAuthAsset;
       if (forwardEncoding) {
         headers['Accept-Encoding'] = req.headers['accept-encoding'] || 'identity';
         res.appendHeader('Vary', 'Accept-Encoding');
@@ -632,12 +629,6 @@ function createLocalPreview({
       if (forwardEncoding) responseHeaders.push('content-encoding', 'content-length');
       for (const name of responseHeaders) {
         const value = upstream.headers.get(name); if (value) res.setHeader(name, value);
-      }
-      if (enrich && upstream.status === 200 && upstream.headers.get('content-type')?.includes('application/json')) {
-        const data = await upstream.json();
-        artwork.decorate(data);
-        if (artwork.publisher || req.method === 'POST' || req.headers.authorization) res.setHeader('Cache-Control', 'no-store');
-        return await sendStatic(req, res, 'application/json; charset=utf-8', JSON.stringify(data), { cache: false });
       }
       writeHeaders(upstream.status);
       if (!upstream.body) return res.end();
@@ -673,12 +664,7 @@ async function start() {
   const webRoot = process.env.TRANSITION_WEB_ROOT || '/app/web';
   const suggestions = process.env.TRANSITION_LOCAL_PUBLISHED_INDEX === '1'
     ? await require('./local-suggestions.cjs').prepareSuggestions(webRoot, cardWorkerSources, assetSignature) : undefined;
-  const hash = process.env.TRANSITION_LOCAL_ARTWORK_HASH;
-  const reviewState = tlsOptions && process.env.TRANSITION_LOCAL_ADMIN === '1' &&
-    process.env.TRANSITION_LOCAL_OVERFRAME_REVIEW === '1' ? '/review-state' : undefined;
-  const artwork = hash ? await require('./local-artwork.cjs').loadLocalArtwork(hash, '/artwork', reviewState) : undefined;
-  const allowRemoteImage = artwork ? createLimiter() : undefined;
-  const app = createLocalPreview({ tlsOptions, webRoot, artwork, suggestions, allowRemoteImage });
+  const app = createLocalPreview({ tlsOptions, webRoot, suggestions });
   app.server.listen(Number(process.env.PORT || 8080), '0.0.0.0', () => process.stdout.write('로컬 UI · Supabase 시험 API 연결 준비 완료\n'));
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => app.close().then(() => process.exit(0)));
 }
