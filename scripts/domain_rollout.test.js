@@ -32,3 +32,30 @@ test('대표 주소 전환은 게시 사본의 SEO와 랜딩 링크에만 적용
     assert.equal(output['sitemap.xml'].split('<loc>'+primary).length-1,4);
     assert.throws(()=>primaryContent('backend/supabase.js',legacy));
 });
+
+test('Cloudflare 설정안에는 비밀값과 임의 한도를 넣지 않고 민감한 경로는 캐시 제외 대상으로 둔다',()=>{
+    const plan=require('../transition/cloudflare.example.json');
+    assert.equal(plan.mode,'review-only');
+    assert.equal(plan.ssl,'strict');
+    assert.equal(plan.botFightMode,false);
+    assert.ok(plan.rules.every(r=>r.enabled===false));
+    const rule=phase=>plan.rules.find(r=>r.phase===phase);
+    const cache=rule('http_request_cache_settings');
+    assert.equal(cache.action_parameters.cache,false);
+    for(const route of ['/','/admin','/admin/','/admin.html','/api/','/__/','/discord-popup.html','/.well-known/']){
+        assert.ok(cache.expression.includes(JSON.stringify(route)));
+    }
+    const transform=rule('http_request_late_transform');
+    assert.deepEqual(transform.action_parameters.headers['x-ygo-artwork-edge'],{operation:'set',value:null});
+    const rate=rule('http_ratelimit');
+    assert.equal(plan.rules.filter(r=>r.phase==='http_ratelimit').length,1);
+    assert.equal(rate.ratelimit.requests_per_period,null);
+    assert.equal(rate.ratelimit.mitigation_timeout,10);
+    assert.equal(rate.ratelimit.period,10);
+    const block=rule('http_request_firewall_custom');
+    for(const prefix of ['/api/v2/artwork-sources/','/api/illustrations/']){
+        for(const r of [block,transform,rate])assert.ok(r.expression.includes(JSON.stringify(prefix)));
+    }
+    assert.ok(!block.expression.includes('artwork-urls'));
+    for(const r of [rate,transform])assert.ok(r.expression.includes('"/api/v2/artwork-urls"'));
+});

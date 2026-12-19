@@ -45,7 +45,7 @@ bash transition/test/rehearse-backup.sh
 - API는 `public/`을 읽기 전용으로 제공하고 DB 컨테이너와 네트워크를 공유한다. PostgreSQL은 공유 루프백에서만 수신한다. 호스트에는 5005의 웹 포트만 공개한다. `/healthz`는 로컬 시험 DB 권한과 카탈로그를 검사한다.
 - 공개 카드·팩 조회는 기존 원격 시험 API를 사용한다. 메인 검색과 이름 등록의 로컬 자동완성 후보는 5005의 스냅샷을 사용한다.
 - 사용자 요청은 같은 출처에서 처리한다. 원격 시험 서버에 Firebase ID 토큰과 App Check를 보내 가입 여부만 조회하고 로컬에서 동일 토큰의 서명과 UID를 검증한다. 계정별 보유 정보·위치·설정과 가져오기 결과는 로컬 시험 PostgreSQL에 저장한다. 실패 시 원격 DB로 전환하지 않는다.
-- 외부 볼륨 `ygo-5005-inventory`은 최초에만 이미지의 시험 스키마와 카탈로그를 복사한다. 컨테이너를 교체해도 유지된다. 원격 시험 서버의 임시 DB와 동기화하지 않는다.
+- 로컬 DB는 ARM64에서 PostgreSQL 17.11과 glibc 2.40을 사용한다. 로케일은 `en_US.UTF-8`, ICU 정렬은 `en-US` 버전 `153.121`이다. `preview-inventory/Dockerfile.local`은 초기 카탈로그를 논리 덤프로 옮기며, 빈 외부 볼륨 `ygo-5005-inventory-glibc-arm64`에만 이미지의 초기 데이터를 복사한다. 컨테이너를 교체해도 유지된다. 원격 시험 서버의 임시 DB와 동기화하지 않는다.
 
 - `TRANSITION_PREVIEW_INVENTORY_DB=1`은 `preview/demo`와 `preview/firebase`에서 허용된다. [시험 DB 이미지](preview-inventory/Dockerfile)는 팩 DB와 별도인 사용자 DB를 컨테이너 루프백으로 제공한다. UID 단위 RLS를 적용하고 공유 Supabase 연결은 카탈로그에 사용한다. 시험 서버는 인스턴스 한 개로 제한한다.
 - 샘플 DB 이미지를 다시 만들 때는 샘플 DB 추가 전 팩 DB 원본 이미지의 고정 digest를 `PACK_IMAGE`로 사용한다. 별도 빌드 컨텍스트에 Dockerfile과 `input/init.sh`, `input/sql/`의 `10-schema.sql`·`20-local-role.sql`·사용자 식별/인벤토리/가져오기 쓰기/멤버십 상태 SQL을 준비한다. [스냅샷 도구](preview-inventory/snapshot.py)로 비어 있는 `input/catalog/`를 채운다. 공개 카탈로그의 지정된 열을 읽기 전용으로 복사하며 기존 사용자 자료는 이미지에 포함하지 않는다.

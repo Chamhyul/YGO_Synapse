@@ -108,12 +108,18 @@ function preferredEncodings(header = '') {
 // 편집 시 같은 URL의 내용이 바뀌므로 최종 응답 바이트가 같은 경우만 재사용한다.
 function createStaticSender() {
   const cacheMap = new Map();
-  return async (req, res, type, source, { cache = true } = {}) => {
+  return async (req, res, type, source, { revalidate = false, cache = true, compressible = true } = {}) => {
     const body = Buffer.isBuffer(source) ? source : Buffer.from(source);
-    const [encoding] = preferredEncodings(req.headers['accept-encoding']);
+    const [encoding] = compressible ? preferredEncodings(req.headers['accept-encoding']) : [];
     let output = body;
-    res.appendHeader('Vary', 'Accept-Encoding');
-    const hash = encoding && cache ? createHash('sha256').update(body).digest('hex') : null;
+    if (compressible) res.appendHeader('Vary', 'Accept-Encoding');
+    const hash = revalidate || (encoding && cache) ? createHash('sha256').update(body).digest('hex') : null;
+    if (revalidate) {
+      const tag = 'W/"' + hash + '"';
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('ETag', tag);
+      if (req.headers['if-none-match'] === tag) return res.writeHead(304).end();
+    }
     if (encoding) {
       const key = encoding + ':' + hash;
       let pending = hash && cacheMap.get(key);
@@ -323,6 +329,7 @@ function createLocalPreview({
   artwork,
   imageAccess = createImageAccess({local:true}),
   allowRemoteImage = () => false,
+  suggestions,
   fetchImpl = fetch,
   fetchEncodedImpl = fetchEncodedResponse,
   logAutocompleteTiming = entry => process.stdout.write(JSON.stringify(entry) + '\n'),
@@ -379,6 +386,7 @@ function createLocalPreview({
     try {
       const url = new URL(req.url, 'http://localhost');
       if (admin && /^\/admin(?:[/?]|$)/.test(req.url)) return await admin(req, res);
+      if (/^\/api\/v2\/inquiries(?:\/|$)/i.test(decodeURIComponent(url.pathname))) return json(404, 'NOT_FOUND');
       if (url.pathname === '/__local/app-check' || url.pathname === '/__local/app-check.js') {
         const host = req.headers.host;
         if (!tlsOptions || req.method !== 'GET' || !host?.endsWith(':5005') ||
@@ -423,24 +431,30 @@ function createLocalPreview({
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         return await sendStatic(req, res, 'text/css; charset=utf-8', bundle);
       }
-      const file = ['GET', 'HEAD'].includes(req.method) ? await findAsset(url.pathname) : null;
+      const published = suggestions?.find(url.pathname);
+      const file = ['GET', 'HEAD'].includes(req.method) ? published || await findAsset(url.pathname) : null;
       res.setHeader('Content-Security-Policy', localContentSecurityPolicy(url.pathname, file && req.headers.host));
       if (file) {
+        if (published) {
+          for (const [name, value] of Object.entries(file.attributes)) res.setHeader(name, value);
+          return await sendStatic(req, res, file.type, file.body);
+        }
         let body;
         const compressible = !url.pathname.startsWith(suggestionDirectory)
           && /^(?:text\/|application\/(?:json|xml|wasm)|image\/svg\+xml|font\/ttf)/.test(file.type);
-        if (req.method === 'GET' || compressible) {
+        const revalidate = !!suggestions && !url.pathname.startsWith(suggestionDirectory);
+        if (req.method === 'GET' || compressible || revalidate) {
           if (url.pathname === '/' || url.pathname === '/index.html') {
             const html = await readFile(file.path, 'utf8');
-            body = await appStyles.rewrite(html.replace(
-              /(<html\b[^>]*\bdata-backend="supabase")/i, '$1 data-local-card-candidates="1"',
-            ));
+            const local = html.replace(/(<html\b[^>]*\bdata-backend="supabase")/i,
+              suggestions ? '$1 data-inquiries-disabled' : '$1 data-local-card-candidates="1" data-inquiries-disabled');
+            body = suggestions ? await suggestions.rewrite(local) : await appStyles.rewrite(local);
           } else {
-            if (url.pathname === cardWorkerPath) body = await readCardWorker();
+            if (!suggestions && url.pathname === cardWorkerPath) body = await readCardWorker();
             body ??= await readFile(file.path);
           }
         }
-        if (compressible) return await sendStatic(req, res, file.type, body);
+        if (compressible || revalidate) return await sendStatic(req, res, file.type, body, { revalidate, compressible });
         return res.writeHead(200, { 'Content-Type': file.type }).end(body);
       }
       const firebaseAsset = req.method==='GET' && firebaseAppCheckAssets.has(url.pathname);
@@ -644,7 +658,7 @@ function createLocalPreview({
   const server = tlsOptions ? https.createServer(tlsOptions, handleRequest) : http.createServer(handleRequest);
   server.headersTimeout = 15000;
   server.requestTimeout = 20000;
-  server.once('listening', () => { void findStartupIndex('br, gzip').catch(() => {}); });
+  if (!suggestions) server.once('listening', () => { void findStartupIndex('br, gzip').catch(() => {}); });
   return { server, close: async () => {
     await new Promise(resolve => server.close(resolve));
     await inventory?.close();
@@ -657,12 +671,14 @@ async function start() {
     ? { key: readFileSync('/tls/server.key'), cert: readFileSync('/tls/server.pem'), minVersion: 'TLSv1.2' }
     : undefined;
   const webRoot = process.env.TRANSITION_WEB_ROOT || '/app/web';
+  const suggestions = process.env.TRANSITION_LOCAL_PUBLISHED_INDEX === '1'
+    ? await require('./local-suggestions.cjs').prepareSuggestions(webRoot, cardWorkerSources, assetSignature) : undefined;
   const hash = process.env.TRANSITION_LOCAL_ARTWORK_HASH;
   const reviewState = tlsOptions && process.env.TRANSITION_LOCAL_ADMIN === '1' &&
     process.env.TRANSITION_LOCAL_OVERFRAME_REVIEW === '1' ? '/review-state' : undefined;
   const artwork = hash ? await require('./local-artwork.cjs').loadLocalArtwork(hash, '/artwork', reviewState) : undefined;
   const allowRemoteImage = artwork ? createLimiter() : undefined;
-  const app = createLocalPreview({ tlsOptions, webRoot, artwork, allowRemoteImage });
+  const app = createLocalPreview({ tlsOptions, webRoot, artwork, suggestions, allowRemoteImage });
   app.server.listen(Number(process.env.PORT || 8080), '0.0.0.0', () => process.stdout.write('로컬 UI · Supabase 시험 API 연결 준비 완료\n'));
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => app.close().then(() => process.exit(0)));
 }

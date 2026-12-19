@@ -1,4 +1,13 @@
 /* 문서형 내부 배치·서식. 색상·곡률·버튼은 공통 조합으로 제공한다. */
+/* 공지사항은 모달 전체에 최소 높이를 적용하고 목록과 본문만 독립적으로 스크롤한다. */
+html:not(.is-mobile-device) #notice-modal {
+  min-height:min(640px, 70dvh);
+  overflow:clip;
+}
+html:not(.is-mobile-device) #notice-modal > .document-view {
+  min-height:0;
+  flex-basis:auto;
+}
 .document-view {position:relative;display:flex;gap:0;min-height:360px;overflow:hidden;}
 .document-view__list {flex:0 0 180px;min-width:0;height:auto;line-height:inherit;box-shadow:none;color:inherit;overflow:auto;overflow-x:hidden;}
 .document-view__list .document-view__item {display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:100%;padding:12px;margin-bottom:8px;text-align:left;}

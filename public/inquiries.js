@@ -5,9 +5,11 @@
     const message = document.getElementById('support-message');
     const trigger = document.getElementById('support-open');
     const send = form.querySelector('[type="submit"]');
+    const preview = document.documentElement.hasAttribute('data-inquiries-disabled');
+    if (preview) section.hidden = false;
     let modal;
     trigger.addEventListener('click', () => {
-        if (!session) return;
+        if (!preview && !session) return;
         if (!message.readOnly) result.textContent = '';
         modal = getAppModal(form);
         modal.open([trigger]);
@@ -32,7 +34,7 @@
         session = null;
         revision++;
         display(false);
-        section.hidden = true;
+        section.hidden = !preview;
         message.value = result.textContent = '';
         message.readOnly = false;
         update();
@@ -51,8 +53,9 @@
         if (!session || owner !== session.owner) reset();
         clearInterval(timer);
         section.hidden = false;
-        const staff = enabled && ['admin','owner'].includes(role);
-        session = {owner,staff,request: enabled ? request : null};
+        const active = enabled && !preview;
+        const staff = active && ['admin','owner'].includes(role);
+        session = {owner,staff,request: active ? request : null};
         revision++;
         if (!staff) return display(false);
         refresh();
@@ -61,7 +64,7 @@
     message.addEventListener('input', () => { result.textContent = ''; update(); });
     form.addEventListener('submit', async event => {
         event.preventDefault();
-        if (!session || !modal?.isOpen || send.disabled) return;
+        if (preview || !session || !modal?.isOpen || send.disabled) return;
         if (!session.request) {
             result.textContent = '미리보기에서는 문의가 전송되지 않습니다.';
             return;

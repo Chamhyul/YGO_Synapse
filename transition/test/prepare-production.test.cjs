@@ -54,8 +54,10 @@ test('Hosting은 기존 경로를 유지하고 운영 API 리비전으로만 연
   assert.ok(container.image.endsWith(filled.apiImageDigest));
   const apiEnv = env(container);
   assert.ok(container.env.some(item=>item.valueFrom?.secretKeyRef.name==='ARTWORK_EDGE_TOKEN'));
-  assert.deepEqual(apiEnv.TRANSITION_ALLOWED_ORIGINS.split(','),['https://ygo-synapse.web.app','https://ygo-synapse.firebaseapp.com','https://ygosynapse.com']);
+  assert.deepEqual(apiEnv.TRANSITION_ALLOWED_ORIGINS.split(','),['https://ygosynapse.com','https://ygo-synapse.web.app','https://ygo-synapse.firebaseapp.com']);
   assert.equal(apiEnv.TRANSITION_DISCORD_REDIRECT_URI,'https://ygo-synapse.web.app/');
+  const primary=prepare(filled,hosting,{primaryDomain:true});
+  assert.equal(env(primary.api.spec.template.spec.containers[0]).TRANSITION_DISCORD_REDIRECT_URI,'https://ygosynapse.com/');
   const settings = {
     ...apiEnv,
     DATABASE_URL: url('synapse_transition_prod', apiEnv.SUPABASE_PROJECT_REF),

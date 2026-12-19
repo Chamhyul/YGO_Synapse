@@ -24,6 +24,20 @@ async function fixture(t, fetchImpl = async () => Response.json({ success: true 
   return { ...app, webRoot, requests, traces, origin: 'http://127.0.0.1:' + app.server.address().port };
 }
 
+test('로컬에서는 문의 화면에 비활성 표시를 전달하고 조회와 제출을 중계하지 않는다', async t => {
+  const f = await fixture(t);
+  await fs.writeFile(path.join(f.webRoot, 'index.html'), '<html data-backend="supabase"><script src="inquiries.js" defer></script></html>');
+  const html = await (await fetch(f.origin)).text();
+  assert.match(html, /data-inquiries-disabled/);
+  assert.match(html, /src="inquiries.js"/);
+  for (const suffix of ['', '/status', '/confirm', '?all=1', '%2Fstatus']) {
+    for (const method of ['GET', 'POST']) {
+      assert.equal((await fetch(f.origin + '/api/v2/inquiries' + suffix, { method })).status, 404);
+    }
+  }
+  assert.equal(f.requests.length, 0);
+});
+
 test('로컬 자산을 그대로 제공하고 DB 연결·원격 요청 없이 시작한다', async t => {
   const f = await fixture(t, () => { throw Error('원격 자산 요청 금지'); });
   const response = await fetch(f.origin + '/?version=latest');
@@ -695,6 +709,19 @@ test('5005 영구 저장 요청은 가입 여부만 원격으로 확인하고 �
     await assert.rejects(verifyRegistration(headers,async()=>Response.json({success:false},{status})),{status});
   }
   await assert.rejects(verifyRegistration(headers,async()=>Response.json({success:true,registered:false})),{status:503});
+});
+
+test('배포 색인을 쓰는 5005는 스타일 링크와 문의 표시를 보존하고 수정된 원본만 다시 보낸다', async t => {
+  const suggestions = { find: () => undefined, rewrite: html => html.replace('MARKER', 'published') };
+  const f = await fixture(t, undefined, undefined, previewOrigin, { suggestions });
+  const html = '<html data-backend="supabase">MARKER<!-- local-preview:styles --><link rel="stylesheet" href="/styles/example.css"><!-- /local-preview:styles -->';
+  await fs.writeFile(path.join(f.webRoot, 'index.html'), html);
+  const page = await fetch(f.origin);
+  assert.equal(await page.text(), html.replace('MARKER', 'published').replace('supabase"', 'supabase" data-inquiries-disabled'));
+  const headers = { 'If-None-Match': page.headers.get('etag') };
+  assert.equal((await fetch(f.origin, { headers })).status, 304);
+  await fs.writeFile(path.join(f.webRoot, 'index.html'), html + '변경');
+  assert.match(await (await fetch(f.origin, { headers })).text(), /변경$/);
 });
 
 test('시험 카탈로그에 검증된 판본만 연결하고 공개 이미지 호출에서 인증 정보와 쿼리를 제거한다', async t => {

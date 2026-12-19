@@ -1,4 +1,8 @@
 /* 보유 현황 대시보드 상세 통계. 공통 요약 카드는 components.css에서 관리한다. */
+#form-inventory-dashboard > .mode-form-content {
+  gap: 20px;
+}
+
 .dashboard-details {
   display: flex;
   flex-direction: row;
@@ -15,8 +19,8 @@
   text-align: left;
 }
 
-.dash-section > h3 {
-  margin: 0 0 12px;
+.dash-section > :is(h3, .manage-location-heading) {
+  margin: 0 0 8px;
 }
 
 .dash-section h3 {

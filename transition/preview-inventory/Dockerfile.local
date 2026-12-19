@@ -1,0 +1,33 @@
+# 5005 최초 설치용 공개 카탈로그와 빈 인벤토리만 옮긴다. 사용자 볼륨은 빌드에 연결하지 않는다.
+ARG SEED_PLATFORM=linux/amd64
+FROM --platform=${SEED_PLATFORM} asia-northeast3-docker.pkg.dev/ygo-synapse/supabase-transition/pack-preview-db@sha256:13842b7d2d5e4497e226d280bfb54bf5aa0f8f968e95ebcfd1e3cef26bd1847d AS seed
+USER postgres
+RUN --network=none set -eu; \
+    echo 'local all postgres trust' >/tmp/build-hba.conf; \
+    pg_ctl -D /var/pack-db -l /tmp/seed.log -w -o "-c listen_addresses='' -c unix_socket_directories=/tmp -c hba_file=/tmp/build-hba.conf" start; \
+    pg_dumpall -h /tmp -U postgres -f /tmp/seed.sql; \
+    pg_ctl -D /var/pack-db -m fast -w stop
+
+FROM supabase/postgres:17.11.0.019@sha256:baa174daddde89b17c80205b4375c948490b74d907f46941dee33c19b3d465cd
+COPY --from=seed /var/pack-hba.conf /var/pack-hba.conf
+RUN mkdir /var/pack-db && chown postgres:postgres /var/pack-db
+USER postgres
+RUN --network=none --mount=from=seed,source=/tmp/seed.sql,target=/tmp/seed.sql,readonly \
+    --mount=from=migrations,source=/20261217051500_location_onboarding.sql,target=/tmp/onboarding.sql,readonly \
+    set -eu -o pipefail; \
+    initdb -D /var/pack-db --locale=en_US.UTF-8 --locale-provider=icu --icu-locale=en-US \
+      --encoding=UTF8 --text-search-config=english --auth-local=trust --auth-host=reject >/dev/null; \
+    pg_ctl -D /var/pack-db -l /tmp/init.log -w -o "-c listen_addresses='' -c unix_socket_directories=/tmp" start; \
+    sed -E -e '/^CREATE ROLE postgres;$/d' \
+      -e "/^CREATE DATABASE (demo_synapse_transition_preview|ygo_pack_bench) WITH TEMPLATE = template0 /s/LC_COLLATE = 'C' LC_CTYPE = 'C[.]UTF-8'/LOCALE = 'en_US.UTF-8'/" \
+      /tmp/seed.sql | psql -Xq -h /tmp -U postgres -v ON_ERROR_STOP=1 >/dev/null; \
+    test "$(psql -XAt -h /tmp -U postgres -c "SELECT count(*) FROM pg_database \
+      WHERE datname IN ('demo_synapse_transition_preview','ygo_pack_bench') \
+      AND datcollate = 'en_US.UTF-8' AND datctype = 'en_US.UTF-8' AND datlocprovider = 'i' \
+      AND datlocale = 'en-US' AND datcollversion = '153.121' \
+      AND pg_database_collation_actual_version(oid) = datcollversion")" = 2; \
+    psql -Xq -h /tmp -U postgres -d demo_synapse_transition_preview -v ON_ERROR_STOP=1 -1 -f /tmp/onboarding.sql; \
+    vacuumdb -h /tmp -U postgres -a -z -q; \
+    pg_ctl -D /var/pack-db -m fast -w stop; \
+    rm /tmp/init.log
+ENTRYPOINT ["postgres"]

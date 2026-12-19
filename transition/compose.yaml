@@ -1,4 +1,4 @@
-name: ygo-supabase-transition
+name: ygo-synapse
 services:
   database:
     profiles: [legacy-preview]
@@ -14,14 +14,19 @@ services:
       timeout: 2s
       retries: 30
   inventory-db:
-    image: asia-northeast3-docker.pkg.dev/ygo-synapse/supabase-transition/pack-preview-db@sha256:4b7bfa82da1b2be3972d13530c2c230b24826268716c7eb71e66cede41f4785f
-    platform: linux/amd64
+    container_name: ${LOCAL_PREVIEW_NAME:-ygo-synapse}-db
+    image: ygo-synapse:inventory-db-17.11-glibc-arm64
+    platform: linux/arm64
+    build:
+      context: ./preview-inventory
+      dockerfile: Dockerfile.local
+      additional_contexts: { migrations: ./supabase/migrations }
+      network: none
     command: [ -D, /var/pack-db, -c, listen_addresses=127.0.0.1, -c, hba_file=/var/pack-hba.conf,
       -c, unix_socket_directories=/tmp, -c, shared_buffers=32MB, -c, max_connections=10,
       -c, autovacuum=on, -c, fsync=on, -c, synchronous_commit=on, -c, full_page_writes=on,
       -c, log_statement=none, -c, log_min_error_statement=panic, -c, log_parameter_max_length_on_error=0 ]
     volumes: ["inventory-data:/var/pack-db"]
-    tmpfs: [/var/lib/postgresql/data]
     healthcheck:
       test: [CMD, pg_isready, -h, 127.0.0.1, -U, synapse_transition_api, -d, demo_synapse_transition_preview]
       interval: 2s
@@ -37,7 +42,15 @@ services:
     image: ${TRANSITION_PREVIEW_IMAGE:-ygo-synapse:sql-transition}
     build: { context: .., dockerfile: transition/Dockerfile }
     command: [node, local-preview.cjs]
-    volumes: ["../public:/app/web:ro", "./api/local-preview.cjs:/app/api/local-preview.cjs:ro"]
+    volumes:
+      - ../public:/app/web:ro
+      - ../card-service/src/services/illustrationDelivery.js:/card-service/src/services/illustrationDelivery.js:ro
+      - ../card-service/src/services/illustrationAccess.js:/card-service/src/services/illustrationAccess.js:ro
+      - ./api/local-preview.cjs:/app/api/local-preview.cjs:ro
+      - ./api/local-inventory.cjs:/app/api/local-inventory.cjs:ro
+      - ./api/server.cjs:/app/api/server.cjs:ro
+      - ./api/repository.cjs:/app/api/repository.cjs:ro
+      - ./api/registration-sources.cjs:/app/api/registration-sources.cjs:ro
     environment:
       TRANSITION_ENV: local
       TRANSITION_LOCAL_INVENTORY: "1"
@@ -104,4 +117,4 @@ volumes:
   preview-data:
   inventory-data:
     external: true
-    name: ${LOCAL_INVENTORY_VOLUME:-ygo-5005-inventory}
+    name: ${LOCAL_INVENTORY_VOLUME:-ygo-5005-inventory-glibc-arm64}

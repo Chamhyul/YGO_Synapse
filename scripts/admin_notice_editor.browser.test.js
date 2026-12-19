@@ -15,6 +15,15 @@ const fixture = fs.readFileSync('functions/templates/admin/notices.html','utf8')
     .replace('id="admin-login" class="admin-login"','id="admin-login" class="admin-login" hidden')
     .replace('</body>','<script>window.confirm=()=>true;</script></body>');
 
+async function checkDialogText(page, dialog, selectors) {
+    const popup = page.locator(dialog);
+    await popup.waitFor({state:'visible'});
+    const expected = await page.locator('body').evaluate(el=>getComputedStyle(el).color);
+    for (const selector of selectors) {
+        assert.equal(await popup.locator(selector).first().evaluate(el=>getComputedStyle(el).color),expected,selector);
+    }
+}
+
 test('서식·링크·실행 취소·기존 공지·표시 확인·저장·모바일을 실제 편집 엔진으로 확인', async () => {
     const browser = await chromium.launch({headless:true,...(process.env.NOTICE_TEST_CHROME ? {channel:'chrome'} : {})});
     const page = await browser.newPage({viewport:{width:1440,height:1100}});
@@ -60,6 +69,8 @@ test('서식·링크·실행 취소·기존 공지·표시 확인·저장·모�
         await page.locator('[data-command="redo"]').click();
         assert.equal(await page.locator('.tiptap strong').textContent(),'한글 서식 편집');
         await page.locator('[data-command="link"]').click();
+        const linkText = () => checkDialogText(page,'#notice-link-dialog',['h2','label','input']);
+        await linkText();
         await page.locator('#notice-link-url').fill('javascript:alert(1)');
         await page.getByRole('button',{name:'적용',exact:true}).click();
         assert.equal(await page.locator('#notice-link-dialog').evaluate(el=>el.open),true);
@@ -70,6 +81,8 @@ test('서식·링크·실행 취소·기존 공지·표시 확인·저장·모�
         assert.equal(await page.locator('.tiptap h2').count(),1);
         await page.getByRole('button',{name:'실제 표시 확인',exact:true}).click();
         await page.waitForFunction(()=>document.getElementById('notice-preview-dialog').open);
+        const previewText = () => checkDialogText(page,'#notice-preview-dialog',['#notice-preview-title','#notice-preview-heading','#notice-preview-body','#notice-preview-body strong']);
+        await previewText();
         assert.equal(calls.filter(call=>call.body?.action).length,0);
         assert.equal(await page.locator('#notice-preview-body h2').textContent(),'한글 서식 편집');
         await page.keyboard.press('Escape');
@@ -94,6 +107,12 @@ test('서식·링크·실행 취소·기존 공지·표시 확인·저장·모�
         await toggle.click();
         assert.equal(await more.evaluate(el=>el.open),false);
         await captureScreenshot(page, artifactDir, '공지편집기_모바일다크.png', {fullPage:true});
+        await page.locator('#notice-preview-button').click();
+        await previewText();
+        await page.keyboard.press('Escape');
+        await page.locator('[data-command="link"]').click();
+        await linkText();
+        await page.keyboard.press('Escape');
 
         // 아이콘 CSS를 읽지 못해도 메뉴가 열기·닫기 버튼과 겹치지 않는다.
         await page.locator('link[href^="https://fonts.googleapis.com/icon"]').evaluate(el=>el.remove());

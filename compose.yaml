@@ -1,4 +1,4 @@
-name: ygo-synapse
+name: ygo-synapse-test
 
 x-common: &common
   image: ygo-synapse:local

@@ -5,11 +5,14 @@ const path = require('node:path');
 const { isolatedBrowserTest } = require('./fixtures/browser-test.cjs');
 const test = isolatedBrowserTest({headless:true,args:['--no-sandbox']});
 
-for (const width of [390,1280]) test('문의 작성·알림·운영진 확인 '+width, async browser=>{
+async function settings(browser, width, preview = false) {
     const mobile=width===390;
     const page=await browser.newPage({viewport:{width,height:850},isMobile:mobile,
         ...(mobile?{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'}:{})});
     page.setDefaultTimeout(5000);
+    if (preview) await page.addInitScript(() => {
+        document.addEventListener('readystatechange', () => document.documentElement.setAttribute('data-inquiries-disabled', ''));
+    });
     const root=path.resolve('public');
     await page.route('**/*',route=>{
         const url=new URL(route.request().url());
@@ -20,6 +23,48 @@ for (const width of [390,1280]) test('문의 작성·알림·운영진 확인 '+
     });
     await page.goto('https://localhost/demo#settings');
     await page.waitForFunction(()=>window.AppBackend?.inventoryState.phase==='ready');
+    return page;
+}
+
+for (const width of [390,1280]) test('5005 문의 디자인과 클릭 시 무동작 '+width, async browser => {
+    const page = await settings(browser, width, true);
+    await page.evaluate(() => {
+        document.querySelector('.onboarding-btn-skip')?.click();
+        window.calls = 0;
+        YgoInquiries.connect({uid:'local'}, 'admin', true, () => { window.calls++; });
+    });
+    assert.ok(await page.isEnabled('#support-open'));
+    assert.doesNotMatch(await page.textContent('#support-section'), /로컬에서는/);
+    await page.click('#support-open');
+    await page.fill('#support-message', '디자인 확인');
+    await page.click('#support-form [type="submit"]');
+    assert.ok(await page.isVisible('#support-form'));
+    assert.equal(await page.inputValue('#support-message'), '디자인 확인');
+    assert.equal(await page.textContent('#support-result'), '');
+    assert.equal(await page.evaluate(() => window.calls), 0);
+    await page.click('#support-form header button');
+    await page.waitForSelector('#support-form', {state:'hidden'});
+
+    await page.goto('about:blank');
+    const admin = fs.readFileSync('functions/templates/admin/home.html','utf8');
+    const inbox = admin.match(/<section id="inquiries"[^]*?<\/section>/)[0];
+    await page.setContent('<html data-inquiries-disabled><body><div id="admin-content" data-admin-uid="staff">' + inbox + '</div></body></html>');
+    await page.evaluate(() => { window.calls = 0; window.fetch = () => { window.calls++; }; });
+    await page.addScriptTag({path:'public/admin-inquiries.js'});
+    const before = await page.innerText('#inquiries');
+    assert.match(before, /확인됨/);
+    for (const selector of ['#inbox-all', '#inbox-refresh', '#inbox-items button', '#inbox-more']) {
+        assert.ok(await page.isEnabled(selector));
+        await page.click(selector);
+    }
+    assert.ok(await page.isChecked('#inbox-all'));
+    assert.equal(await page.innerText('#inquiries'), before);
+    assert.equal(await page.evaluate(() => window.calls), 0);
+});
+
+for (const width of [390,1280]) test('문의 작성·알림·운영진 확인 '+width, async browser=>{
+    const mobile=width===390;
+    const page=await settings(browser, width);
     await page.evaluate(()=>{
         document.querySelector('.onboarding-btn-skip')?.click();
         window.mockRequest=async message=>{

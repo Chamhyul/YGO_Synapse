@@ -39,7 +39,7 @@ function requireFields(object, fields) {
   }
 }
 
-function prepare(input, hosting) {
+function prepare(input, hosting, { primaryDomain = false } = {}) {
   requireFields(input, ['apiImageDigest', 'jobImageDigest', 'discordClientId', 'discordGuildId', 'secretVersions',
     ...(Object.hasOwn(input,'artwork') ? ['artwork'] : [])]);
   if (Object.hasOwn(input,'artwork')) {
@@ -103,13 +103,13 @@ function prepare(input, hosting) {
             TRANSITION_AUTH_MODE: 'firebase',
             FIREBASE_PROJECT_ID: project,
             SUPABASE_PROJECT_REF: supabase,
-            TRANSITION_ALLOWED_ORIGINS: `${origin},https://${project}.firebaseapp.com,https://ygosynapse.com`,
+            TRANSITION_ALLOWED_ORIGINS: `https://ygosynapse.com,${origin},https://${project}.firebaseapp.com`,
             TRANSITION_ARTWORK_BUCKET: 'ygo-synapse-transition-artworks',
             ...(input.artwork ? {
               TRANSITION_ARTWORK_MANIFEST_OBJECT:'system/illustrations/v2/'+input.artwork.manifestHash+'.json',
               ARTWORK_REVIEW_ENABLED:input.artwork.reviewEnabled?'1':'0',
             } : {}),
-            TRANSITION_DISCORD_REDIRECT_URI: origin + '/',
+            TRANSITION_DISCORD_REDIRECT_URI: primaryDomain ? 'https://ygosynapse.com/' : origin + '/',
             DISCORD_CLIENT_ID: input.discordClientId,
             DISCORD_GUILD_ID: input.discordGuildId,
           }), ...refs(apiSecrets)],
@@ -165,12 +165,13 @@ function prepare(input, hosting) {
 }
 
 function main([filename, artifact, ...extra]) {
-  if (!filename || extra.length || !['review', 'api', 'job', 'hosting'].includes(artifact)) {
-    throw Error('사용법: node scripts/prepare_supabase_production.cjs INPUT review|api|job|hosting');
+  const primaryDomain = extra.length === 1 && extra[0] === '--primary-domain';
+  if (!filename || (extra.length && !primaryDomain) || !['review', 'api', 'job', 'hosting'].includes(artifact)) {
+    throw Error('사용법: node scripts/prepare_supabase_production.cjs INPUT review|api|job|hosting [--primary-domain]');
   }
   const input = JSON.parse(fs.readFileSync(filename, 'utf8'));
   const firebase = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../firebase.json'), 'utf8'));
-  const plan = prepare(input, firebase.hosting);
+  const plan = prepare(input, firebase.hosting, { primaryDomain });
   if (artifact !== 'review' && plan.missing.length) throw Error('이미지 digest와 시크릿 버전을 채워 주세요.');
   process.stdout.write(JSON.stringify(artifact === 'review' ? plan : plan[artifact], null, 2) + '\n');
 }

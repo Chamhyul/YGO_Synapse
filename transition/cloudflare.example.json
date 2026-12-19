@@ -1,0 +1,44 @@
+{
+  "domain": "ygosynapse.com",
+  "mode": "review-only",
+  "ssl": "strict",
+  "botFightMode": false,
+  "rules": [
+    {
+      "phase": "http_request_cache_settings",
+      "description": "관리자·인증·API·카드 이미지와 OAuth 복귀 응답 캐시 제외",
+      "enabled": false,
+      "expression": "(http.host eq \"ygosynapse.com\" and (http.request.uri.path in {\"/\" \"/admin\" \"/admin.html\" \"/index.html\" \"/discord-popup.html\"} or starts_with(http.request.uri.path, \"/admin/\") or starts_with(http.request.uri.path, \"/api/\") or starts_with(http.request.uri.path, \"/__/\") or starts_with(http.request.uri.path, \"/.well-known/\")))",
+      "action": "set_cache_settings",
+      "action_parameters": { "cache": false }
+    },
+    {
+      "phase": "http_request_late_transform",
+      "description": "이미지 요청에만 프록시 확인 헤더 덮어쓰기",
+      "enabled": false,
+      "expression": "(http.host eq \"ygosynapse.com\" and (http.request.uri.path eq \"/api/v2/artwork-urls\" or starts_with(http.request.uri.path, \"/api/v2/artwork-sources/\") or starts_with(http.request.uri.path, \"/api/illustrations/\")))",
+      "action": "rewrite",
+      "action_parameters": { "headers": { "x-ygo-artwork-edge": { "operation": "set", "value": null } } }
+    },
+    {
+      "phase": "http_request_firewall_custom",
+      "description": "서명 필드가 없는 이미지와 판본 인덱스 요청 차단",
+      "enabled": false,
+      "expression": "(http.host eq \"ygosynapse.com\" and http.request.method in {\"GET\" \"HEAD\"} and (starts_with(http.request.uri.path, \"/api/v2/artwork-sources/\") or starts_with(http.request.uri.path, \"/api/illustrations/\")) and not (starts_with(http.request.uri.query, \"expires=\") and http.request.uri.query contains \"&sig=\"))",
+      "action": "block"
+    },
+    {
+      "phase": "http_ratelimit",
+      "description": "이미지와 발급 경로 합산, 실제 IP별 최대 요청량 측정 후 설정",
+      "enabled": false,
+      "expression": "(http.request.uri.path eq \"/api/v2/artwork-urls\" or starts_with(http.request.uri.path, \"/api/v2/artwork-sources/\") or starts_with(http.request.uri.path, \"/api/illustrations/\"))",
+      "action": "block",
+      "ratelimit": {
+        "characteristics": ["cf.colo.id", "ip.src"],
+        "period": 10,
+        "requests_per_period": null,
+        "mitigation_timeout": 10
+      }
+    }
+  ]
+}
