@@ -8,7 +8,8 @@ const path = require('node:path');
 const sharp = require('sharp');
 const { sha256, readJSON, put, client } = require('./sources.cjs');
 const { officialImage } = require('./official.cjs');
-const { comparePrints, relaxedDetail, singleRegionDetail, regionalDecision } = require('./regions.cjs');
+const { comparePrints, relaxedDetail, singleRegionDetail, regionalDecision,
+  sharedRelease, sameArtwork, supportsReuse } = require('./regions.cjs');
 const { matchQueue, referenceUrls } = require('./match.cjs');
 const { gray, score, choose, regionalGuard } = require('./shape.cjs');
 
@@ -263,6 +264,51 @@ test('반대 지역 단독 후보와 사실상 동점인 후보를 보류한다'
   const art=await gray(original),card=await gray(await printed(original),true);
   const metrics=score(card,art);
   assert.equal(choose([{...metrics,art,hash:'1'},{...metrics,art,hash:'2'}]).reason,'ambiguous');
+});
+
+test('기존 두 판본의 파일·출처·일러스트 번호가 같을 때만 후보로 사용한다',async()=>{
+  const sha='a'.repeat(64), art={provider:'hd-arts',sourceImageId:'111',sha256:sha,overframe:false};
+  const job={key:'4007:cn:1',cid:'4007',locale:'cn',ciid:1,reason:'new',
+    candidates:[{id:'111',provider:'hd-arts',sha256:'b'.repeat(64)}]};
+  const index={'4007:ja:1':art,'4007:en:1':art};
+  assert.equal(sharedRelease(job,index).candidate,job.candidates[0].sha256);
+  for(const change of [{overframe:true},{provider:'user-supplied'},{sourceImageId:'112'},{sha256:'c'.repeat(64)}])
+    assert.equal(sharedRelease(job,{...index,'4007:en:1':{...art,...change}}),null);
+  for(const change of [{ciid:2},{cid:'4008'},{reason:'changed'},{existingHash:sha},{candidates:[]}])
+    assert.equal(sharedRelease({...job,...change},index),null);
+  assert.equal(sharedRelease(job,{...index,[job.key]:art}),null);
+  const bytes=await texture();
+  assert.ok(await sameArtwork(bytes,await sharp(bytes).webp({quality:92}).toBuffer()));
+  assert.ok(!await sameArtwork(bytes,await texture({variant:true})));
+});
+
+test('기존 파일이 같아도 지역판의 차이·가림·구도 이동·근거 부족은 검수에 남긴다',()=>{
+  const m={shape:'ordinary',corr:.99,edge:.98,local:.95,lower:.91,tiles:[.87,null,.91]};
+  const pair={score:.965,min:.66,low:.73},guard={conflict:false,cropConflict:false,gain:-.003,regions:[]};
+  assert.ok(supportsReuse(m,pair,guard));
+  for(const change of [{conflict:true},{gain:.001},{cropConflict:true},{regions:[{index:6}]}])
+    assert.ok(!supportsReuse(m,pair,{...guard,...change}));
+  for(const change of [{kind:'duplicate'},{kind:'incomparable'},{...pair,min:.25},{...pair,low:.51},{...pair,score:.89}])
+    assert.ok(!supportsReuse(m,change,guard));
+  for(const change of [{shape:'overframe'},{corr:.96},{lower:.65},{tiles:[.21]}])
+    assert.ok(!supportsReuse({...m,...change},pair,guard));
+});
+
+test('공유 이미지의 연결이 바뀌면 해당 카드의 자동 판정을 다시 계산한다',async t=>{
+  const original=await texture(), s=await setup(t,[original],['cn']);
+  const jobs=await s.query();
+  Object.assign(jobs['4007:cn:1'].candidates[0],{provider:'hd-arts',id:'111'});
+  await put(s.file,JSON.stringify({version:1,jobs}));
+  const opts={...s,request:()=>printed(original)};
+  assert.equal((await matchQueue(opts)).processed,1);
+  const art={provider:'hd-arts',sourceImageId:'111',sha256:'a'.repeat(64),overframe:false};
+  const index={'4007:ja:1':art,'4007:en:1':art};
+  await put(s.release+'/manifest.json',JSON.stringify({index}));
+  assert.equal((await matchQueue(opts)).processed,1);
+  assert.equal((await matchQueue(opts)).processed,0);
+  delete index['4007:en:1'];
+  await put(s.release+'/manifest.json',JSON.stringify({index}));
+  assert.equal((await matchQueue(opts)).processed,1);
 });
 
 test('일반판이 없는 OF는 원본을 표시 이미지로 쓰지 않는다',async t=>{

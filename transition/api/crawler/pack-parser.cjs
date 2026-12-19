@@ -44,15 +44,28 @@ function parseCatalog(html,locale){
  });
  if(!packs.size)throw Error('OFFICIAL_PACK_CATALOG_EMPTY');return [...packs.values()];
 }
-function parsePackPage(html,pack,{allowPartial=false}={}){
+function parsePackPage(html,pack,{allowPartial=false,asOf}={}){
  const $=cheerio.load(html),heading=$('#broad_title h1,.broad_title h1').clone();
  heading.find('rt,rp').remove();heading.find('br').replaceWith(' ');
  const title=clean(heading.text());
- if(!title||!$('#card_list').length)throw Error('OFFICIAL_PACK_PAGE_INCOMPLETE');
- let identity;try{identity=new URL($('meta[property="og:url"]').attr('content'));}catch{throw Error('OFFICIAL_PACK_IDENTITY_MISSING');}
- if(identity.origin!=='https://www.db.yugioh-card.com'||identity.pathname!=='/yugiohdb/card_search.action'
-  ||identity.searchParams.get('ope')!=='1'||identity.searchParams.get('pid')!==pack.pid
-  ||identity.searchParams.get('request_locale')!==pack.locale)throw Error('OFFICIAL_PACK_IDENTITY_MISMATCH');
+ const url=$('meta[property="og:url"]').attr('content');
+ const identity=URL.canParse(url)?new URL(url):null;
+ const samePack=identity?.origin===officialOrigin && identity.pathname==='/yugiohdb/card_search.action'
+  && ['ope','pid','request_locale'].every(k=>identity.searchParams.getAll(k).length===1)
+  && identity.searchParams.get('ope')==='1' && identity.searchParams.get('pid')===pack.pid
+  && identity.searchParams.get('request_locale')===pack.locale;
+ // 이번 공식 목록에서 확인한 미래 날짜만 사용한다. 중지 기록의 과거 날짜는 승계하지 않는다.
+ const upcoming=allowPartial && officialDate(asOf) && officialDate(pack.releaseDate)>asOf;
+ if(!title||!$('#card_list').length){
+  const none=/^none\s*\|/i.test($('meta[name="title"]').attr('content')||$('title').text());
+  if(upcoming && samePack && !$('#card_list .t_row').length &&
+     ((none && (!title||/^none$/i.test(title))) || (title && title===pack.name && !$('#card_list').length))){
+   return {...pack,cids:[],rowCount:0,publication:{preview:false,announcedDate:pack.releaseDate}};
+  }
+  throw Error('OFFICIAL_PACK_PAGE_INCOMPLETE');
+ }
+ if(!identity)throw Error('OFFICIAL_PACK_IDENTITY_MISSING');
+ if(!samePack)throw Error('OFFICIAL_PACK_IDENTITY_MISMATCH');
  // rp=99999 요청에도 페이지 분할이 있으면 누락을 숨기지 않는다.
  const pageLinks=$('a[href]').toArray().map(e=>$(e).attr('href')).filter(v=>/\bpage=\d+/.test(v));
  if(pageLinks.some(v=>Number(new URL(v,'https://www.db.yugioh-card.com').searchParams.get('page'))>1))throw Error('OFFICIAL_PACK_PAGINATION_REVIEW_REQUIRED');
@@ -64,6 +77,8 @@ function parsePackPage(html,pack,{allowPartial=false}={}){
  });
  // 0장은 미발매·페이지 변경·오류를 구분할 증거가 부족하므로 완료로 처리하지 않는다.
  const publication=publicationStatus(title,pack.locale);
+ if(upcoming && (!publication.announcedDate||publication.announcedDate<pack.releaseDate))
+  publication.announcedDate=pack.releaseDate;
  if(!cids.length&&!allowPartial)throw Error('OFFICIAL_PACK_EMPTY_REVIEW_REQUIRED');
  if(publication.preview&&!allowPartial)throw Error('OFFICIAL_PACK_PREVIEW_REVIEW_REQUIRED');
  return {...pack,cids,rowCount:rows.length,order:'official-card-number',publication,

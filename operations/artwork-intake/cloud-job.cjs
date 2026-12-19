@@ -86,7 +86,7 @@ async function execute({pool,objects,loadCatalog,baseHash,sourceHash,seedHash,re
       if(hash&&!existing.has('references/'+hash+'.png'))delete job.match;
     }
     await fs.writeFile(file,JSON.stringify({version:1,jobs}));
-    const result=await run({directory,release,catalog,mode:'sync',limit,request});
+    const result=await run({directory,release,catalog,mode:'sync',limit,request,reserveComparisons:true});
     const matching=await matchQueue({directory,release,limit,request,
       readRelease:(cid,hash)=>objects.read('private/illustrations/v2/'+cid+'/'+hash+'.webp',hash)});
     const next=(await readJSON(file)).jobs;

@@ -19,6 +19,46 @@ function fixture(extra={}){
 test('full and quick modes preserve the approved language schedules',()=>{
  assert.deepEqual(selectedLocales('quick'),['ko','ja','en']);assert.equal(selectedLocales('full').length,10);assert.throws(()=>selectedLocales('all'),/INVALID_AUTOMATIC_MODE/);
 });
+test('공식 목록의 발매 예정 팩 3개는 대기하고 발매 당일 다시 읽는다',async()=>{
+ const f=fixture({languages:['ja'],loadKnown:async()=>[],collectCard:async(cid,locale)=>({cid,pages:[{locale,rows:[{pid:String(cid)}]}]})});
+ const ids=['3','4','5','6'];
+ const list=catalog(ids.map(pid=>({pid})))+'<div id="update_list">'+ids.slice(0,3).map(pid=>
+  '<div class="t_row"><span class="time">2026/11/06</span><input class="link_value" value="/yugiohdb/card_search.action?ope=1&amp;pid='+pid+'&amp;request_locale=ja"></div>').join('')+'</div>';
+ let released=false;
+ f.o.fetchHtml=async url=>{
+  const pid=new URL(url).searchParams.get('pid');
+  if(!pid)return list;
+  if(released||pid==='6')return packPage(pid,'ja',[Number(pid)]);
+  const empty=packPage(pid,'ja',[]);
+  if(pid==='3')return empty.split('<div')[0]+'<meta name="title" content="none | Cards">';
+  if(pid==='4')return empty.split('<div id="card_list"')[0];
+  return empty;
+ };
+ const result=await runAutomatic(f.o);
+ assert.deepEqual([result.status,result.pending,result.stored,result.complete],['complete',3,1,1]);
+ for(const pid of ids.slice(0,3)){
+  const p=f.data.get('state').packs['ja/'+pid];
+  assert.equal(p.status,'pending_release');assert.equal(p.recheckOn,'2026-11-06');
+ }
+ released=true;
+ const retry=await runAutomatic({...f.o,now:()=>Date.parse('2026-11-05T15:00:00Z')});
+ assert.equal(retry.pending,0);assert.equal(retry.complete,4);
+});
+test('미래 발매일도 점검 페이지, 잘못된 PID 및 발매 후 오류의 보호 중지를 해제하지 않는다',async()=>{
+ const pack={pid:'3',locale:'ja',name:'Pack3',releaseDate:'2026-11-06'};
+ const missing=packPage('3','ja',[]).split('<div')[0]+'<title>none | Cards</title>';
+ const opt={allowPartial:true,asOf:'2026-11-05'};
+ for(const html of [missing.replace('pid=3','pid=4'),missing.replace('locale=ja','locale=ko'),missing.replace('none','Maintenance')])
+  assert.throws(()=>parsePackPage(html,pack,opt),/INCOMPLETE/);
+ assert.throws(()=>parsePackPage(missing,pack,{...opt,asOf:pack.releaseDate}),/INCOMPLETE/);
+ assert.throws(()=>parsePackPage(missing,{...pack,releaseDate:null},opt),/INCOMPLETE/);
+ assert.equal(parsePackPage(packPage('3','ja',[8]),pack,opt).publication.announcedDate,pack.releaseDate);
+ const f=fixture({languages:['ja'],fetchHtml:async url=>url.includes('card_list.action')?
+  catalog(['3','4','5'].map(pid=>({pid})))+'<div id="update_list">'+['3','4','5'].map(pid=>
+   '<div class="t_row"><span class="time">2026/11/06</span><input class="link_value" value="/yugiohdb/card_search.action?ope=1&amp;pid='+pid+'"></div>').join('')+'</div>':'<h1>Maintenance</h1>'});
+ const result=await runAutomatic(f.o);
+ assert.equal(result.status,'paused');assert.equal(result.reason,'REPEATED_AUTOMATIC_PACK_ERRORS');
+});
 test('수동으로 지정한 언어만 수집하며 잘못된 언어는 요청 전에 거부한다',async()=>{
  const f=fixture({languages:['ko']});await runAutomatic(f.o);
  assert.ok(f.calls.length>0);assert.ok(f.calls.every(url=>new URL(url).searchParams.get('request_locale')==='ko'));

@@ -181,6 +181,27 @@ test('Yugipedia의 같은 이름 원화만 허용하고 다른 호스트와 스�
   assert.deepEqual(requests,[url]);
 });
 
+test('운영 비교 대기는 판본 수가 아닌 CID 수만큼 확보량을 줄이고 판정 후 정상 복귀한다',async t=>{
+  const args=await setup(t), image=await pic('red');
+  const request=async url=>{
+    if(url.includes('/commits'))return json([{id:revision}]);
+    if(url.includes('/tree'))return json([tree(99,git(image))]);
+    if(url.includes('cardset'))return json({99:{cid:4007}});
+    if(url.includes('99.jpg'))return image;
+    throw Error('HTTP_404');
+  };
+  const sync=limit=>run({...args,limit,request,reserveComparisons:true});
+  assert.equal((await sync(1)).processed,1);
+  await writeFile(args.catalog,json(snapshot({1:ref,2:source('4007'),3:source('4007','en'),
+    4:source('4008'),5:source('4009')})));
+  assert.equal((await sync(1)).processed,0);
+  assert.equal((await sync(2)).processed,1);
+  const file=args.directory+'/queue.json', queue=await readJSON(file);
+  for(const job of Object.values(queue.jobs))if(job.cid==='4007')job.match={status:'review'};
+  await writeFile(file,json(queue));
+  assert.equal((await sync(1)).processed,1);
+});
+
 test('출처 실패·잘못된 이미지·작업 상한과 재시도 대기를 처리한다',async t=>{
   const args = await setup(t);
   await writeFile(args.catalog,json(snapshot({1:ref,2:source('4007'),3:source('4008')})));

@@ -128,7 +128,7 @@ async function validCandidate(directory, candidate) {
   }
 }
 
-async function collect({queue, directory, seed, limit, now, request, save, refresh = refreshIndex}) {
+async function collect({queue, directory, seed, limit, now, request, save, refresh = refreshIndex, reserveComparisons=false}) {
   const groups = new Map(), valid = new Map();
   for (const job of Object.values(queue.jobs)) {
     if (!groups.has(job.cid)) groups.set(job.cid, []);
@@ -163,8 +163,11 @@ async function collect({queue, directory, seed, limit, now, request, save, refre
     if (changed || due <= now) work.push({cid,jobs,signature,due:Math.min(due,now)});
   }
   work.sort((a,b) => a.due - b.due || Number(a.cid) - Number(b.cid));
+  // 원본이 있는데 판정이 없는 CID부터 비교한다. 매번 같은 양을 신규 수집하면 밀린 비교가 줄지 않는다.
+  const reserved=reserveComparisons ? [...groups.values()].filter(jobs=>
+    jobs.some(job=>job.candidates.length && !job.match)).length : 0;
   let processed = 0;
-  for (const {cid,jobs,signature} of work.slice(0,limit)) {
+  for (const {cid,jobs,signature} of work.slice(0,Math.max(0,limit-reserved))) {
     const prior = new Map(jobs.flatMap(job => job.candidates).map(p => [p.url,p]));
     if (hd) {
       const current = hd.byCid.get(cid) || [];
@@ -194,7 +197,7 @@ async function collect({queue, directory, seed, limit, now, request, save, refre
 }
 
 async function run({directory, release, catalog, database, public:publicApi, seed, mode, verify = false,
-  limit = 30, now = Date.now(), request = client()}) {
+  limit = 30, now = Date.now(), request = client(), reserveComparisons=false}) {
   if (!['index','plan','sync'].includes(mode) || !Number.isSafeInteger(limit) || limit < 1)
     throw Error('INVALID_OPTIONS');
   if (mode === 'index') return (await refreshIndex({directory,request,seed,now})).summary;
@@ -208,7 +211,7 @@ async function run({directory, release, catalog, database, public:publicApi, see
   const save = () => put(file,JSON.stringify(queue));
   await discovery?.commit();
   await save();
-  const result = mode === 'sync' ? await collect({queue,directory,seed,limit,now,request,save}) : {};
+  const result = mode === 'sync' ? await collect({queue,directory,seed,limit,now,request,save,reserveComparisons}) : {};
   if (mode === 'sync') await save();
   const jobs = Object.values(queue.jobs);
   const errors = {};

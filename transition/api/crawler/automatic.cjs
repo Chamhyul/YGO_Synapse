@@ -47,12 +47,18 @@ async function runAutomatic({mode,id,journal,loadKnown,fetchHtml,collectCard,sto
    const advance=()=>{state.nextTargets[mode]=key(targets[(index+1)%targets.length]);};
    let p;
    try{
-    const snapshot=parsePackPage(await metadata('https://www.db.yugioh-card.com/yugiohdb/card_search.action?'+new URLSearchParams({ope:'1',pid:pack.pid,request_locale:pack.locale,rp:'99999',sort:'1'})),pack,{allowPartial:true});
+    const snapshot=parsePackPage(await metadata('https://www.db.yugioh-card.com/yugiohdb/card_search.action?'+new URLSearchParams({ope:'1',pid:pack.pid,request_locale:pack.locale,rp:'99999',sort:'1'})),pack,{allowPartial:true,asOf:checkedDate(now())});
     // 시간 제한으로 중단된 팩만 이어받고, 대기/검토 팩은 매 회차 새 정보로 재확인한다.
     const resume=previous?.status==='collecting'&&JSON.stringify(previous.snapshot?.cids)===JSON.stringify(snapshot.cids)&&JSON.stringify(previous.snapshot?.publication)===JSON.stringify(snapshot.publication);
     p=state.packs[k]={...pack,status:'collecting',snapshot,cards:resume?previous.cards:{},checkedAt:new Date(now()).toISOString()};
     await journal.write('observations/'+id+'/packs/'+k,snapshot);await save();packFailures=0;
-    if(!snapshot.cids.length){p.status=snapshot.publication.preview||snapshot.publication.announcedDate>checkedDate(now())?'pending_release':'review';p.reason='OFFICIAL_PACK_EMPTY_REVIEW_REQUIRED';summary[p.status==='review'?'review':'pending']++;advance();await save();continue;}
+    if(!snapshot.cids.length){
+     const future=snapshot.publication.announcedDate>checkedDate(now());
+     p.status=snapshot.publication.preview||future?'pending_release':'review';
+     p.reason=future?'OFFICIAL_RELEASE_UPCOMING':'OFFICIAL_PACK_EMPTY_REVIEW_REQUIRED';
+     if(future)p.recheckOn=snapshot.publication.announcedDate;
+     summary[p.status==='review'?'review':'pending']++;advance();await save();continue;
+    }
     for(const cid of snapshot.cids){
      if(!room())break;if(['stored','awaiting_publication'].includes(p.cards[cid]?.status))continue;
      await guard();const c=await journal.read('control');if(c?.stop)throw Error('USER_STOP_REQUESTED');

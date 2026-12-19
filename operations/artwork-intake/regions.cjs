@@ -1,6 +1,45 @@
 'use strict';
 
 const { regionalGuard } = require('./shape.cjs');
+const sharp = require('sharp');
+
+// 서로 다른 두 지역에서 같은 원본과 배포 파일을 사용한 일반판만 근거로 삼는다.
+function sharedRelease(job,index) {
+  if (!['new','missing'].includes(job.reason) || job.existingHash ||
+      ['ja','en'].includes(job.locale) || index[job.key]) return null;
+  const keys=['ja','en'].map(locale=>[job.cid,locale,job.ciid].join(':'));
+  const [jp,en]=keys.map(k=>index[k]);
+  if (![jp,en].every(a=>a && a.overframe===false && a.provider==='hd-arts') ||
+      !/^[a-f0-9]{64}$/.test(jp.sha256) || jp.sha256!==en.sha256 ||
+      !jp.sourceImageId || jp.sourceImageId!==en.sourceImageId) return null;
+  const candidates=job.candidates.filter(c=>c.provider==='hd-arts' && c.id===jp.sourceImageId);
+  if (candidates.length!==1) return null;
+  return {keys,sha256:jp.sha256,candidate:candidates[0].sha256};
+}
+
+// 원본 번호가 같아도 파일이 바뀔 수 있다. 재인코딩 오차만 허용하고 작은 색상 수정도 확인한다.
+async function sameArtwork(original,webp) {
+  const pixels=bytes=>sharp(bytes,{limitInputPixels:25000000,failOn:'warning'})
+    .flatten({background:'#fff'}).toColourspace('srgb').resize(96,96,{fit:'fill'}).raw().toBuffer();
+  const [a,b]=await Promise.all([pixels(original),pixels(webp)]);
+  let total=0;
+  for(let y=0;y<96;y+=8) for(let x=0;x<96;x+=8) {
+    let local=0;
+    for(let i=0;i<8;i++) for(let j=0;j<24;j++) {
+      const k=((y+i)*96+x)*3+j;
+      local+=Math.abs(a[k]-b[k]);
+    }
+    if(local>8*8*3*9) return false;
+    total+=local;
+  }
+  return total<=a.length*4;
+}
+
+function supportsReuse(own,pair,guard) {
+  return !guard.conflict && !guard.cropConflict && guard.gain<=0 && !guard.regions.length &&
+    relaxedDetail(own) && own.corr>=.985 && own.lower>=.80 &&
+    pair.score>=.94 && pair.min>=.55 && pair.low>=.68;
+}
 
 // 양쪽 발매판을 같은 256×372 좌표계에서 비교한다. 그림 중앙의 작은 편집도
 // 검출하도록 원본 대조와 달리 중앙 행을 제외하지 않는다.
@@ -66,4 +105,4 @@ function regionalDecision(own,peer,pair,strict) {
   return result('insufficient_detail');
 }
 
-module.exports={comparePrints,relaxedDetail,singleRegionDetail,regionalDecision};
+module.exports={comparePrints,relaxedDetail,singleRegionDetail,regionalDecision,sharedRelease,sameArtwork,supportsReuse};

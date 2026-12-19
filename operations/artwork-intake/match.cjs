@@ -4,7 +4,8 @@ const path = require('node:path');
 const { mkdir, readFile } = require('node:fs/promises');
 const { client, put, readJSON, sha256 } = require('./sources.cjs');
 const { gray, score, choose } = require('./shape.cjs');
-const { comparePrints, relaxedDetail, singleRegionDetail, regionalDecision } = require('./regions.cjs');
+const { comparePrints, relaxedDetail, singleRegionDetail, regionalDecision,
+  sharedRelease, sameArtwork, supportsReuse } = require('./regions.cjs');
 const { officialReference, officialImage } = require('./official.cjs');
 
 const version = 3;
@@ -67,9 +68,22 @@ async function readCandidate(directory,candidate) {
   return bytes;
 }
 
-function inputHash(job,bindings) {
+function inputHash(job,bindings,shared) {
   return digest([version,job.key,job.fingerprint,job.reason,job.singleRegion===true,job.candidates.map(c=>c.sha256).sort(),
-    job.errors,bindings.map(b=>[b.key,b.sha256,b.overframe,b.provider])]);
+    job.errors,bindings.map(b=>[b.key,b.sha256,b.overframe,b.provider]),...(shared?[shared]:[])]);
+}
+
+async function verifyShared(job,shared,ctx) {
+  const candidate=job.candidates.find(c=>c.sha256===shared.candidate);
+  const original=await readCandidate(ctx.directory,candidate);
+  const file=path.join(ctx.release,'private/illustrations/v2',job.cid,shared.sha256+'.webp');
+  try {
+    const bytes=ctx.readRelease ? await ctx.readRelease(job.cid,shared.sha256) : await readFile(file);
+    return sha256(bytes)===shared.sha256 && await sameArtwork(original,bytes);
+  } catch (e) {
+    if (e.code==='ENOENT' || Number(e.code)===404) return false;
+    throw e;
+  }
 }
 
 async function evaluate(job, input, ctx) {
@@ -123,7 +137,14 @@ async function evaluate(job, input, ctx) {
       const {reason,guard}=regionalDecision(own,score(other.card,art,mask),pair,strict);
       match.control = {...guard,reference:other.info,pair,pairedReference:paired!==other?paired?.info:undefined};
       match.reason=reason;
-      if (reason!=='unique_match') return match;
+      // 기존 판정을 뒤집는 범위는 세부 근거가 부족했던 일반판에 한정한다.
+      const shared=ctx.shared.get(job.key);
+      if (reason==='insufficient_detail' && shared && shared.candidate===result.best &&
+          !job.errors.length && supportsReuse(own,pair,guard) && await verifyShared(job,shared,ctx)) {
+        match.control.sharedRelease=shared;
+        match.reason='unique_match';
+      }
+      if (match.reason!=='unique_match') return match;
     } else {
       match.control = {key,unavailable:true};
       if (!strict) {
@@ -203,7 +224,7 @@ async function matchQueue({directory,release,readRelease,request=client(),limit=
   const file = path.join(directory,'queue.json');
   const queue = await readJSON(file);
   if (queue.version!==1 || !queue.jobs || !Number.isSafeInteger(limit) || limit<1) throw Error('INVALID_QUEUE');
-  const groups = new Map(), bindings = new Map();
+  const groups = new Map(), bindings = new Map(), shared = new Map();
   for (const [key,job] of Object.entries(queue.jobs)) {
     if (job.key!==key) throw Error('INVALID_QUEUE_KEY');
     referenceUrls(job);
@@ -213,6 +234,10 @@ async function matchQueue({directory,release,readRelease,request=client(),limit=
   }
   if (groups.size) {
     const manifest = await readJSON(path.join(release,'manifest.json'));
+    for (const job of Object.values(queue.jobs)) {
+      const prior=sharedRelease(job,manifest.index);
+      if (prior) shared.set(job.key,prior);
+    }
     for (const [key,asset] of Object.entries(manifest.index)) {
       const scope = key.slice(0,key.lastIndexOf(':'));
       if (bindings.has(scope) && keyPattern.test(key)) bindings.get(scope).push({
@@ -224,7 +249,7 @@ async function matchQueue({directory,release,readRelease,request=client(),limit=
   const work = [];
   let invalidated=false;
   for (const jobs of groups.values()) {
-    const signature = digest(jobs.map(j=>inputHash(j,local(j))));
+    const signature = digest(jobs.map(j=>inputHash(j,local(j),shared.get(j.key))));
     // 일반판이 바뀌면 이를 참조한 OF 선택도 무효다. 처리 상한 밖에 남은 항목도 대기로 돌린다.
     for (const job of jobs) {
       if (job.match && (!job.candidates.length || job.match.input!==signature)) {
@@ -239,7 +264,7 @@ async function matchQueue({directory,release,readRelease,request=client(),limit=
   work.sort((a,b)=>Math.min(...a.jobs.map(j=>j.match?.checkedAt||0))-Math.min(...b.jobs.map(j=>j.match?.checkedAt||0)));
   let processed=0;
   for (const {jobs,signature} of work.slice(0,limit)) {
-    const ctx={directory,release,readRelease,request,refresh,now,jobs,bindings,arts:new Map(),cards:new Map(),pages:new Map()};
+    const ctx={directory,release,readRelease,request,refresh,now,jobs,bindings,shared,arts:new Map(),cards:new Map(),pages:new Map()};
     for (const job of jobs) {
       if (!job.candidates.length) { delete job.match; continue; }
       job.match=await evaluate(job,signature,ctx);
