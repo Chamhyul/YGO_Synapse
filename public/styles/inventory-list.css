@@ -365,3 +365,9 @@ html.is-mobile-device .inventory-table th .header-text {
   min-block-size: 36px;
   padding-inline: 16px;
 }
+
+.input-control-row > .help-trigger-btn {
+  margin-inline-start: auto;
+  align-self: flex-end;
+  translate: -2px 0;
+}

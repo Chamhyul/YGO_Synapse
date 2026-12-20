@@ -15,7 +15,7 @@ class Element {
         this.isConnected = true;
         this.classList = {
             contains: name => this.className.split(' ').includes(name),
-            add: name => { if (!this.className.split(' ').includes(name)) this.className += ` ${name}`; },
+            add: (...names) => { this.className = [...new Set([...this.className.split(' '), ...names])].join(' ').trim(); },
         };
     }
     set textContent(value) { this.ownText = String(value); this.children = []; }
@@ -77,6 +77,7 @@ function fixture() {
     const load = (from, to) => vm.runInContext(source.slice(source.indexOf(from), source.indexOf(to)), context);
     load('function getCardLanguageKeys(', 'function findCidByNameOrNo(');
     load('function updateMemoryDecodedElements(', 'function getInventoryRowsByCidOrName(');
+    vm.runInContext(fs.readFileSync(require.resolve('../../public/help-button.js'), 'utf8'), context);
     load('async function renderTargetByCid(', 'function renderOwnedCardsToContainer(');
     return {
         area, context, document,

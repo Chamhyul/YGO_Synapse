@@ -286,7 +286,11 @@ export function renderExamples(container) {
         filters.appendChild(chip);
     }
     const toolbar = element('div', 'catalog-search-toolbar');
-    toolbar.appendChild(element('p', 'catalog-search-total color-text-001', '합성 결과 2건'));
+    const summary = element('div', 'catalog-search-summary');
+    const help = createHelpButton('search', { iconOnly: true, preview: true });
+    help.dataset.paletteAction = '[일반 검색 결과]-[사용법] 예제입니다.';
+    summary.append(element('p', 'catalog-search-total color-text-001', '총 2장'), help);
+    toolbar.appendChild(summary);
     const divider = element('span', 'catalog-search-divider');
     divider.setAttribute('aria-hidden', 'true');
     const filterArea = element('div', 'catalog-search-filter-area');
@@ -355,7 +359,10 @@ export function renderExamples(container) {
     const text = element('div', 'search-card__text color-surface-000 color-text-000 shape-rounded002');
     const textSection = element('section', 'search-card__text-section');
     textSection.append(element('h3', 'search-card__text-heading', '[카드 텍스트]'), element('p', 'search-card__text-body', '이 문장은 카드 효과의 행간과 줄바꿈을 확인하기 위한 합성 문구입니다.\n카드 이름과 수량, 긴 설명이 함께 표시되는 정보 위계를 비교합니다.'));
-    text.appendChild(textSection); card.append(name, info, text); cardStage.appendChild(card);
+    text.appendChild(textSection); card.append(name, info, text);
+    const detailHelp = createHelpButton('search', { preview: true });
+    detailHelp.dataset.paletteAction = '[단일 카드 정보]-[사용법] 예제입니다.';
+    cardStage.append(detailHelp, card);
 
     const artworkStage = section('illustration', '[단일 카드 정보]-[일러스트 본문·선택 썸네일]',
         '실제 카드 사진 대신 현재 토큰으로 그린 간단한 SVG 도형을 사용합니다. 썸네일은 실제64px·8px 규격이며 기본 투명도50%, 실제 호버·키보드 포커스70%, 선택100%입니다. 선택·이전·다음은 로컬 예제만 바꾸며 발매 지역 팝업은 포함하지 않습니다.');

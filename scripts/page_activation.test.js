@@ -137,7 +137,7 @@ function fixture({ initialPage = 'home' } = {}) {
   const helpersStart = source.indexOf('function setViewActive(');
   vm.runInContext(source.slice(stateStart, helpersStart) + [
     'setViewActive', 'setModePanelActive', 'setActivePage',
-    'switchToMode', 'switchInventoryMode', 'handleManageUI', 'handleHelpClick',
+    'switchToMode', 'switchInventoryMode', 'handleManageUI',
   ].map(functionSource).join('\n'), context);
   context.setActivePage(pages[initialPage]);
   const flushFrames = () => {
@@ -396,19 +396,23 @@ test('즉시 전환 직후 같은 관리 페이지의 패널을 바꾸면 no-tra
 
 test('검색 상단 사용법은 홈에서만 초점을 받고 홈 온보딩을 연다', () => {
   const { context: c, document, shell, element } = fixture();
-  const help = element('help', 'help-trigger-btn', shell, 'button');
+  const help = element('home-desktop-help', '', shell, 'button');
+  document.createElement = tag => element(tag, '', null, tag);
+  help.appendChild = node => help.children.push(node);
+  vm.runInContext(fs.readFileSync(require.resolve('../public/help-button.js'), 'utf8'), c);
+  c.createHelpButton('home', { button: help });
   const starts = [];
   c.OnboardingManager = { isActive: () => false, start: (...args) => starts.push(args) };
   c.switchToMode('settings', true);
   help.focus();
   assert.equal(help.inert, true);
   assert.notEqual(document.activeElement, help);
-  c.handleHelpClick();
+  help.onclick();
   assert.deepEqual(starts, []);
   c.switchToMode('home', true);
   help.focus();
   assert.equal(document.activeElement, help);
-  c.handleHelpClick();
+  help.onclick();
   assert.deepEqual(starts, [['home', true]]);
 });
 

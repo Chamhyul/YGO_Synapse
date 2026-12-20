@@ -2,32 +2,21 @@
  * 공통 캡슐은 components.css, 검색 결과와 사진 분석은 각 기능 CSS에 둔다.
  * 전역 no-transition은 검색 배경막·도구 행·추천 목록을 제외하여 아래 전환을 유지한다. */
 
-.help-trigger-btn {
-  font-size: 0.75rem;
-  font-weight: 600;
-  gap: 4px;
-  padding: 0.04rem 0.2rem;
+.search-header-row {
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  justify-content: flex-start;
+  padding-left: 5px;
+  margin-bottom: 5px;
+  transition: opacity 0.3s ease, var(--transition-colors);
 }
 
-@font-face {
-  font-family: 'Material Symbols Help';
-  src: url('/vendor/ui/e56b49d897eb6bd94e02107134adf15bcf41ce1576b7e52f4a8a4edcef798509.woff2') format('woff2');
-  font-weight: 100 700;
-  font-display: block;
-}
-
-.help-trigger-icon {
-  font: 700 1.2em/1 'Material Symbols Help';
-  font-variation-settings: 'FILL' 1, 'wght' 700, 'opsz' 20, 'GRAD' 200;
-  font-feature-settings: 'liga';
-  white-space: nowrap;
-  word-break: normal;
-  letter-spacing: normal;
-  text-transform: none;
-  width: 1em;
-  overflow: hidden;
-  flex: none;
-  transform: translateY(-0.5px);
+body.mode-compact .search-header-row {
+  opacity: 0;
+  pointer-events: none;
+  height: 0;
+  margin: 0;
 }
 
 .search-input-wrapper {

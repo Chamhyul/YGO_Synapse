@@ -100,7 +100,7 @@
             document.head.append(controllerScript);
         })();
     </script>
-    <link rel="preload" as="script" href="script.js?v=20261220-notice-read" fetchpriority="high">
+    <link rel="preload" as="script" href="script.js?v=20261220-help-shared" fetchpriority="high">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
@@ -267,20 +267,20 @@
     <link rel="stylesheet" href="styles/components.css?v=20261218-scrollbar">
     <link rel="stylesheet" href="/styles/feedback.css?v=20261214-location-skeleton">
     <link rel="stylesheet" href="/styles/field-controls.css?v=20261218-card-suggestions">
-    <link rel="stylesheet" href="/styles/management.css?v=20261216-management-cleanup">
+    <link rel="stylesheet" href="/styles/management.css?v=20261220-help-shared">
     <link rel="stylesheet" href="/styles/management-locations.css?v=20261219-stat-spacing">
-    <link rel="stylesheet" href="/styles/inventory-list.css?v=20261218-scrollbar">
+    <link rel="stylesheet" href="/styles/inventory-list.css?v=20261220-help-shared">
     <link rel="stylesheet" href="/styles/photo-analysis.css?v=20261218-scrollbar">
     <link rel="stylesheet" href="styles/management-auto-location.css?v=20261214-field-focus">
     <link rel="stylesheet" href="styles/desktop-card-fields.css?v=20261218-card-suggestions">
     <link rel="stylesheet" href="styles/card-row-actions.css?v=20261125-form-actions">
     <link rel="stylesheet" href="styles/settings.css?v=20261218-inquiry-dialog">
     <link rel="stylesheet" href="styles/dashboard.css?v=20261219-stat-spacing">
-    <link rel="stylesheet" href="styles/search.css?v=20261217-help-symbol-700">
+    <link rel="stylesheet" href="styles/search.css?v=20261220-help-shared">
     <link rel="stylesheet" href="styles/photo-card-ui.css?v=20261130-candidate-strip">
-    <link rel="stylesheet" href="styles/search-results.css?v=20261220-art-title">
-    <link rel="stylesheet" href="styles/home.css?v=20261216-home-first-paint">
-    <link rel="stylesheet" href="styles/layout.css?v=20261217-logo-motion">
+    <link rel="stylesheet" href="styles/search-results.css?v=20261220-help-shared">
+    <link rel="stylesheet" href="styles/home.css?v=20261220-help-shared">
+    <link rel="stylesheet" href="styles/layout.css?v=20261220-help-shared">
     <link rel="stylesheet" href="styles/overlays.css?v=20261218-scrollbar">
     <link rel="stylesheet" href="styles/card-info-sheet.css?v=20261220-sheet-buttons">
     <link rel="stylesheet" href="styles/quantity-sheet.css?v=20261215-qty-opacity">
@@ -288,7 +288,7 @@
     <link rel="stylesheet" href="styles/notice-preview.css?v=20261220-notice-read">
     <link rel="stylesheet" href="styles/illustration-picker.css?v=20261216-location-csv">
     <link rel="stylesheet" href="styles/documents.css?v=20261220-notice-read">
-    <link rel="stylesheet" href="styles/onboarding.css?v=20261218-guest-help">
+    <link rel="stylesheet" href="styles/onboarding.css?v=20261220-help-shared">
     <link rel="stylesheet" href="/styles/keyboard-focus.css?v=20261220-sheet-buttons">
     <!-- /local-preview:styles -->
     <script src="/keyboard-focus.js?v=20261220-sheet-buttons" defer></script>
@@ -512,10 +512,7 @@
 
             <div class="search-box" role="search" aria-label="카드 검색">
                 <div class="search-header-row">
-                    <button type="button" class="ui-button ui-button--text color-text-002 help-trigger-btn" onclick="handleHelpClick()" inert>
-                        <i class="help-trigger-icon" aria-hidden="true">help</i>
-                        <span>사용법</span>
-                    </button>
+                    <button id="home-desktop-help" type="button" data-help-mode="home" inert></button>
                 </div>
                 <div class="search-row">
                     <div class="search-input-wrapper dropdown-capsule" id="search-wrapper">
@@ -551,6 +548,7 @@
                     </section>
 
                     <div id="home-auth-section" class="home-auth">
+                        <button type="button" class="onboarding-mobile-help" data-help-mode="home"></button>
                         <section id="home-unauth-content" class="home-signin color-surface-001 shape-rounded-lg" aria-labelledby="home-signin-title">
                             <div class="home-signin__description">
                                 <h2 id="home-signin-title" class="home-signin__title color-text-000">로그인하여 아래의
@@ -598,10 +596,6 @@
                                 </div>
                             </dl>
                         </section>
-                        <button type="button" class="ui-button ui-button--text color-text-002 help-trigger-btn onboarding-mobile-help" onclick="handleHelpClick()">
-                            <i class="help-trigger-icon" aria-hidden="true">help</i>
-                            <span>사용법</span>
-                        </button>
                     </div>
 
                         <!-- [FAQ & 보관 팁 세그먼트 섹션] 로그인/비로그인 공통 노출 -->
@@ -1719,7 +1713,6 @@
 
             <div id="app-page-search" class="content-section" inert>
                 <div class="page-transition-inner">
-                    <button type="button" class="ui-button ui-button--text color-text-002 help-trigger-btn onboarding-replay" onclick="OnboardingManager.start(UIStore.mode,true)"><i class="help-trigger-icon" aria-hidden="true">help</i><span>사용법</span></button>
                     <section id="result-area" class="search-results" aria-label="카드 검색 결과"></section>
                     <!-- 검색 결과 하단 광고 슬롯 -->
                     <div id="search-result-ad" class="ad-slot ad-slot-inline ad-margin-top color-surface-000 color-text-003 border-basic shape-rounded002" hidden>
@@ -1953,7 +1946,7 @@
 
                         <!-- [통합] 카드 관리 공통 하단 푸터 -->
                         <div id="manage-common-footer" class="manage-common-footer">
-                            <button type="button" class="ui-button ui-button--text color-text-002 help-trigger-btn onboarding-replay" onclick="OnboardingManager.start(UIStore.mode,true)"><i class="help-trigger-icon" aria-hidden="true">help</i><span>사용법</span></button>
+                            <button type="button" data-help-mode="current"></button>
                             <div class="manage-footer-right">
                                 <div id="manage-entry-actions"></div>
                                 <button type="button" id="add-location" class="ui-button color-theme shape-capsule manage-footer__primary" aria-haspopup="dialog" aria-controls="manage-location-dialog" hidden>
@@ -1990,7 +1983,7 @@
                                 <div class="ui-segment__indicator color-surface-002 shape-capsule" aria-hidden="true"></div>
                             </fieldset>
                         </div>
-                        <button type="button" class="ui-button ui-button--text color-text-002 help-trigger-btn onboarding-replay" onclick="OnboardingManager.start(UIStore.mode,true)"><i class="help-trigger-icon" aria-hidden="true">help</i><span>사용법</span></button>
+                        <button type="button" data-help-mode="current"></button>
                     </div>
 
                     <div id="inventory-mode-forms">
@@ -2802,6 +2795,7 @@
     </section>
 
     <script src="feedback.js?v=20261125-ui-standardization" defer></script>
+    <script src="help-button.js?v=20261220-help" defer></script>
     <script src="onboarding.js?v=20261220-sheet-buttons" defer></script>
     <script src="illustration-images.js?v=20261220-signed-cid" defer></script>
     <script src="illustration-picker.js?v=20261216-management-cleanup-art1" defer></script>
@@ -2817,7 +2811,7 @@
     <script src="import-attempt.js?v=2" defer></script>
     <script src="spreadsheet-loader.js?v=1" defer></script>
     <script src="overlays.js?v=20261215-qty-scroll" defer></script>
-    <script src="catalog-search.js?v=20261217-page-tour" defer></script>
+    <script src="catalog-search.js?v=20261220-help-shared" defer></script>
     <script src="owned-cards.js?v=20261218-tour-examples-art1" defer></script>
     <script src="auth-session.js?v=2" defer></script>
     <script src="authentication-result.js?v=3" defer></script>
@@ -2826,7 +2820,7 @@
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
     <script src="registration-lookup.js?v=20261205-catalog-identity" defer></script>
-    <script src="script.js?v=20261220-notice-read" defer></script>
+    <script src="script.js?v=20261220-help-shared" defer></script>
     <script src="management-locations.js?v=20261218-guest-help" defer></script>
   <template id="manage-location-card">
       <li class="manage-location-card color-surface-001 shape-rounded003 shadow-medium">

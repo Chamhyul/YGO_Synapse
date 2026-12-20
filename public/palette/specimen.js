@@ -1,4 +1,4 @@
-import { renderExamples } from './examples.js?v=20261212-mobile-search-placeholder';
+import { renderExamples } from './examples.js?v=20261220-help-shared';
 
 const root = document.getElementById('specimens');
 const params = new URLSearchParams(location.search);

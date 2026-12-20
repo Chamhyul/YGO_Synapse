@@ -250,7 +250,7 @@ for (const mobile of [false,true]) {
         await page.evaluate(()=>switchToMode('location',true));
         await page.waitForTimeout(600);
         assert.equal(await page.locator('.onboarding-tooltip').count(),0);
-        await page.locator('#manage-common-footer .onboarding-replay').click();
+        await page.locator('#manage-common-footer .help-trigger-btn').click();
         await finish();
         assert.ok(await page.locator('#manage-location-login').isVisible());
         assert.deepEqual(Object.keys(await read()).sort(),['home','location']);
@@ -267,5 +267,70 @@ for (const mobile of [false,true]) {
         } finally { release(); }
         await page.waitForFunction(k=>localStorage.getItem(k)===null,key);
         assert.equal(await page.evaluate(()=>OnboardingManager.isPageDone('location')),true);
+    });
+}
+
+for (const mobile of [false, true]) {
+    test((mobile ? '모바일' : 'PC') + ' 검색 사용법은 전환 패널과 함께 이동하고 예시와 중복되지 않는다', async browser => {
+        const page = await browser.newPage(mobile
+            ? require('playwright').devices['iPhone 13']
+            : { viewport: { width: 1280, height: 800 } });
+        page.setDefaultTimeout(6000);
+        await openDemo(page);
+        await page.evaluate(() => {
+            const items = AppBackend.getLocationRows().map(row => ({
+                name: row[0], number: row[1], cid: row[6], nameMatch: true
+            }));
+            const state = { type: 'broad', query: '카드', items };
+            SearchNavigation.showCatalog(state, mount => renderCatalogResults(state, mount), { instant: true });
+        });
+        const search = page.locator('#app-page-search');
+        const help = search.getByRole('button', { name: '카드 검색 사용법' });
+        const active = search.locator('.search-results__pane:not([inert])');
+        const waitForRest = () => page.waitForFunction(() => !document.querySelector('#result-area.is-transitioning'));
+        const checkTour = async () => {
+            await help.click();
+            await page.locator('.onboarding-btn-next').waitFor();
+            assert.equal(await search.locator('.help-trigger-btn:visible').count(), 1);
+            await page.locator('.onboarding-btn-skip').click();
+            await help.waitFor();
+            assert.equal(await help.count(), 1);
+        };
+        await active.locator('.catalog-search-summary button').waitFor();
+        assert.equal(await help.locator('span').count(), 0);
+        await checkTour();
+        const transition = await page.evaluate(() => {
+            document.querySelector('.catalog-search-row').click();
+            const area = document.getElementById('result-area');
+            const pane = area.querySelector('[data-search-view="target"]:not([inert])');
+            return { y: area.getBoundingClientRect().top, moving: area.classList.contains('is-transitioning'),
+                hasHelp: !!pane?.querySelector('.search-detail-help') };
+        });
+        assert.ok(transition.moving && transition.hasHelp);
+        await waitForRest();
+        assert.equal((await page.locator('#result-area').boundingBox()).y, transition.y);
+        assert.equal(await help.locator('span').innerText(), '사용법');
+        const card = await active.locator('.search-card').boundingBox();
+        const button = await help.boundingBox();
+        assert.equal(card.y - button.y - button.height, 4);
+        await checkTour();
+        await active.locator('.search-results__back').click();
+        await active.locator('.catalog-search-summary').waitFor();
+        await waitForRest();
+        assert.equal(await help.count(), 1);
+        assert.equal(await help.locator('span').count(), 0);
+        for (const error of [false, true]) {
+            await page.evaluate(error => {
+                const state = { type: 'broad', query: '없음', items: [], error };
+                SearchNavigation.showCatalog(state, mount => renderCatalogResults(state, mount), { instant: true });
+            }, error);
+            assert.equal(await help.count(), 1);
+            assert.equal(await help.locator('span').count(), 0);
+        }
+        await page.evaluate(() => renderTargetByCid('4007', null, true));
+        await active.locator('.search-detail-help').waitFor();
+        assert.equal(await help.count(), 1);
+        assert.equal(await active.locator('.search-results__back').count(), 0);
+        await checkTour();
     });
 }

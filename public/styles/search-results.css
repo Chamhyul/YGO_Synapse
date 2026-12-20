@@ -301,6 +301,35 @@ html.is-mobile-device .owned-card__illustration-group {
   min-width: 0;
 }
 
+.catalog-search-summary {
+  display: flex;
+  align-items: center;
+}
+
+/* 데스크톱 수량 글자에 맞춰 공통 사용법 아이콘보다 1px 내린다. */
+html:not(.is-mobile-device) .catalog-search-summary .help-trigger-icon {
+  transform: translateY(0.5px);
+}
+
+/* 두 화면의 상단 여백을 각 전환 패널 안에 포함한다. */
+#result-area { margin-top: 14px; }
+#result-area .catalog-search-results { padding-top: 16px; }
+
+.catalog-search-summary .help-trigger-btn {
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+
+.help-trigger-btn.search-detail-help {
+  display: flex;
+  align-items: flex-end;
+  height: 26px;
+  margin: 0 0 4px auto;
+  padding-bottom: 0;
+  translate: -2px 0;
+}
+
 .catalog-search-toolbar {
   display: grid;
   grid-template-columns: auto 1px minmax(0, 1fr) 132px;
@@ -312,7 +341,7 @@ html.is-mobile-device .owned-card__illustration-group {
 .catalog-search-total {
   margin: 0;
   padding-inline-start: 8px;
-  white-space: nowrap;
+  word-break: keep-all;
   font-size: 0.9rem;
 }
 

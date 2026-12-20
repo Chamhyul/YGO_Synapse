@@ -70,7 +70,7 @@ test('최근 검색 개별 삭제는 선택한 일반·상세 기록만 제거�
     localStorage: { getItem: () => JSON.stringify(entries), setItem: (_, value) => { saved = JSON.parse(value); } },
   });
   const start = source.indexOf('function deleteRecentItem(');
-  vm.runInContext(source.slice(start, source.indexOf('\nfunction handleHelpClick', start)), context);
+  vm.runInContext(source.slice(start, source.indexOf('\nfunction getLocalTheme', start)), context);
   context.deleteRecentItem('합성 카드', 'name', true);
   assert.deepEqual(saved, [entries[0], entries[2]]);
   context.deleteRecentItem('과거 검색');

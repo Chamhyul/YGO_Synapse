@@ -189,3 +189,18 @@ html.is-mobile-device .home-resources__segment > .ui-segment__option {
   min-width: 0;
   padding: 10px 8px;
 }
+
+.onboarding-mobile-help { display: none; }
+html.is-mobile-device .home-auth {
+  /* 기존 60px 간격 안에 44px 터치 영역을 둔다. */
+  margin-top: 16px;
+}
+html.is-mobile-device .onboarding-mobile-help {
+  display: flex;
+  align-items: flex-end;
+  padding-bottom: 6px;
+  justify-content: center;
+  margin-inline-start: auto;
+  min-height: 44px;
+  translate: -6px 0;
+}

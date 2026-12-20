@@ -1669,6 +1669,7 @@ async function initApp() {
 }
 
 // 애플리케이션 단일 초기화 이벤트 바인딩
+document.querySelectorAll('[data-help-mode]').forEach(button => createHelpButton(button.dataset.helpMode, { button }));
 document.addEventListener('DOMContentLoaded', initApp);
 
 // 인증 대상 여부와 실제 헤더 공간을 함께 반영한다. 숨긴 버튼도 매번 다시 측정하여
@@ -2735,7 +2736,7 @@ function switchToMode(mode, isInstant = false, subMode = null, transitionDuratio
 
     if (mode === 'home') { body.classList.remove('mode-compact'); } else { body.classList.add('mode-compact'); }
 
-    const helpButton = document.querySelector('.help-trigger-btn');
+    const helpButton = document.getElementById('home-desktop-help');
     if (helpButton) helpButton.inert = mode !== 'home';
 
     // 모바일에서 홈을 벗어나면 퇴장 애니메이션 중에도 로고 링크를 탐색하지 않는다.
@@ -5479,12 +5480,6 @@ function deleteRecentItem(name, type = 'auto', isTarget = false) {
     });
     localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
 }
-function handleHelpClick() {
-    if (UIStore.mode === 'home' && typeof OnboardingManager !== 'undefined') {
-        OnboardingManager.start('home', true);
-    }
-}
-
 function getLocalTheme(key) {
     try {
         const value = localStorage.getItem(key);
@@ -6536,6 +6531,7 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
     tempBox.className = 'search-card color-surface-001 shape-rounded002 shadow-medium';
     const titleId = `search-card-title-${targetSequence}`;
     tempBox.setAttribute('aria-labelledby', titleId);
+    targetArea.appendChild(createHelpButton('search'));
     targetArea.appendChild(tempBox);
 
     // 2. 하단 보유 카드 검색 결과 영역

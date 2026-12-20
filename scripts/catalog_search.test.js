@@ -359,7 +359,7 @@ function domFixture(mobile = false) {
             this.classList = { contains: name => this.className.split(' ').includes(name),
                 toggle: (name, force) => { const classes = new Set(this.className.split(' ').filter(Boolean));
                     if (force ?? !classes.has(name)) classes.add(name); else classes.delete(name); this.className = [...classes].join(' '); },
-                add: name => this.classList.toggle(name, true), remove: name => this.classList.toggle(name, false) };
+                add: (...names) => names.forEach(name => this.classList.toggle(name, true)), remove: name => this.classList.toggle(name, false) };
         }
         set textContent(value) { this._text = String(value); this.replaceChildren(); }
         get textContent() { return this._text + this.children.map(child => child.textContent).join(''); }
@@ -404,6 +404,7 @@ function domFixture(mobile = false) {
         query: '카드', filter: 'auto', page: 2, pageSize: 20, pending: false };
     c.matchKorean = (text,query) => norm(text).includes(norm(query));
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../public/filter-editor.js'),'utf8'),c);
+    vm.runInContext(fs.readFileSync(require.resolve('../public/help-button.js'), 'utf8'), c);
     c.renderCatalogResults(state);
     return { c, area, body, state };
 }

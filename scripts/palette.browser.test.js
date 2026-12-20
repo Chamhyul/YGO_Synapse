@@ -65,6 +65,8 @@ test('현재 팔레트의 토큰·모바일 견본·결과 표시와 기존 간�
                         assert.equal(await page.locator('[data-palette-measure-result]').evaluateAll(nodes => nodes.every(n => getComputedStyle(n).display === 'block')), true);
                     }
                     if (category === 'examples') {
+                        assert.equal(await page.locator('.catalog-search-summary .help-trigger-icon').count(), 1);
+                        assert.equal(await page.locator('.search-detail-help span').innerText(), '사용법');
                         const filters = page.locator('[data-palette-stage="catalog"] .catalog-search-filters');
                         await filters.waitFor({ state: 'visible' });
                         assert.equal(await filters.locator('.catalog-search-chip').count(), 3);

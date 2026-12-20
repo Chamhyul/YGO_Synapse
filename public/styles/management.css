@@ -537,3 +537,9 @@ html.dark-mode .mobile-info-card .material-icons:where(:not(.btn-card-action.ui-
   align-items: center;
   justify-content: center;
 }
+
+.manage-common-footer > .help-trigger-btn {
+  margin-inline-end: auto;
+  align-self: flex-start;
+  translate: 0 -2px;
+}

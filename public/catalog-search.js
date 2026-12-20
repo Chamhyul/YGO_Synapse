@@ -353,6 +353,7 @@ const catalogTextButton = 'ui-button ui-button--text color-text-001 shape-capsul
 
 function buildCatalogView(state, mount) {
     const root = document.createElement('section');
+    root.className = 'catalog-search-results';
     root.setAttribute('aria-label', '검색 결과');
     const heading = document.createElement('h2');
     heading.className = 'visually-hidden';
@@ -362,7 +363,10 @@ function buildCatalogView(state, mount) {
     toolbar.className = 'catalog-search-toolbar';
     const total = document.createElement('p');
     total.className = 'catalog-search-total color-text-001';
-    toolbar.appendChild(total);
+    const summary = document.createElement('div');
+    summary.className = 'catalog-search-summary';
+    summary.append(total, createHelpButton('search', { iconOnly: true }));
+    toolbar.appendChild(summary);
     const divider = document.createElement('span');
     divider.className = 'catalog-search-divider';
     divider.setAttribute('aria-hidden', 'true');
