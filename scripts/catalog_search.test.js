@@ -116,6 +116,7 @@ test('번호 목록 갱신 시 정규화 캐시도 새 목록을 따른다', () 
 function useSupabaseSearch(c, search, renderCatalogResults) {
     Object.assign(c, {
         UIStore: { mode: 'search' },
+        YgoCardNameAutocomplete: require('../public/card-name-autocomplete.js'),
         renderCatalogResults,
         refreshPublicDataQuietly: async () => {},
         updateSearchHash() {},
@@ -205,7 +206,7 @@ test('Supabase 검색은 다음 페이지를 이어 붙이고 늦은 이전 응�
     c.searchSequence = 2;
     const second = c.showCatalogSearch('카드 B', 'auto', 2, false);
     const card = (cid, name) => ({ cid, name, matchedNames: [name], matchedNumbers: [] });
-    replies[1].resolve({ cards: [{ ...card('2', '카드 B'), matchedNumbers: ['TEST-B'] }], next: '2' });
+    replies[1].resolve({ cards: [{ ...card('2', '카드 B 본편'), matchedNumbers: ['TEST-B'] }], next: '2' });
     await new Promise(setImmediate);
     assert.deepEqual(replies.map(({ query, after }) => [query, after]), [['카드 A', '0'], ['카드 B', '0'], ['카드 B', '2']]);
     replies[0].resolve({ cards: [card('1', '카드 A')] });
@@ -216,9 +217,42 @@ test('Supabase 검색은 다음 페이지를 이어 붙이고 늦은 이전 응�
     assert.equal(c.lastSearchState.items[0].numberMatch, true);
     assert.equal(c.lastSearchState.items[0].number, 'TEST-B');
     assert.deepEqual(renders, [
-        { query: '카드 B', pending: true, cids: ['2', '3'] },
         { query: '카드 B', pending: false, cids: ['2', '3'] },
     ]);
+});
+
+test('여러 결과에서는 전체 페이지에서 정확한 카드명이 한 CID일 때만 이름으로 연다', async t => {
+    const other = cid => ({ cid: String(cid), name: '다른 카드', matchedNames: ['카드 AB'], matchedNumbers: ['AB-01'] });
+    const exact = { ...other(101), matchedNames: ['카드 A', '카드A'] };
+    const first = Array.from({ length: 100 }, (_, i) => other(i + 1));
+    for (const [label, pages, shouldOpen, filter = 'auto', query = '카 드a', instant = false] of [
+        ['101번째 카드의 다른 언어 이름과 일치', [first, [exact]], true],
+        ['첫 페이지 일치 후 부분 일치', [[exact, other(1)], [other(2)]], true, 'name', '카드 A'.normalize('NFD')],
+        ['후속 페이지에 동명 카드', [[exact, other(1)], [{ ...exact, cid: '102' }]], false],
+        ['번호 전용 검색', [[exact, other(1)]], false, 'number'],
+        ['기호 차이', [[exact, other(1)]], false, 'auto', '카드-A'],
+        ['초성', [[exact, other(1)]], false, 'auto', 'ㅋㄷ'],
+        ['일치 후 조회 실패', [[exact, other(1)], null], false],
+        ['주소 복원', [[exact, other(1)]], false, 'auto', '카드 A', true],
+    ]) await t.test(label, async () => {
+        const c = fixture();
+        const opened = [], rendered = [];
+        let page = 0;
+        useSupabaseSearch(c, async () => {
+            const cards = pages[page++];
+            if (!cards) throw Error('offline');
+            return { cards, next: page < pages.length ? cards.at(-1).cid : null };
+        }, state => rendered.push(state.pending));
+        c.SearchNavigation = {
+            showCatalog(state, render) { render(); },
+            openCard(card) { opened.push([card.cid, card.name, card.number]); },
+        };
+        await c.showCatalogSearch(query, filter, 1, instant);
+        assert.equal(page, pages.length);
+        assert.deepEqual(opened, shouldOpen ? [['101', '카드 A', null]] : []);
+        if (shouldOpen) assert.deepEqual(rendered, []);
+        else assert.ok(rendered.includes(false));
+    });
 });
 
 test('완료된 일반 검색에서만 카드 한 장을 상세로 연다', async t => {

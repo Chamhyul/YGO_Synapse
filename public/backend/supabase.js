@@ -1559,6 +1559,8 @@ function prepareCatalogSearch(input, { composing = false, suggestionReady = fals
 
 async function loadCatalog(state,{isCurrent,onProgress,onComplete}){
  const locale = UIStore.currentRegion || 'ko';
+ const normalizeName = globalThis.YgoCardNameAutocomplete.normalize;
+ const queryName = normalizeName(state.query);
  const entry = preparedCatalogSearch;
  preparedCatalogSearch = undefined;
  clearTimeout(entry?.timer);
@@ -1573,7 +1575,11 @@ async function loadCatalog(state,{isCurrent,onProgress,onComplete}){
   }
   if (!isCurrent()) return;
   client.rememberSearchResults(result);
-  for(const card of result.cards)items.set(card.cid,{cid:card.cid,name:card.name,nameMatch:card.matchedNames.length>0||String(card.cid)===state.query.trim(),numberMatch:card.matchedNumbers.length>0,number:card.matchedNumbers[0]||null});
+  for(const card of result.cards)items.set(card.cid,{
+   cid:card.cid,name:card.name,nameMatch:card.matchedNames.length>0||String(card.cid)===state.query.trim(),
+   exactName:card.matchedNames.find(name=>normalizeName(name)===queryName),
+   numberMatch:card.matchedNumbers.length>0,number:card.matchedNumbers[0]||null
+  });
   state.items=[...items.values()];onProgress(state);after=result.next;
  }while(after&&isCurrent());}
  catch(_){if(isCurrent())state.error='일부 카드 정보를 확인하지 못했습니다.';}

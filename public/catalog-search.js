@@ -15,7 +15,7 @@ function matchesCatalogName(item, query, consonantsOnly) {
 }
 
 function collectCatalogMatches(value, { autocomplete = false } = {}) {
-    const query = normalizeStr(autocomplete ? value.normalize('NFC') : value);
+    const query = normalizeStr(value.normalize('NFC'));
     if (!query) return [];
     const names = CardDataStore.allCardNamesNormalized.length
         ? CardDataStore.allCardNamesNormalized : cardCacheInstance.getAllNamesNormalized();
@@ -72,6 +72,7 @@ function groupCatalogResults(matches, links) {
             if (match.type === 'name') {
                 if (!card.nameMatch) card.name = match.val;
                 card.nameMatch = true;
+                if (match.exact) card.exactName = match.val;
             } else {
                 card.numberMatch = true;
                 if (!card.number) card.number = match.val;
@@ -282,7 +283,8 @@ async function showCatalogSearch(query, filter, sequence, isInstant) {
             : UIStore.mode === mode && catalogSearchOrigin() === origin),
         onProgress() {
             if (mounted) renderCatalogResults(state);
-            else if (globalThis.AppBackend?.id === 'supabase' && matches().length > 1) mountCatalog();
+            // 이름은 후속 페이지에 정확한 일치나 동명이 있을 수 있다.
+            else if (filter === 'number' && globalThis.AppBackend?.id === 'supabase' && matches().length > 1) mountCatalog();
         },
         async onComplete() {
             if (!mounted && !state.error) {
@@ -290,6 +292,14 @@ async function showCatalogSearch(query, filter, sequence, isInstant) {
                 if (cards.length === 1 && cards[0].cid) {
                     await openCatalogCard(cards[0]);
                     return;
+                }
+                if (filter !== 'number' && cards.length > 1) {
+                    const exact = cards.filter(card => card.exactName);
+                    if (exact.length === 1 && exact[0].cid) {
+                        // 번호도 함께 매칭된 경우 최근 검색에는 일치한 카드명을 남긴다.
+                        await openCatalogCard({ ...exact[0], name: exact[0].exactName, number: null });
+                        return;
+                    }
                 }
             }
             saveRecentSearch(query, filter, false);
