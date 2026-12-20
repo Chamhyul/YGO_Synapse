@@ -170,8 +170,8 @@ function mountOnboardingPage(page, undo, example) {
             const input = label.parentNode.parentNode.querySelector('input');
             if (input) label.textContent = input.value || input.placeholder;
         }
-        for (const label of box.querySelectorAll('.card-info-field-value')) {
-            label.textContent = label.previousElementSibling.value;
+        for (const label of box.querySelectorAll('.card-info-field-value, .sheet-field-button')) {
+            label.textContent = label.previousElementSibling.value || label.previousElementSibling.placeholder;
         }
     }
     function owned(container, items, byLocation = false) {

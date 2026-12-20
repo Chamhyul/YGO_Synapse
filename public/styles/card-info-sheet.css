@@ -61,12 +61,49 @@
     pointer-events: none;
 }
 
-:is(#mobile-entry-bottom-sheet, #stock-popup, #location-edit-sheet) .sheet-input-box:not(.is-unavailable):has(> input:focus-visible) {
+:is(#mobile-entry-bottom-sheet, #stock-popup, #location-edit-sheet) .sheet-input-box:not(.is-unavailable):has(> :is(input, .sheet-field-button):focus-visible) {
     --card-info-field-border: var(--border-highlight);
 }
 
-:is(#mobile-entry-bottom-sheet, #stock-popup, #location-edit-sheet) .sheet-input-box > input,
-:is(#mobile-entry-bottom-sheet, #stock-popup, #location-edit-sheet) .sheet-input-box > input:focus {
+#mobile-entry-bottom-sheet .sheet-field-button {
+    appearance: none;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-text);
+    font-family: inherit;
+    font-size: .9rem;
+    text-align: center;
+    cursor: pointer;
+}
+
+#mobile-entry-bottom-sheet .sheet-field-button:not(.card-info-field-value) {
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    padding: 0 40px;
+    overflow: hidden;
+    white-space: nowrap;
+    line-height: normal;
+}
+
+#mobile-entry-bottom-sheet [data-field-wrap="qty"] > .sheet-field-button:not(.card-info-field-value) {
+    padding: 0;
+}
+
+#mobile-entry-bottom-sheet .hyperlink-style + .sheet-field-button {
+    text-decoration: underline;
+}
+
+#mobile-entry-bottom-sheet .error-placeholder:placeholder-shown + .sheet-field-button {
+    color: var(--red);
+    font-weight: 700;
+}
+
+:is(#stock-popup, #location-edit-sheet) .sheet-input-box > input,
+:is(#stock-popup, #location-edit-sheet) .sheet-input-box > input:focus {
     box-sizing: border-box;
     width: 100%;
     height: 100%;

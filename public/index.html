@@ -100,7 +100,7 @@
             document.head.append(controllerScript);
         })();
     </script>
-    <link rel="preload" as="script" href="script.js?v=20261220-signed-cid" fetchpriority="high">
+    <link rel="preload" as="script" href="script.js?v=20261220-notice-read" fetchpriority="high">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
@@ -282,16 +282,16 @@
     <link rel="stylesheet" href="styles/home.css?v=20261216-home-first-paint">
     <link rel="stylesheet" href="styles/layout.css?v=20261217-logo-motion">
     <link rel="stylesheet" href="styles/overlays.css?v=20261218-scrollbar">
-    <link rel="stylesheet" href="styles/card-info-sheet.css?v=20261215-stock-remove">
+    <link rel="stylesheet" href="styles/card-info-sheet.css?v=20261220-sheet-buttons">
     <link rel="stylesheet" href="styles/quantity-sheet.css?v=20261215-qty-opacity">
     <link rel="stylesheet" href="styles/rarity-sheet.css?v=20261215-sheet-options">
-    <link rel="stylesheet" href="styles/notice-preview.css?v=20261218-inquiries">
+    <link rel="stylesheet" href="styles/notice-preview.css?v=20261220-notice-read">
     <link rel="stylesheet" href="styles/illustration-picker.css?v=20261216-location-csv">
-    <link rel="stylesheet" href="styles/documents.css?v=20261219-notice-height">
+    <link rel="stylesheet" href="styles/documents.css?v=20261220-notice-read">
     <link rel="stylesheet" href="styles/onboarding.css?v=20261218-guest-help">
-    <link rel="stylesheet" href="/styles/keyboard-focus.css?v=20261215-stock-filled">
+    <link rel="stylesheet" href="/styles/keyboard-focus.css?v=20261220-sheet-buttons">
     <!-- /local-preview:styles -->
-    <script src="/keyboard-focus.js?v=20261212-auto-location-button" defer></script>
+    <script src="/keyboard-focus.js?v=20261220-sheet-buttons" defer></script>
 </head>
 
 <body id="synapse-app" class="no-transition">
@@ -2642,13 +2642,20 @@
         </header>
         <p id="inquiry-alert" role="status" hidden>운영자 홈에 미확인 문의가 있습니다.</p>
         <div id="noti-list-container" class="noti-list ui-overlay__body color-surface-000 shape-rounded003"></div>
-        <footer class="ui-overlay__footer"><button type="button" class="ui-button ui-button--text color-highlight-theme" onclick="openNoticeModal()">더 보기</button></footer>
+        <footer class="ui-overlay__footer">
+            <button type="button" class="ui-button ui-button--text color-highlight-theme ui-control--disabled color-disabled" data-notice-read-all onclick="markAllNoticesAsRead()" disabled>전부 확인</button>
+            <button type="button" class="ui-button ui-button--text color-highlight-theme" onclick="openNoticeModal()">더 보기</button>
+        </footer>
     </section>
     <div id="noti-popup-backdrop" class="ui-overlay__backdrop color-surface-black" onclick="closeNotiPopup()" aria-hidden="true" hidden></div>
 
     <!-- 공지 문서: 데스크톱 목록·본문 / 모바일 목록·내용 시트 -->
     <section id="notice-modal" class="modal ui-overlay ui-overlay__panel ui-overlay--modal color-surface-001 color-text-001 shape-rounded-lg shadow-modal" data-overlay-size="large" role="dialog" aria-label="공지사항" hidden>
-        <header class="ui-overlay__header"><h2 class="color-text-000">공지사항</h2><button type="button" class="ui-button ui-button--text color-text-001 modal-close" aria-label="닫기"><i class="material-icons" aria-hidden="true">close</i></button></header>
+        <header class="ui-overlay__header">
+            <h2 class="color-text-000">공지사항</h2>
+            <button type="button" class="ui-button ui-button--text color-text-001 ui-control--disabled color-disabled" data-notice-read-all onclick="markAllNoticesAsRead()" aria-label="전부 확인" title="전부 확인" disabled><i class="material-icons" aria-hidden="true">done_all</i></button>
+            <button type="button" class="ui-button ui-button--text color-text-001 modal-close" aria-label="닫기"><i class="material-icons" aria-hidden="true">close</i></button>
+        </header>
         <div class="ui-overlay__body document-view">
             <nav id="notice-date-list" class="document-view__list color-surface-001" aria-label="공지 선택"></nav>
             <article id="notice-content-area" class="document-view__content color-surface-000 shape-rounded-lg"></article>
@@ -2660,7 +2667,11 @@
         </footer>
     </section>
     <section id="notice-list-modal" class="modal ui-overlay ui-overlay__panel ui-overlay--modal color-surface-001 color-text-001 shape-rounded-lg shadow-modal" role="dialog" aria-label="공지 목록" hidden>
-        <header class="ui-overlay__header"><h2 class="color-text-000">공지 목록</h2><button type="button" class="ui-button ui-button--text color-text-001 modal-close" aria-label="닫기"><i class="material-icons" aria-hidden="true">close</i></button></header>
+        <header class="ui-overlay__header">
+            <h2 class="color-text-000">공지 목록</h2>
+            <button type="button" class="ui-button ui-button--text color-text-001 ui-control--disabled color-disabled" data-notice-read-all onclick="markAllNoticesAsRead()" aria-label="전부 확인" title="전부 확인" disabled><i class="material-icons" aria-hidden="true">done_all</i></button>
+            <button type="button" class="ui-button ui-button--text color-text-001 modal-close" aria-label="닫기"><i class="material-icons" aria-hidden="true">close</i></button>
+        </header>
         <div class="ui-overlay__body document-view"><nav id="mobile-notice-list-container" class="document-view__list color-surface-001" aria-label="공지 선택"></nav></div>
     </section>
     <section id="notice-detail-modal" class="modal ui-overlay ui-overlay__panel ui-overlay--modal color-surface-001 color-text-001 shape-rounded-lg shadow-modal" role="dialog" aria-label="공지사항" hidden>
@@ -2791,12 +2802,12 @@
     </section>
 
     <script src="feedback.js?v=20261125-ui-standardization" defer></script>
-    <script src="onboarding.js?v=20261218-guest-hour-art1" defer></script>
+    <script src="onboarding.js?v=20261220-sheet-buttons" defer></script>
     <script src="illustration-images.js?v=20261220-signed-cid" defer></script>
     <script src="illustration-picker.js?v=20261216-management-cleanup-art1" defer></script>
     <script src="photo-card-geometry.js?v=1" defer></script>
     <script src="photo-card-ui.js?v=20261130-candidate-strip-shadow-levels" defer></script>
-    <script src="photo-card-search.js?v=20261220-signed-cid" defer></script>
+    <script src="photo-card-search.js?v=20261220-photo-qty" defer></script>
     <script src="search-illustrations.js?v=20261218-tour-examples-art1" defer></script>
     <script src="catalog-filters.js?v=3-type-labels" defer></script>
     <script src="filter-editor.js?v=5-type-labels" defer></script>
@@ -2815,7 +2826,7 @@
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
     <script src="registration-lookup.js?v=20261205-catalog-identity" defer></script>
-    <script src="script.js?v=20261220-signed-cid" defer></script>
+    <script src="script.js?v=20261220-notice-read" defer></script>
     <script src="management-locations.js?v=20261218-guest-help" defer></script>
   <template id="manage-location-card">
       <li class="manage-location-card color-surface-001 shape-rounded003 shadow-medium">

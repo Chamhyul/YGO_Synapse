@@ -63,7 +63,7 @@ html.dark-mode:root {
 }
 
 :root[data-pointer-focus] #mobile-entry-bottom-sheet
-  .sheet-input-box:not(.is-unavailable):has(> input:focus-visible) {
+  .sheet-input-box:not(.is-unavailable):has(> :is(input, .sheet-field-button):focus-visible) {
   --card-info-field-border: var(--border-001);
 }
 
@@ -196,7 +196,7 @@ html.is-mobile-device:root:not([data-pointer-focus])
   outline-offset: -2px;
 }
 
-:root :is(.ui-segment__input, .theme-switch input, .sheet-input-box > input,
+:root :is(.ui-segment__input, .theme-switch input, .sheet-input-box > :is(input, .sheet-field-button),
   .mobile-search__input-wrap > input, #wrap-auto-loc > #auto-location-input,
   .search-input-wrapper:not(.active) > input, .agree-row > input[type="checkbox"],
   .filter-option-item label > input[type="checkbox"]):focus-visible {

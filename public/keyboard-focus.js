@@ -225,7 +225,7 @@
 
     function focusSurface(target) {
         if (target.matches('.ui-segment__input, .theme-switch input')) return target.nextElementSibling || target;
-        if (target.matches('.sheet-input-box > input')) return target.parentElement;
+        if (target.matches('.sheet-input-box > :is(input, .sheet-field-button)')) return target.parentElement;
         if (target.matches('.mobile-search__input-wrap > input')) {
             return target.parentElement.querySelector('.mobile-search__surface') || target;
         }

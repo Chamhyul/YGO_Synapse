@@ -8686,7 +8686,7 @@ function openIllustrationPicker(input, wrapper) {
         };
     }
     IllustrationPicker.open({
-        anchor: input, cid, options, value: getIllustrationValue(input),
+        anchor: wrapper.querySelector('.sheet-field-button') || input, cid, options, value: getIllustrationValue(input),
         loadPreview: loadOwnedPreview,
         mobile: document.documentElement.classList.contains('is-mobile-device'),
         onSelect: opt => {
@@ -10386,7 +10386,18 @@ function renderDocumentNoticeList(container) {
         item.className = 'document-view__item ui-button ' + (currentNoticeIndex === index ? 'color-type004' : 'color-type000') + (document.documentElement.classList.contains('is-mobile-device') ? '' : ' shape-rounded002');
         item.setAttribute('aria-current', currentNoticeIndex === index ? 'true' : 'false');
         const date = document.createElement('time'); date.className = 'document-view__date color-text-002'; date.textContent = noti.date;
-        const title = document.createElement('span'); title.textContent = noti.title + (isNoticeNew(noti) ? ' · NEW' : '');
+        const title = document.createElement('span');
+        title.className = 'notice-list-title';
+        title.textContent = noti.title;
+        const unread = document.createElement('span');
+        unread.className = 'notice-list-unread';
+        unread.dataset.unreadNoticeId = noti.id;
+        unread.hidden = !isNoticeNew(noti);
+        const status = document.createElement('span');
+        status.className = 'visually-hidden';
+        status.textContent = '읽지 않은 공지';
+        unread.append(status);
+        title.append(unread);
         if (noti.isPinned > 0) { const pin = document.createElement('i'); pin.className = 'material-icons color-text-theme'; pin.setAttribute('aria-hidden', 'true'); pin.textContent = 'push_pin'; title.prepend(pin); }
         item.append(date, title);
         item.onclick = () => {
@@ -10396,7 +10407,7 @@ function renderDocumentNoticeList(container) {
                 delete panel.dataset.documentMode;
                 currentNoticeIndex = index; markNoticeAsRead(noti.id);
                 renderDocumentNoticeList(container); renderCurrentNotice(panel); syncDocumentListAccess();
-                (compactDocument.matches ? panel.querySelector('.ui-overlay__header button') : container.children[index])?.focus({preventScroll:true});
+                (compactDocument.matches ? panel.querySelector('.ui-overlay__header .modal-close') : container.children[index])?.focus({preventScroll:true});
             }
         };
         container.append(item);
@@ -10431,7 +10442,7 @@ function syncDocumentListAccess() {
     const content = panel.querySelector('.document-view__content');
     const footer = panel.querySelector('[data-notice-navigation]');
     if ((collapsed && list.contains(document.activeElement)) || (overlay && (content.contains(document.activeElement) || footer.contains(document.activeElement)))) {
-        panel.querySelector('.ui-overlay__header button')?.focus({preventScroll:true});
+        panel.querySelector('.ui-overlay__header .modal-close')?.focus({preventScroll:true});
     }
     list.inert = collapsed;
     if (collapsed) list.setAttribute('aria-hidden', 'true'); else list.removeAttribute('aria-hidden');
@@ -11720,18 +11731,24 @@ function isNoticeNew(noti) {
     return getTop8NoticeIds().includes(noti.id) && !getReadNoticeIds().includes(noti.id);
 }
 
-/** 선택한 공지 1건만 읽음 처리한다. 기존 기록은 저장 시 ID로 호환한다. */
 function markNoticeAsRead(id) {
-    const top8Ids = getTop8NoticeIds();
-    if (!top8Ids.includes(id)) return;
-    const readIds = getReadNoticeIds();
-    if (readIds.includes(id)) return;
-    const updatedReadList = [...new Set([...readIds, id])].filter(key => top8Ids.includes(key));
+    markNoticesAsRead([id]);
+}
+
+function markAllNoticesAsRead() {
+    markNoticesAsRead(getTop8NoticeIds());
+}
+
+// 미리보기 5건과 관계없이 계정 설정이 추적하는 8건을 한 번에 저장한다.
+function markNoticesAsRead(ids) {
+    const tracked = getTop8NoticeIds();
+    const read = new Set(getReadNoticeIds());
+    const added = ids.filter(id => tracked.includes(id) && !read.has(id));
+    if (!added.length) return;
+    const updatedReadList = [...read, ...added].filter(id => tracked.includes(id));
     localStorage.setItem(getReadNoticesStorageKey(), JSON.stringify(updatedReadList));
-    updateNotiBadge();
-    if (typeof saveUserSetting === 'function') saveUserSetting('readNotices', updatedReadList);
-    const popup = document.getElementById('noti-popup');
-    if (popup && popup.classList.contains('active')) renderNotiPopup();
+    refreshNoticeReadState();
+    saveUserSetting('readNotices', updatedReadList);
 }
 
 function closeNotiPopup() {
@@ -11827,12 +11844,18 @@ function renderNotiPopup() {
 }
 
 function updateNotiBadge() {
+    const read = new Set(getReadNoticeIds());
+    const unread = new Set(getTop8NoticeIds().filter(id => !read.has(id)));
     const badge = document.getElementById('noti-badge');
-    if (!badge) return;
-
-    // 신규 공지가 하나라도 있는지 확인 (최신 8개 검사는 isNoticeNew 내에서 처리됨)
-    const hasUnreadNew = notices.slice(0, 8).some(noti => isNoticeNew(noti));
-    badge.hidden = !hasUnreadNew;
+    if (badge) badge.hidden = !unread.size;
+    for (const button of document.querySelectorAll('[data-notice-read-all]')) {
+        button.disabled = !unread.size;
+        button.classList.toggle('ui-control--disabled', button.disabled);
+        button.classList.toggle('color-disabled', button.disabled);
+    }
+    for (const dot of document.querySelectorAll('[data-unread-notice-id]')) {
+        dot.hidden = !unread.has(dot.dataset.unreadNoticeId);
+    }
 }
 /**
  * [공지사항 전용 도구] 콘솔용 공지사항 관리 헬퍼 (NoticeSet)
@@ -12643,7 +12666,8 @@ function getMobileCardHtml(idx, nextNum, data) {
                 <div class="sheet-form-field">
                     <label class="color-text-001">카드 이름</label>
                     <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000 no-arrow" onclick="openSheetOverlay('name', event)">
-                        <input type="text" class="custom-input browser-default ${nameClass}" data-field="name" value="${escapeHTML(data.name || '')}" placeholder="카드 이름 입력" oninput="handleCardNameInput(this)" onblur="fetchCardByName(this)" onkeydown="if(event.isComposing && (event.key==='Enter' || event.key==='Tab')) { event.preventDefault(); return; } if(this.hasAttribute('readonly') && (event.key==='Escape' || event.key==='Backspace' || event.key==='Delete')) { clearPageNameAndNo(this); event.preventDefault(); return; } if(event.key==='Enter') { this.blur(); }" autocomplete="off" readonly>
+                        <input hidden inert type="text" class="custom-input browser-default ${nameClass}" data-field="name" value="${escapeHTML(data.name || '')}" placeholder="카드 이름 입력" readonly>
+                        <button type="button" class="sheet-field-button" aria-haspopup="dialog"></button>
                         <button type="button" class="ui-button ui-button--text clear-name-btn clear-btn" aria-label="카드 이름 지우기" onclick="clearBottomSheetField('name', event)" hidden><i class="material-icons" aria-hidden="true">cancel</i></button>
                     </div>
                 </div>
@@ -12651,7 +12675,8 @@ function getMobileCardHtml(idx, nextNum, data) {
                 <div class="sheet-form-field">
                     <label class="color-text-001">카드 번호</label>
                     <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000 no-arrow" onclick="openSheetOverlay('no')">
-                        <input type="text" class="custom-input browser-default ${noClass}" data-field="no" value="${escapeHTML(cardNo)}" placeholder="카드 번호 입력" oninput="handleCardNoInput(this)" onblur="fetchCardByNumber(this)" onkeydown="if(event.key==='Enter' && !this.closest('.custom-select-wrapper').classList.contains('active')) fetchCardByNumber(this)" autocomplete="off" readonly>
+                        <input hidden inert type="text" class="custom-input browser-default ${noClass}" data-field="no" value="${escapeHTML(cardNo)}" placeholder="카드 번호 입력" readonly>
+                        <button type="button" class="sheet-field-button" aria-haspopup="dialog"></button>
                         <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
                         <button type="button" class="ui-button ui-button--text clear-btn" aria-label="카드 번호 지우기" onclick="clearBottomSheetField('no', event)" hidden><i class="material-icons" aria-hidden="true">cancel</i></button>
                     </div>
@@ -12661,16 +12686,16 @@ function getMobileCardHtml(idx, nextNum, data) {
                     <div class="sheet-form-field">
                         <label class="color-text-001">일러스트</label>
                         <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000 no-option" data-field-wrap="illust" data-type="strict" onclick="openSheetDropdownOverlay('illust')">
-                            <input type="text" class="custom-input browser-default ${illustClass}" data-field="illust" inputmode="none" role="button" aria-label="일러스트 선택" aria-haspopup="dialog" aria-expanded="false" data-raw="${escapeHTML(data.illustration || '')}" value="${escapeHTML(illust)}" placeholder="일러스트" readonly>
-                            <span class="card-info-field-value" aria-hidden="true"></span>
+                            <input hidden inert type="text" class="custom-input browser-default ${illustClass}" data-field="illust" data-raw="${escapeHTML(data.illustration || '')}" value="${escapeHTML(illust)}" placeholder="일러스트" readonly>
+                            <button type="button" class="sheet-field-button card-info-field-value" aria-haspopup="dialog"></button>
                             <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
                         </div>
                     </div>
                     <div class="sheet-form-field">
                         <label class="color-text-001">레어도</label>
                         <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000 no-option" data-field-wrap="rare" data-type="strict" onclick="openSheetDropdownOverlay('rare')">
-                            <input type="text" class="custom-input browser-default ${rareClass}" data-field="rare" value="${escapeHTML(data.rarity || '')}" placeholder="레어도" readonly>
-                            <span class="card-info-field-value" aria-hidden="true"></span>
+                            <input hidden inert type="text" class="custom-input browser-default ${rareClass}" data-field="rare" value="${escapeHTML(data.rarity || '')}" placeholder="레어도" readonly>
+                            <button type="button" class="sheet-field-button card-info-field-value" aria-haspopup="dialog"></button>
                             <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
                         </div>
                     </div>
@@ -12680,23 +12705,24 @@ function getMobileCardHtml(idx, nextNum, data) {
                     <div class="sheet-form-field">
                         <label class="color-text-001">보관 위치</label>
                         <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000 no-option" data-field-wrap="loc" data-type="${isMove || isDiscard ? 'strict' : 'free'}" onclick="openSheetOverlay('loc')">
-                            <input type="text" class="custom-input browser-default ${locClass}" data-field="loc" value="${escapeHTML(loc)}" placeholder="보관 위치" readonly>
-                            <span class="card-info-field-value" aria-hidden="true"></span>
+                            <input hidden inert type="text" class="custom-input browser-default ${locClass}" data-field="loc" value="${escapeHTML(loc)}" placeholder="보관 위치" readonly>
+                            <button type="button" class="sheet-field-button card-info-field-value" aria-haspopup="dialog"></button>
                             <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
                         </div>
                     </div>
                     <div class="sheet-form-field"${isMove ? '' : ' hidden'}>
                         <label class="color-text-001">이동 위치</label>
                         <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000" data-field-wrap="to" data-type="free" onclick="openSheetOverlay('to')">
-                            <input type="text" class="custom-input browser-default move-card-to" data-field="to" value="${escapeHTML(to)}" placeholder="이동 위치" readonly>
-                            <span class="card-info-field-value" aria-hidden="true"></span>
+                            <input hidden inert type="text" class="custom-input browser-default move-card-to" data-field="to" value="${escapeHTML(to)}" placeholder="이동 위치" readonly>
+                            <button type="button" class="sheet-field-button card-info-field-value" aria-haspopup="dialog"></button>
                             <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
                         </div>
                     </div>
                     <div class="sheet-form-field">
                         <label class="color-text-001">수량</label>
                         <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000 no-arrow" data-field-wrap="qty" onclick="openSheetOverlay('qty')">
-                            <input type="number" class="custom-input browser-default ${qtyClass} qty-input" data-field="qty" value="${qty !== null ? qty : ''}" placeholder="수량" min="1" readonly oninput="handleCardQtyInput(this)">
+                            <input hidden inert type="number" class="custom-input browser-default ${qtyClass} qty-input" data-field="qty" value="${qty !== null ? qty : ''}" placeholder="수량" min="1" readonly>
+                            <button type="button" class="sheet-field-button" aria-haspopup="dialog"></button>
                         </div>
                     </div>
                 </div>
@@ -13352,7 +13378,11 @@ function openEditBottomSheet(idx) {
         sheetContainer.appendChild(fields);
         fields.removeAttribute('hidden');
         fields.querySelectorAll('.sheet-form-field > label').forEach(label => {
-            label.htmlFor = label.nextElementSibling.querySelector('input').id;
+            const input = label.nextElementSibling.querySelector('input');
+            const button = label.nextElementSibling.querySelector('.sheet-field-button');
+            button.id = input.id + '-button';
+            label.htmlFor = button.id;
+            bindSheetFieldButton(input, button);
         });
 
         // 드롭다운 옵션 복원
@@ -13415,7 +13445,7 @@ function returnEditingFields() {
             delete input.dataset.prevCardNo;
         });
         delete currentEditingRow.dataset.searchMode;
-        fields.querySelectorAll('input[id^="sheet-card-"], div[id^="wrap-sheet-"]').forEach(el => el.removeAttribute('id'));
+        fields.querySelectorAll('[id^="sheet-card-"], div[id^="wrap-sheet-"]').forEach(el => el.removeAttribute('id'));
         currentEditingRow.appendChild(fields);
         fields.setAttribute('hidden', '');
         updateMobileCardDisplay(currentEditingRow);
@@ -13487,7 +13517,7 @@ function openSheetOverlay(type, event) {
         return;
     }
     const placeholders = { name: '카드 이름 입력', no: '카드 번호 입력', loc: '보관 위치 입력', to: '이동 위치 입력' };
-    openSheetInputOverlay(type, field, placeholders[type], value);
+    openSheetInputOverlay(type, field.parentNode.querySelector('.sheet-field-button'), placeholders[type], value);
 }
 
 function openSheetInputOverlay(type, trigger, label, value, onSelect = null) {
@@ -14056,7 +14086,7 @@ function openQtyOverlay(currentVal) {
 
     openManagedSheet(overlay, {
         backdrop: overlay.querySelector('.ui-overlay__backdrop'),
-        trigger: input,
+        trigger: stock ? input : input.parentNode.querySelector('.sheet-field-button'),
         onOpen: () => selectQtyFromPicker(val)
     });
 }
@@ -14256,6 +14286,26 @@ function updateBottomSheetClearButtons() {
     }
 }
 
+// 기존 조회·저장용 필드는 숨기고, 표시와 포커스는 전용 UI를 여는 버튼이 맡는다.
+function syncSheetFieldButton(button) {
+    const input = button.previousElementSibling;
+    const box = button.parentElement;
+    const value = box.classList.contains('is-awaiting-number') ? '' : input.value;
+    const label = box.previousElementSibling.textContent;
+    button.textContent = value || input.placeholder;
+    button.setAttribute('aria-label', value ? label + ', ' + value : label);
+    button.disabled = input.disabled || box.classList.contains('is-unavailable');
+}
+
+function bindSheetFieldButton(input, button) {
+    if (button.dataset.bound) return;
+    button.dataset.bound = 'true';
+    const sync = () => syncSheetFieldButton(button);
+    onInputValueAssigned(input, sync);
+    new MutationObserver(sync).observe(input, { attributeFilter: ['placeholder', 'disabled'] });
+    sync();
+}
+
 function updateSheetDropdownState() {
     const fields = document.querySelector('#sheet-fields-container .card-info-fields');
     if (!fields) return;
@@ -14263,7 +14313,6 @@ function updateSheetDropdownState() {
     const awaitingNumber = !fields.querySelector('[data-field="no"]').value.trim();
 
     for (const box of fields.querySelectorAll('[data-field-wrap="illust"], [data-field-wrap="rare"]')) {
-        const input = box.querySelector('input');
         let count = 0;
         try {
             const options = JSON.parse(box.dataset.options || '[]');
@@ -14276,8 +14325,6 @@ function updateSheetDropdownState() {
         box.classList.toggle('is-awaiting-number', awaitingNumber);
         box.classList.toggle('color-text-000', !unavailable);
         box.classList.toggle('color-text-002', unavailable);
-        input.tabIndex = unavailable ? -1 : 0;
-        input.setAttribute('aria-disabled', String(unavailable));
         const arrow = box.querySelector('.arrow-icon');
         if (arrow) arrow.hidden = !(awaitingNumber || !unavailable);
     }
@@ -14289,10 +14336,7 @@ function updateSheetDropdownState() {
         locBox.classList.toggle('color-text-002', identityLocked);
     }
 
-    for (const value of fields.querySelectorAll('.card-info-field-value')) {
-        const input = value.previousElementSibling;
-        value.textContent = input.closest('.is-awaiting-number') ? input.placeholder : input.value || input.placeholder;
-    }
+    fields.querySelectorAll('.sheet-field-button').forEach(syncSheetFieldButton);
 }
 
 function clearBottomSheetField(type, event) {
@@ -14454,7 +14498,7 @@ function openSheetDropdownOverlay(type) {
 
         openManagedSheet(dropdownSheet, {
             backdrop: dropdownOverlay,
-            trigger: wrap.querySelector('input')
+            trigger: wrap.querySelector('.sheet-field-button')
         });
     } catch (e) {
         console.error(e);

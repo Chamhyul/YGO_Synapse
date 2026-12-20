@@ -862,7 +862,9 @@
             const number = item.artworkKey ? await root.AppBackend?.photoPrintingNumber?.(item) : null;
             if (!row.isConnected || nameInput.value !== item.cardName) return;
             await fetchCardByName(nameInput, true, item.cid, false, number);
-            const illustration = row.querySelector('[data-field="illust"]');
+            if (!row.isConnected || !nameInput.value.trim()) return;
+            const fields = getActiveContainer(nameInput);
+            const illustration = fields.querySelector('[data-field="illust"]');
             if (illustration && (item.artworkSlot || item.ciid) && root.AppBackend?.applyPhotoIllustration) {
                 root.AppBackend.applyPhotoIllustration(illustration,item);
             } else if (illustration && item.artworkSlot) {
@@ -875,6 +877,9 @@
                 setIllustrationValue(illustration, String(item.ciid));
                 illustration.dataset.raw = String(item.ciid);
             }
+            // 이름 조회가 수량을 초기화하므로 판본 선택을 마친 뒤 빈 수량만 채운다.
+            const qty = fields.querySelector('[data-field="qty"]');
+            if (qty && !qty.value) qty.value = '1';
         }));
         if (mobile && typeof root.renderMobileCards === 'function') root.renderMobileCards();
     }

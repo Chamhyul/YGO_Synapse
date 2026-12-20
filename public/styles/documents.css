@@ -12,6 +12,23 @@ html:not(.is-mobile-device) #notice-modal > .document-view {
 .document-view__list {flex:0 0 180px;min-width:0;height:auto;line-height:inherit;box-shadow:none;color:inherit;overflow:auto;overflow-x:hidden;}
 .document-view__list .document-view__item {display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:100%;padding:12px;margin-bottom:8px;text-align:left;}
 .document-view__list .document-view__date {font-size:.8rem;}
+.ui-overlay__header > [data-notice-read-all] {margin-inline-start:auto;}
+.notice-list-title {
+  position:relative;
+  box-sizing:border-box;
+  max-width:100%;
+  padding-inline-end:12px;
+  overflow-wrap:anywhere;
+}
+.notice-list-unread {
+  position:absolute;
+  inset-inline-end:0;
+  top:0;
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  background:var(--red);
+}
 .document-view__item .material-icons {display:inline-block;height:auto;font-size:1rem;line-height:inherit;vertical-align:middle;margin:0;}
 .document-view__content {flex:1;min-width:0;overflow:auto;line-height:1.7;padding:16px;}
 .document-view__content h3 {font-size:1.25rem;margin:8px 0 16px;}

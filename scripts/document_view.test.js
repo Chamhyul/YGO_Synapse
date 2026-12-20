@@ -68,7 +68,7 @@ test('공지 선택은 본문을 갱신하고 목록 상태만 닫으며 임시 
 test('좁은 공지 목록은 본문 DOM을 유지하며 조작을 차단하고 넓어지면 해제한다', () => {
     function node(){return {hidden:false,inert:false,attrs:{},classList:{toggle(){}},contains(target){return target===this;},setAttribute(key,value){this.attrs[key]=value;},removeAttribute(key){delete this.attrs[key];}};}
     const list=node(),content=node(),footer=node(),title=node();
-    const panel={dataset:{documentMode:'list'},querySelector:key=>({'.document-view__content':content,'[data-notice-navigation]':footer,'.ui-overlay__header h2':title,'.ui-overlay__header button':{focus(){}}})[key]};
+    const panel={dataset:{documentMode:'list'},querySelector:key=>({'.document-view__content':content,'[data-notice-navigation]':footer,'.ui-overlay__header h2':title,'.ui-overlay__header .modal-close':{focus(){}}})[key]};
     let mobile=false;
     const context=vm.createContext({document:{activeElement:null,documentElement:{classList:{contains:()=>mobile}},getElementById:id=>id==='notice-modal'?panel:list,querySelectorAll:()=>[content]},compactDocument:{matches:true}});
     const start=source.indexOf('function syncDocumentListAccess()'),end=source.indexOf('compactDocument.addEventListener',start);
@@ -107,7 +107,7 @@ function readStateFixture(stored = []) {
     const saved = [];
     const context = vm.createContext({ notices, READ_NOTICES_KEY: 'read',
         localStorage: { getItem: () => raw, setItem: (_, value) => { raw = value; } },
-        document: { getElementById: () => null }, updateNotiBadge() {},
+        refreshNoticeReadState() {},
         saveUserSetting: (_, value) => saved.push(Array.from(value)) });
     vm.runInContext(source.slice(source.indexOf('function getTop8NoticeIds('), source.indexOf('function closeNotiPopup(')), context);
     return { context, saved, read: () => JSON.parse(raw) };
@@ -129,6 +129,19 @@ test('구형 날짜-제목과 하이픈 ID 읽음을 보존하고 다음 저장 
         vm.runInContext("markNoticeAsRead('2026.10.09T11:00')", f.context);
         assert.deepEqual(f.read(), ['2026.10.09T10:00', '2026.10.09T11:00']);
     }
+});
+
+test('전부 확인은 미리보기 밖의 공지까지 포함해 추적 대상 8건을 한 번만 저장한다', () => {
+    const f = readStateFixture(['2026.10.09-첫 공지']);
+    const { notices } = f.context;
+    for (let day = 10; day <= 16; day++) notices.push({ id: `2026.10.${day}T10:00` });
+    f.context.markAllNoticesAsRead();
+    f.context.markAllNoticesAsRead();
+    const ids = notices.slice(0, 8).map(n => n.id);
+    assert.deepEqual(f.read(), ids);
+    assert.deepEqual(f.saved, [ids]);
+    notices.unshift({ id: '2026.10.17T10:00' });
+    assert.equal(f.context.isNoticeNew(notices[0]), true);
 });
 
 test('이미 읽은 공지와 알 수 없는 ID는 저장하지 않는다', () => {

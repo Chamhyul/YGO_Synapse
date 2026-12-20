@@ -166,6 +166,8 @@ function fixture() {
       wrap.dataset.fieldWrap = field;
       const prefix = mode === 'move' ? 'move' : mode === 'discard' ? 'discard' : 'page';
       const input = element('', `${prefix}-card-${field}`, wrap, 'input');
+      input.hidden = true;
+      element('', 'sheet-field-button', wrap, 'button');
       input.dataset.field = field; input.dataset.lockedForName = 'true'; input.dataset.errorRetry = 'true'; input.dataset.prevCardNo = 'old';
       input.value = field === 'qty' ? '2' : field === 'name' ? '카드' : '';
       if (field === 'qty') input.setAttribute('max', max);
@@ -336,8 +338,9 @@ test('부모 종료는 입력 중인 자식의 미확정 값을 취소하고 모
   assert.equal(f.document.documentElement.classList.contains('modal-open'), false);
 });
 
-test('닫히는 입력 시트를 다른 필드로 다시 열면 마지막 필드로 초점을 복귀한다', () => {
-  const f = fixture(), { inputs } = f.makeRow();
+test('입력 시트를 다른 필드로 다시 열고 닫으면 마지막 필드 버튼으로 복귀한다', () => {
+  const f = fixture();
+  f.makeRow();
   f.c.openEditBottomSheet(0);
   f.flushFrames();
   f.c.openSheetOverlay('name');
@@ -351,7 +354,7 @@ test('닫히는 입력 시트를 다른 필드로 다시 열면 마지막 필드
   assert.equal(f.document.activeElement, f.overlayInput);
   f.c.closeSheetOverlay();
   f.flushTimers();
-  assert.equal(f.document.activeElement, inputs.loc);
+  assert.equal(f.document.activeElement, f.fieldsContainer.querySelector('[data-field="loc"]').parentNode.querySelector('.sheet-field-button'));
   assert.equal(f.c.isManagedSheetOpen(f.entry), true);
 });
 
@@ -390,17 +393,19 @@ test('등록의 보관 위치 자동 입력은 입력창에 바로 포커스하�
   assert.equal(f.main.inert, false);
 });
 
-test('readonly가 해제된 필드도 Enter로 자식을 열고 Tab 순환·Escape는 최상위 시트에만 적용된다', () => {
+test('필드 버튼의 기본 Enter 동작을 유지하고 Tab 순환·Escape는 최상위 시트에만 적용된다', () => {
   const f = fixture(), { inputs } = f.makeRow();
   f.trigger.focus();
   f.c.openEditBottomSheet(0);
   f.flushFrames();
   assert.equal(inputs.name.hasAttribute('readonly'), false);
   inputs.name.parentNode.onclick = () => f.c.openSheetOverlay('name');
-  const enter = keyEvent('Enter', inputs.name);
+  const button = inputs.name.parentNode.querySelector('.sheet-field-button');
+  const enter = keyEvent('Enter', button);
   f.c.handleManagedSheetKeydown(enter);
+  assert.ok(!enter.prevented);
+  button.click();
   f.flushFrames();
-  assert.equal(enter.prevented && enter.stopped, true);
   assert.equal(f.document.activeElement, f.overlayInput);
   assert.equal(f.entry.inert, true);
   const last = f.document.getElementById('overlay-clear-btn');
@@ -419,7 +424,7 @@ test('readonly가 해제된 필드도 Enter로 자식을 열고 Tab 순환·Esca
   f.flushTimers();
   assert.equal(f.c.isManagedSheetOpen(f.inputSheet), false);
   assert.equal(f.c.isManagedSheetOpen(f.entry), true);
-  assert.equal(f.document.activeElement, inputs.name);
+  assert.equal(f.document.activeElement, button);
   assert.equal(f.main.inert, true);
 });
 
@@ -540,7 +545,7 @@ test('수량 휠은 숫자가 바뀌어도 같은 위치·강조·숨김 상태�
   assert.deepEqual(writes, { transform: 12, emphasis: 3, hidden: 1 });
 });
 
-test('수량 휠의 방향키·Home·End와 Enter 인라인 편집 후 Escape 확정이 같은 입력란으로 돌아온다', () => {
+test('수량 휠의 방향키·Home·End와 Enter 인라인 편집 후 Escape 확정이 수량 버튼으로 돌아온다', () => {
   const f = fixture(), { inputs } = f.makeRow();
   f.c.openEditBottomSheet(0);
   f.flushFrames();
@@ -560,7 +565,7 @@ test('수량 휠의 방향키·Home·End와 Enter 인라인 편집 후 Escape �
   f.c.handleManagedSheetKeydown(keyEvent('Escape', f.qtyInline));
   f.flushTimers();
   assert.equal(inputs.qty.value, '7');
-  assert.equal(f.document.activeElement, inputs.qty);
+  assert.equal(f.document.activeElement, inputs.qty.parentNode.querySelector('.sheet-field-button'));
   assert.equal(f.c.isManagedSheetOpen(f.qty), false);
   assert.equal(f.c.isManagedSheetOpen(f.entry), true);
 });

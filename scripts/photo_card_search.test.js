@@ -121,6 +121,33 @@ test('카드 비율의 사각형만 정규화 영역으로 변환한다', () => 
 });
 
 
+test('사진 등록은 조회 후 재사용 행과 새 행에 각각 1장을 채우고 기존 수량을 유지한다', async () => {
+  const fs = require('node:fs'), vm = require('node:vm');
+  const source = fs.readFileSync(require.resolve('../public/photo-card-search'), 'utf8');
+  const finish = source.slice(source.indexOf('    async function finishRegistration('), source.indexOf('    function render()'));
+  for (const mobile of [false, true]) {
+    const rows = [];
+    function addRow() {
+      const name = { value: '', dataset: {} }, qty = { value: '', dataset: {} };
+      const row = { name, qty, isConnected: true, querySelectorAll: () => [name, qty],
+        querySelector: key => ({ '[data-field="name"]': name, '[data-field="qty"]': qty })[key] };
+      rows.push(row);
+      return row;
+    }
+    addRow().qty.value = '5';
+    addRow();
+    await vm.runInNewContext(finish + '\nfinishRegistration()', {
+      state: { regions: [{ selected: { cardName: 'A' } }, { manualName: 'B' }, { selected: { cardName: 'C' } }] },
+      document: { documentElement: { classList: { contains: () => mobile } }, getElementById: () => ({ querySelectorAll: () => rows }) },
+      root: {}, closeRegistrationSheet() {}, desktopAddEntry: addRow, mobileAddEntry: addRow, getActiveContainer: input => rows.find(row => row.name === input),
+      async fetchCardByName(input) {
+        rows.find(row => row.name === input).qty.value = input.value === 'C' ? '3' : '';
+      },
+    });
+    assert.deepEqual(rows.map(row => [row.name.value, row.qty.value]), [['', '5'], ['A', '1'], ['B', '1'], ['C', '3']]);
+  }
+});
+
 test('사진 등록의 모바일 공통 입력창은 취소 때 입력을 버리고 확인한 이름만 반영한다', () => {
   const fs = require('node:fs'), vm = require('node:vm');
   const photoSource = fs.readFileSync(require.resolve('../public/photo-card-search'), 'utf8');
