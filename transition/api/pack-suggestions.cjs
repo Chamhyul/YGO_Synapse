@@ -8,7 +8,7 @@ const confirmedPack = `count(distinct m.position)=count(*)
         and exists(select from catalog.printing_variants v where v.printing_id=cp.id and v.is_active)
     ))`;
 
-function createPackSuggestions(pool) {
+function createPackSuggestions(pool, { legacyPreview = false } = {}) {
   return async function findPackSuggestions(query) {
     if (typeof query !== 'string' || query.length>160) throw Object.assign(Error('INVALID_QUERY'), {status:400});
     if (query.includes('\0') || !query.isWellFormed()) return [];
@@ -35,7 +35,7 @@ function createPackSuggestions(pool) {
           where exists (
             select 1 from catalog.packs p join catalog.pack_cards m using(pid,locale)
             left join catalog.card_localizations l on l.cid=m.cid and l.locale=m.locale
-            where p.pid=version.pid and p.locale=version.locale
+            where p.pid=version.pid and p.locale=version.locale ${legacyPreview ? '' : 'and m.is_listed'}
             group by p.pid,p.locale,p.reported_card_count having ${confirmedPack}
           )
         )

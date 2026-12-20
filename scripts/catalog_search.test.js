@@ -84,7 +84,8 @@ test('일반 검색 응답은 검색어와 카드 캐시만 갱신한다', () =>
         index: () => assert.fail('전체 카탈로그 색인을 다시 만들었다'),
     });
     c.cardCacheInstance.setAllKnownNumbers = () => updates.push('number');
-    vm.runInContext(backendSource.slice(backendSource.indexOf(' function indexSearchTerms('), backendSource.indexOf(' function index(){'))
+    vm.runInContext(backendSource.slice(backendSource.indexOf(' function searchablePrintings('), backendSource.indexOf(' function registrationPrintings('))
+        + backendSource.slice(backendSource.indexOf(' function indexSearchTerms('), backendSource.indexOf(' function index(){'))
         + backendSource.slice(backendSource.indexOf(' function rememberSearchResults('), backendSource.indexOf(' async function searchAutocomplete(')), c);
 
     c.rememberSearchResults({ cards: [result] });

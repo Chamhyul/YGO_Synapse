@@ -21,16 +21,16 @@ function buildAuditQuery({expectedPacks = [], completedPacks = [], sampleLimit =
   const scopeSql = Object.entries(scope).map(([locale,pids]) => `(p.locale='${locale}' and p.pid=any(array[${[...new Set(pids)].map(p=>"'"+p+"'").join(',')}]))`).join(' or ') || 'false';
   const checks = [
     ['pack_card_count', 'error', `select p.pid,p.locale,p.reported_card_count expected,count(pc.cid)::int actual
-      from finished_packs p left join catalog.pack_cards pc using(pid,locale)
+      from finished_packs p left join (select * from catalog.pack_cards where is_listed) pc using(pid,locale)
       where p.reported_card_count is not null group by p.pid,p.locale,p.reported_card_count
       having count(pc.cid)<>p.reported_card_count`],
     ['pack_positions', 'error', `select p.pid,p.locale,p.reported_card_count expected,
       count(pc.position)::int positioned,count(distinct pc.position)::int distinct_positions,min(pc.position) first,max(pc.position) last
-      from finished_packs p left join catalog.pack_cards pc using(pid,locale)
+      from finished_packs p left join (select * from catalog.pack_cards where is_listed) pc using(pid,locale)
       where p.reported_card_count>0 group by p.pid,p.locale,p.reported_card_count
       having count(pc.position)<>p.reported_card_count or count(distinct pc.position)<>p.reported_card_count
       or min(pc.position)<>1 or max(pc.position)<>p.reported_card_count`],
-    ['pack_card_without_active_variant', 'review', `select pc.pid,pc.locale,pc.cid from catalog.pack_cards pc
+    ['pack_card_without_active_variant', 'review', `select pc.pid,pc.locale,pc.cid from (select * from catalog.pack_cards where is_listed) pc
       join finished_packs p using(pid,locale) where p.reported_card_count is not null
       and not exists(select from active a where a.pid=pc.pid and a.locale=pc.locale and a.cid=pc.cid)`],
     ['duplicate_printing', 'error', `select cid,pid,locale,number,number_status,count(*)::int copies
@@ -40,7 +40,7 @@ function buildAuditQuery({expectedPacks = [], completedPacks = [], sampleLimit =
       from catalog.printing_variants where is_active group by printing_id,rarity_id,artwork_source_id having count(*)>1`],
     ['variant_artwork_identity', 'error', `select a.id,a.cid,a.locale,a.artwork_source_id,s.cid source_cid,s.locale source_locale
       from active a left join catalog.artwork_sources s on s.id=a.artwork_source_id
-      where s.id is null or a.cid<>s.cid or a.locale<>s.locale`],
+      where s.id is null or a.cid<>s.cid or (a.locale<>s.locale and not a.is_manual)`],
     ['variant_localization', 'error', `select distinct a.cid,a.locale from active a
       left join catalog.card_localizations l using(cid,locale) where l.cid is null or btrim(l.name)=''`],
     ['variant_rarity', 'error', `select a.id,a.rarity_id from active a left join catalog.rarities r on r.id=a.rarity_id where r.id is null`],
@@ -67,15 +67,15 @@ function buildAuditQuery({expectedPacks = [], completedPacks = [], sampleLimit =
     ['artwork_group_mismatch', 'error', `select s.id,s.cid,s.artwork_id from catalog.artwork_sources s
       left join catalog.artworks a on a.id=s.artwork_id where s.artwork_id is not null and (a.id is null or a.cid<>s.cid)`],
     ['expected_pack_missing', 'error', `select e.pid,e.locale,e.cid from expected_cards e
-      left join catalog.pack_cards pc using(pid,locale,cid)
+      left join (select * from catalog.pack_cards where is_listed) pc using(pid,locale,cid)
       left join (select distinct pid,locale,cid from active) a using(pid,locale,cid)
       where pc.cid is null or a.cid is null`],
-    ['expected_pack_extra', 'review', `select pc.pid,pc.locale,pc.cid from catalog.pack_cards pc
+    ['expected_pack_extra', 'review', `select pc.pid,pc.locale,pc.cid from (select * from catalog.pack_cards where is_listed) pc
       join expected_packs e using(pid,locale) where not exists(select from expected_cards x where x.pid=pc.pid and x.locale=pc.locale and x.cid=pc.cid)`],
     ['expected_pack_order', 'error', `select e.pid,e.locale,e.cid,e.position expected,pc.position actual from expected_cards e
-      join catalog.pack_cards pc using(pid,locale,cid) where pc.position is distinct from e.position`]
+      join (select * from catalog.pack_cards where is_listed) pc using(pid,locale,cid) where pc.position is distinct from e.position`]
   ];
-  return `with active as not materialized(select v.id,v.printing_id,v.rarity_id,v.artwork_source_id,p.cid,p.pid,p.locale,p.number,p.number_status
+  return `with active as not materialized(select v.id,v.printing_id,v.rarity_id,v.artwork_source_id,v.is_manual,p.cid,p.pid,p.locale,p.number,p.number_status
     from catalog.printing_variants v join catalog.card_printings p on p.id=v.printing_id where v.is_active),
     used_sources as materialized(select distinct s.* from catalog.artwork_sources s join active a on a.artwork_source_id=s.id),
     finished_packs as materialized(select p.* from catalog.packs p where ${scopeSql}),

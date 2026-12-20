@@ -332,9 +332,14 @@
             if (cid < 0) {
                 const start = (-cid - 1) * 4;
                 const count = variants.getUint32(start, true);
+                // 길이 1은 단일 음수 CID다. 여러 이름 후보로 취급하면 통합 검색에서 ID가 빠진다.
+                if (count === 1) {
+                    result[2] = variants.getInt32(start + 4, true);
+                    return result;
+                }
                 const ids = [], dates = [];
                 for (let i = 0, offset = start + 4; i < count; i++, offset += 8) {
-                    ids.push(variants.getUint32(offset, true));
+                    ids.push(variants.getInt32(offset, true));
                     dates.push(variants.getUint32(offset + 4, true));
                 }
                 result[2] = ids;

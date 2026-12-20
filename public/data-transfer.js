@@ -77,13 +77,17 @@
             const no = text(row[column['카드 번호']]).toUpperCase();
             if (!name || !no) throw new Error(`${index + 2}행의 카드 이름과 카드 번호를 확인해주세요.`);
             const catalogRef = text(row[column[referenceHeader]]);
-            if (catalogRef && !/^v1:(?:unmatched|[1-9]\d{0,17}(?::[1-9]\d{0,17}){4})$/.test(catalogRef)) {
-                throw Object.assign(new Error(`${index + 2}행의 카탈로그 참조 형식을 확인해주세요.`), { code: 'INVALID_CATALOG_REFERENCE' });
+            if (catalogRef && catalogRef !== 'v1:unmatched') {
+                // 변형·CID·인쇄·일러스트 출처·레어도 가운데 CID만 음수일 수 있다.
+                const match = /^v1:[1-9]\d{0,17}:(-?[1-9]\d{0,9})(?::[1-9]\d{0,17}){3}$/.exec(catalogRef);
+                if (!match || Number(match[1]) < -2147483648 || Number(match[1]) > 2147483647) {
+                    throw Object.assign(new Error(`${index + 2}행의 카탈로그 참조 형식을 확인해주세요.`), { code: 'INVALID_CATALOG_REFERENCE' });
+                }
             }
             totalQty += qty;
             if (!Number.isSafeInteger(totalQty)) throw new Error('총수량이 지원 범위를 초과했습니다.');
             data.push({ name, no, rare: text(row[column['레어도']]) || '기본', qty,
-                loc, illust: text(row[column['일러스트']]) || '1',
+                loc, illust: text(row[column['일러스트']]) || (catalogRef ? '' : '1'),
                 ...(kinds.has(loc) && {isDeck:kinds.get(loc)}),
                 ...(catalogRef && { catalogRef }) });
         });

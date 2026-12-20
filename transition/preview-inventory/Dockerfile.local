@@ -14,6 +14,10 @@ RUN mkdir /var/pack-db && chown postgres:postgres /var/pack-db
 USER postgres
 RUN --network=none --mount=from=seed,source=/tmp/seed.sql,target=/tmp/seed.sql,readonly \
     --mount=from=migrations,source=/20261217051500_location_onboarding.sql,target=/tmp/onboarding.sql,readonly \
+    --mount=from=migrations,source=/20261220020300_signed_card_artwork_ids.sql,target=/tmp/signed-artwork.sql,readonly \
+    --mount=from=migrations,source=/20261220020800_artwork_display_links.sql,target=/tmp/artwork-display.sql,readonly \
+    --mount=from=migrations,source=/20261220022000_manual_printing_replacements.sql,target=/tmp/manual-replacements.sql,readonly \
+    --mount=from=migrations,source=/20261220031900_catalog_pack_membership_visibility.sql,target=/tmp/pack-membership.sql,readonly \
     set -eu -o pipefail; \
     initdb -D /var/pack-db --locale=en_US.UTF-8 --locale-provider=icu --icu-locale=en-US \
       --encoding=UTF8 --text-search-config=english --auth-local=trust --auth-host=reject >/dev/null; \
@@ -27,6 +31,8 @@ RUN --network=none --mount=from=seed,source=/tmp/seed.sql,target=/tmp/seed.sql,r
       AND datlocale = 'en-US' AND datcollversion = '153.121' \
       AND pg_database_collation_actual_version(oid) = datcollversion")" = 2; \
     psql -Xq -h /tmp -U postgres -d demo_synapse_transition_preview -v ON_ERROR_STOP=1 -1 -f /tmp/onboarding.sql; \
+    psql -Xq -h /tmp -U postgres -d demo_synapse_transition_preview -v ON_ERROR_STOP=1 \
+      -f /tmp/signed-artwork.sql -f /tmp/artwork-display.sql -f /tmp/manual-replacements.sql -f /tmp/pack-membership.sql; \
     vacuumdb -h /tmp -U postgres -a -z -q; \
     pg_ctl -D /var/pack-db -m fast -w stop; \
     rm /tmp/init.log

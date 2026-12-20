@@ -16,7 +16,8 @@ function createPackPreviewDatabase(environment, enabled) {
   pool.on('error', () => {});
 
   return {
-    findPackSuggestions: createPackSuggestions(pool),
+    // 이 별도 읽기 전용 벤치 DB에는 수동 수록 제외 열이 없다.
+    findPackSuggestions: createPackSuggestions(pool, { legacyPreview: true }),
     async ready() {
       const { rows: [scope] } = await pool.query(`select current_user as name,
         current_setting('transaction_read_only')='on' as readonly,

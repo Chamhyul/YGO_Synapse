@@ -2,6 +2,7 @@
 const { createHash, randomUUID } = require('node:crypto');
 const { confirmedPack, createPackSuggestions } = require('./pack-suggestions.cjs');
 const { importIdentity, prepareImport, storeImportRows, ensureInventoryLocations } = require('./inventory-import.cjs');
+const { isCatalogCid } = require('../../functions/services/migrationService.js');
 const fail = (code, status = 400) => Object.assign(Error(code), { status });
 const id = value => typeof value === 'string' && /^[1-9]\d{0,17}$/.test(value);
 const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
@@ -12,6 +13,9 @@ const { initials: hangulInitials, isOpenSyllable: isOpenHangulSyllable, variants
 const indexedAutocompleteName = "lower(regexp_replace(n.name,'[[:space:]]','','g'))";
 const indexedAutocompleteNumber = 'lower(p.number)';
 const normalizedAutocompleteNumber = "regexp_replace(lower(p.number),'[[:space:]]','','g')";
+// 번호를 찾기 전에 비활성 판본만 남은 인쇄를 제외한다. 보유 이력은 기존 ID로 별도 조회한다.
+const searchablePrintings = `(select cp.* from catalog.card_printings cp
+  where exists(select from catalog.printing_variants av where av.printing_id=cp.id and av.is_active)) p`;
 function autocompleteKeys(query, hangul) {
   const tokens = [...query].map((char, index, chars) => {
     if (hangul && hangulInitials.includes(char)) return 'i' + char;
@@ -31,7 +35,7 @@ const itemProjection = `select i.id, i.variant_id::text as "variantId", v.rarity
   case when i.import_key is not null then coalesce(i.import_details,i.unresolved_details) end as "importDetails",
   coalesce(l.name, i.unresolved_details->>'name', '미확인 카드') as name,
   coalesce(rl.label, native_rl.label, r.display_code, i.unresolved_details->>'rarity', '미확인') as rarity,
-  coalesce(src.artwork_id::text,'source:'||src.id::text) as "artworkId", src.id::text as "artworkSourceId", src.official_ciid as "sourceCiid", v.is_active as "isActive", s.name as "locationName", pk.name as "packName"`;
+  coalesce(src.artwork_id::text,'source:'||src.id::text) as "artworkId", src.id::text as "artworkSourceId", coalesce(src.display_ciid,src.official_ciid) as "sourceCiid", v.is_active as "isActive", s.name as "locationName", pk.name as "packName"`;
 const itemTables = `
   from app.inventory_items i join app.storage_locations s on s.id=i.location_id
   left join catalog.printing_variants v on v.id=i.variant_id
@@ -307,7 +311,7 @@ function createRepository(db) {
       left join catalog.card_localizations l on l.cid=c.cid and l.locale=$2
       left join lateral (select name from catalog.card_localizations where cid=c.cid order by locale limit 1) fallback on true
       where $1='' or c.cid::text=$1 or exists(select from catalog.card_localizations n where n.cid=c.cid and position(lower($1) in lower(n.name))>0)
-      or exists(select from catalog.card_printings p where p.cid=c.cid and position(upper($1) in p.number)>0)
+      or exists(select from ${searchablePrintings} where p.cid=c.cid and position(upper($1) in p.number)>0)
       order by c.cid limit 50`, [query.normalize('NFC').trim(), locale]);
     return rows;
   }
@@ -361,7 +365,7 @@ function createRepository(db) {
       const number = normalizedAutocompleteNumber;
       const keys = bind(numberAutocompleteKeys(query));
       addSource(`'number'::text as type, p.number collate "C" as value, ${number} collate "C" as normalized, p.cid`,
-        'catalog.card_printings p',
+        searchablePrintings,
         `p.number is not null and catalog.autocomplete_keys(${indexedAutocompleteNumber},false) @> ${keys}::text[]
           and position(${input} in ${number}) > 0`,
         `p.number is not null and starts_with(${number},${input})`, `${number} = ${input}`);
@@ -392,9 +396,9 @@ function createRepository(db) {
     if (!query) return { cards: [], next: null };
     const { rows } = await queryCatalogSearch(`
       with selected as (
-        select distinct p.cid from catalog.card_printings p
+        select distinct p.cid from ${searchablePrintings}
         where p.number is not null and catalog.autocomplete_keys(${indexedAutocompleteNumber},false) @> $5::text[]
-          and ${normalizedAutocompleteNumber} = $1 and p.cid > $3::integer
+          and ${normalizedAutocompleteNumber} = $1 and ($3::integer=0 or p.cid > $3::integer)
         order by p.cid limit $4
       )
       select s.cid::text, coalesce(l.name,fallback.name) as name
@@ -408,7 +412,8 @@ function createRepository(db) {
     return { cards, next: rows.length > limit ? cards.at(-1).cid : null };
   }
   async function search(query,locale='ko',after='0',limit=50,{autocomplete=false,field,view,continuation=false,onTiming,traceId}={}){
-    if(typeof query!=='string'||query.length>100||!locales.includes(locale)||!/^\d{1,10}$/.test(after)||Number(after)>2147483647||!Number.isInteger(limit)||limit<1||limit>100)throw fail('INVALID_QUERY');
+    // 0은 첫 페이지를 뜻하며, 음수 CID도 정렬 순서대로 커서로 사용한다.
+    if(typeof query!=='string'||query.length>100||!locales.includes(locale)||(after!=='0'&&!isCatalogCid(after))||!Number.isInteger(limit)||limit<1||limit>100)throw fail('INVALID_QUERY');
     const normalized=normalizeAutocomplete(query);
     if (field != null && (!autocomplete || !['name', 'number'].includes(field))) throw fail('INVALID_QUERY');
     const timing = { autocomplete, onTiming, traceId };
@@ -426,7 +431,7 @@ function createRepository(db) {
     const variants = ranked && continuation && field !== 'number' ? nameVariants(normalized) : [normalized];
     const args = [normalized, locale, after, limit + 1, namePattern(normalized, variants)];
     if (indexed) {
-      const exactCid = /^[1-9]\d{0,9}$/.test(normalized) && Number(normalized) <= 2147483647 ? Number(normalized) : null;
+      const exactCid = isCatalogCid(normalized) ? Number(normalized) : null;
       args.push(autocompleteKeys(normalized, true), autocompleteKeys(normalized, false), exactCid);
     }
     const name = indexedAutocompleteName;
@@ -447,13 +452,13 @@ function createRepository(db) {
           and position($1 in lower(p.number))>0`;
     const matches = ({ rank = false } = {}) => `
       select n.cid${rank ? `, ${nameRank} as rank` : ''}
-      from catalog.card_localizations n where ${rank ? "$9::text is distinct from 'number'" : 'n.cid > $3::integer'} and ${nameMatches}
+      from catalog.card_localizations n where ${rank ? "$9::text is distinct from 'number'" : '($3::integer=0 or n.cid > $3::integer)'} and ${nameMatches}
       ${rank ? 'union all' : 'union'}
       select p.cid${rank ? `, ${numberRank} as rank` : ''}
-      from catalog.card_printings p where ${rank ? "$9::text is distinct from 'name'" : 'p.cid > $3::integer'} and p.number is not null and ${numberMatches}
+      from ${searchablePrintings} where ${rank ? "$9::text is distinct from 'name'" : '($3::integer=0 or p.cid > $3::integer)'} and p.number is not null and ${numberMatches}
       ${rank ? 'union all' : 'union'}
       select cid${rank ? ', 0 as rank' : ''}
-      from catalog.cards where cid = $8::integer and ${rank ? '$9::text is null' : 'cid > $3::integer'}`;
+      from catalog.cards where cid = $8::integer and ${rank ? '$9::text is null' : '($3::integer=0 or cid > $3::integer)'}`;
     let candidates = '';
     if (ranked && Number(after) === 0 && [...normalized].length === 1) {
       const initial = field === 'number' ? -1 : hangulInitials.indexOf(normalized);
@@ -479,7 +484,7 @@ function createRepository(db) {
         return `select n.cid from ${nameSource} n
           where $9::text is distinct from 'number' and ${nameCondition}${filter('n.cid')}
           union
-          select p.cid from catalog.card_printings p
+          select p.cid from ${searchablePrintings}
           where $9::text is distinct from 'name' and p.number is not null and ${numberCondition}${filter('p.cid')}
           ${exact ? 'union select cid from catalog.cards where $9::text is null and cid=$8::integer' : ''}`;
       };
@@ -495,7 +500,7 @@ function createRepository(db) {
             ($9::text is distinct from 'number' and exists (
               select from catalog.card_localizations n where n.cid=c.cid and ${name} ~ $5
             )) or ($9::text is distinct from 'name' and exists (
-              select from catalog.card_printings p where p.cid=c.cid and p.number is not null and position($1 in lower(p.number))>0
+              select from ${searchablePrintings} where p.cid=c.cid and p.number is not null and position($1 in lower(p.number))>0
             ))
           )
         order by c.cid limit ${middleBudget}
@@ -532,7 +537,7 @@ function createRepository(db) {
     const matchedNames = `array(select n.name from catalog.card_localizations n
       where n.cid=c.cid and ($1='' or ${name} ~ $5)
       order by ${ranked ? `${nameRank}, ` : ''}n.locale) as "matchedNames"`;
-    const matchedNumbers = `array(select p.number from catalog.card_printings p
+    const matchedNumbers = `array(select p.number from ${searchablePrintings}
       where p.cid=c.cid and p.number is not null and $1<>'' and position($1 in lower(p.number))>0
       group by p.number order by ${ranked ? `${numberRank}, ` : ''}p.number) as "matchedNumbers"`;
     const resultFields = view === 'suggestions' ? (field === 'name' ? matchedNames : matchedNumbers)
@@ -543,9 +548,9 @@ function createRepository(db) {
       from catalog.cards c ${indexed ? 'join candidates using (cid)' : ''}
       left join catalog.card_localizations l on l.cid=c.cid and l.locale=$2
       left join lateral(select name from catalog.card_localizations where cid=c.cid order by locale limit 1) fallback on true
-      ${indexed ? '' : `where c.cid>$3::integer and ($1='' or c.cid::text=$1
+      ${indexed ? '' : `where ($3::integer=0 or c.cid>$3::integer) and ($1='' or c.cid::text=$1
        or exists(select from catalog.card_localizations n where n.cid=c.cid and lower(regexp_replace(n.name,'[[:space:]]','','g')) ~ $5)
-       or exists(select from catalog.card_printings p where p.cid=c.cid and position($1 in lower(p.number))>0))`}
+       or exists(select from ${searchablePrintings} where p.cid=c.cid and position($1 in lower(p.number))>0))`}
       order by ${ranked ? 'candidates.rank, ' : ''}c.cid limit $4`;
     const { rows } = await queryCatalogSearch(sql,args,timing);
     const more=rows.length>limit,cards=rows.slice(0,limit);return {cards,next:more?cards.at(-1).cid:null};
@@ -565,12 +570,12 @@ function createRepository(db) {
       order by p.locale,p.id`;
     const variantsSql = `select p.cid::text,v.id::text as id,v.printing_id::text as "printingId",v.rarity_id::text as "rarityId",coalesce(src.artwork_id::text,'source:'||src.id::text) as "artworkId", src.id::text as "artworkSourceId",
       null::text as rarity,null::text as "displayCode",
-      src.official_ciid as "sourceCiid"
+      coalesce(src.display_ciid,src.official_ciid) as "sourceCiid"
       from ${variantsTable} v join ${printingsTable} p on p.id=v.printing_id
       join ${sourcesTable} src on src.id=v.artwork_source_id
       join catalog.rarities r on r.id=v.rarity_id
       where p.cid=any($1::integer[]) and v.is_active order by p.id,r.sort_order,src.id`;
-    const sourcesSql = `select s.cid::text,s.id::text as id,s.locale,s.official_ciid as ciid,s.artwork_id::text as "groupId",s.image_ciid as "imageCiid",s.image_variant as "imageVariant",
+    const sourcesSql = `select s.cid::text,s.id::text as id,s.locale,coalesce(s.display_ciid,s.official_ciid) as ciid,s.artwork_id::text as "groupId",s.image_ciid as "imageCiid",s.image_variant as "imageVariant",
       false as released
       from ${sourcesTable} s where s.cid=any($1::integer[]) order by s.id`;
     const localizationsSql = `select cid::text,locale,name${inventoryOnly ? '' : ',card_text as "text",pendulum_text as "pendulumText"'} from catalog.card_localizations where cid=any($1::integer[]) order by cid,locale`;
@@ -608,7 +613,7 @@ function createRepository(db) {
         ), selected_variants as materialized (
           select v.id,v.printing_id,v.rarity_id,v.artwork_source_id,v.is_active from selected_printings p join catalog.printing_variants v on p.id=v.printing_id
         ), selected_sources as materialized (
-          select id,cid,locale,official_ciid,artwork_id,image_ciid,image_variant from catalog.artwork_sources where cid=any($1::integer[])
+          select id,cid,locale,official_ciid,display_ciid,artwork_id,image_ciid,image_variant from catalog.artwork_sources where cid=any($1::integer[])
         ), selected_packs as materialized (
           select pk.pid,pk.locale,pk.name,pk.reported_card_count from catalog.packs pk
           join (select distinct pid,locale from selected_printings) keys using(pid,locale)
@@ -641,7 +646,9 @@ function createRepository(db) {
       if(!grouped.has(key))grouped.set(key,{cid:source.cid,id,locales:[],sources:[]});const art=grouped.get(key);art.sources.push(source);if(source.released&&!art.locales.includes(source.locale))art.locales.push(source.locale);}
     const artworks=[...grouped.values()];
     const byCid=rows=>{const map=new Map();for(const row of rows){if(!map.has(row.cid))map.set(row.cid,[]);map.get(row.cid).push(row);}return map;};
-    const localized=byCid(localizations),printed=byCid(printings),varied=byCid(variants),illustrated=byCid(artworks);
+    const activeIds=inventoryOnly?null:new Set(variants.map(v=>v.printingId));
+    const printed=byCid(inventoryOnly?printings:printings.filter(p=>activeIds.has(p.id)));
+    const localized=byCid(localizations),varied=byCid(variants),illustrated=byCid(artworks);
     const groupedRarityRows=new Map();
     if(rarityGroups)for(const {batchIndex,...rarity} of rarities){
       if(!groupedRarityRows.has(batchIndex))groupedRarityRows.set(batchIndex,[]);
@@ -673,7 +680,7 @@ function createRepository(db) {
         || !Array.isArray(group.cids) || group.cids.length<1 || group.cids.length>25)throw fail('INVALID_QUERY');
       indexes.add(group.index);
       for(const cid of group.cids){
-        if(!id(cid) || Number(cid)>2147483647 || cids.has(cid))throw fail('INVALID_QUERY');
+        if(!isCatalogCid(cid) || cids.has(cid))throw fail('INVALID_QUERY');
         cids.add(cid);
       }
     }
@@ -699,7 +706,7 @@ function createRepository(db) {
     if (inventoryOnly !== undefined && (inventoryOnly !== true || includeDetails !== true)) throw fail('INVALID_QUERY');
     if (cids !== undefined) {
       if (!Array.isArray(cids) || cids.length < 1 || cids.length > (includeDetails ? 25 : 100) ||
-        !cids.every(cid => id(cid) && Number(cid) <= 2147483647)) throw fail('INVALID_QUERY');
+        !cids.every(isCatalogCid)) throw fail('INVALID_QUERY');
       if (includeDetails) {
         const rows=await selectedCards(cids,locale);
         return { cards:await details(rows,locale,{combine:true,inventoryOnly:inventoryOnly===true}) };
@@ -739,7 +746,7 @@ function createRepository(db) {
       select p.pid,p.locale,p.name,count(m.cid)::int as "totalCards"
       from catalog.packs p join catalog.pack_cards m using(pid,locale)
       left join catalog.card_localizations l on l.cid=m.cid and l.locale=m.locale
-      where ${packDisplayName}=$1
+      where ${packDisplayName}=$1 and m.is_listed
         and p.pid ~ '^[a-zA-Z0-9-]{1,40}$'
       group by p.pid,p.locale,p.name,p.reported_card_count
       having ${confirmedPack}
@@ -756,7 +763,7 @@ function createRepository(db) {
           ${summaryOnly ? ',array_agg(m.cid::text order by m.position) as cids' : ''}
         from catalog.pack_cards m join catalog.packs p using(pid,locale)
         left join catalog.card_localizations l on l.cid=m.cid and l.locale=m.locale
-        where m.pid=$1 and m.locale=$2
+        where m.pid=$1 and m.locale=$2 and m.is_listed
         group by p.name,p.reported_card_count
         having ${confirmedPack}
       )
@@ -766,12 +773,13 @@ function createRepository(db) {
         left join lateral (
           select m.cid::text,l.name,c.card_type as type,c.atk,c.def,c.properties,c.lv,c.attribute,c.race,c.pendulum_scale as "pendulumScale",
             coalesce((select jsonb_agg(jsonb_build_object('id',p.id::text,'uniqueNumber',p.number is not null
-              and not exists(select from catalog.card_printings other where other.number=p.number and other.id<>p.id))
+              and not exists(select from catalog.card_printings other where other.number=p.number and other.id<>p.id
+                and exists(select from catalog.printing_variants av where av.printing_id=other.id and av.is_active)))
               order by p.id) from catalog.card_printings p where p.pid=$1 and p.locale=$2 and p.cid=m.cid
               and exists(select from catalog.printing_variants v where v.printing_id=p.id and v.is_active)),'[]') as "packPrintings",
             m.position
           from (
-            select cid,position from catalog.pack_cards where pid=$1 and locale=$2
+            select cid,position from catalog.pack_cards where pid=$1 and locale=$2 and is_listed
             order by position limit $3 offset $4
           ) m
           join catalog.cards c using(cid)
@@ -785,7 +793,7 @@ function createRepository(db) {
     return { cards:await details(page,locale,{combine:true}),total };
   }
   async function card(cid, locale = 'ko') {
-    if (!id(cid) || BigInt(cid)>2147483647n || !locales.includes(locale)) throw fail('INVALID_QUERY');
+    if (!isCatalogCid(cid) || !locales.includes(locale)) throw fail('INVALID_QUERY');
     const { cards } = await registrationCards({ cids: [cid], locale, includeDetails: true });
     if (!cards.length) throw fail('NOT_FOUND',404);
     return cards[0];

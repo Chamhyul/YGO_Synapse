@@ -30,7 +30,7 @@ async function main(){
   const id=process.env.CLOUD_RUN_EXECUTION||'local-'+Date.now();
   const result=await runAutomatic({mode,id,languages:process.argv.length>3?process.argv.slice(3):undefined,journal:planOnly?{read:k=>journal.read(k),write:()=>{throw Error('PLAN_WRITE_FORBIDDEN');}}:journal,planOnly,guard,
    fetchHtml:html,loadKnown:async()=>(await lock.query(`select p.pid,p.locale,p.name,p.reported_card_count,count(pc.cid)::integer observed_card_count,count(pc.position)::integer positioned_count
-    from catalog.packs p left join catalog.pack_cards pc using(pid,locale) group by p.pid,p.locale,p.name,p.reported_card_count`)).rows,
+    from catalog.packs p left join (select * from catalog.pack_cards where is_listed) pc using(pid,locale) group by p.pid,p.locale,p.name,p.reported_card_count`)).rows,
    collectCard:createAutomaticCollector({limiter,guard}),
    recordReleaseDates:packs=>recordPackReleaseDates(lock,packs),
    store:s=>writeSnapshot(pool,s,{verify:true}),finish:p=>finishPack(pool,p),partial:p=>recordPartialPack(pool,p)});

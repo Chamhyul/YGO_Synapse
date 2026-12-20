@@ -79,7 +79,7 @@ test('OF 칩은 선택한 오버프레임 일러스트와 그 썸네일에만 �
     assert.equal(picture.querySelector('.artwork-overframe-chip').textContent, 'OF');
     const [ordinary, overframe] = f.box.querySelectorAll('.search-art-thumb');
     assert.equal(ordinary.querySelector('.artwork-overframe-chip'), null);
-    assert.equal(overframe.getAttribute('aria-label'), '3rd 오버프레임');
+    assert.equal(overframe.getAttribute('aria-label'), '일러스트 2 / 2 오버프레임');
     await f.box.querySelector('.search-art-prev').onclick();
     assert.equal(picture.querySelector('.artwork-overframe-chip'), null);
 });
@@ -138,6 +138,8 @@ test('순환 이동과 발매지역 팝업은 재사용 버튼 조합을 적용�
     assert.equal(f.box.dataset.selectedArtwork, f.secondArt);
     const region = f.box.querySelector('.search-art-region');
     const button = region.querySelector('button');
+    assert.equal(button.textContent, '발매 지역');
+    assert.ok(button.querySelector('svg'));
     button.onclick();
     assert.equal(button.getAttribute('aria-expanded'), 'true');
     assert.equal(f.box.querySelector('.search-art-popup').hidden, false);

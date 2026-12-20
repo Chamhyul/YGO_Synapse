@@ -3,6 +3,9 @@ const { createHash } = require('node:crypto');
 const headers = ['카드 이름', '카드 번호', '레어도', '수량', '보관 위치', '일러스트'];
 const text = value => String(value ?? '').trim();
 const invalid = message => Object.assign(new Error(message), { code: 'INVALID_IMPORT' });
+// 서비스가 별도 지정한 특수판 CID도 PostgreSQL의 0이 아닌 정수 범위에 속한다.
+const isCatalogCid = value => typeof value === 'string' && /^-?[1-9]\d{0,9}$/.test(value)
+  && Number(value) >= -2147483648 && Number(value) <= 2147483647;
 
 // 파일·시트 모두 저장 전에 전체 행을 검증한다. 없는 수량 열과 빈 수량은 구분한다.
 function validateImportData(data, { catalogReferences = false } = {}) {
@@ -20,8 +23,9 @@ function validateImportData(data, { catalogReferences = false } = {}) {
     const name = text(item.name), no = text(item.no).toUpperCase();
     if (!name || !no) throw invalid(`${index + 1}번째 항목의 카드 이름과 번호를 확인해주세요.`);
     const catalogRef = catalogReferences ? text(item.catalogRef) : '';
-    if (catalogRef && !/^v1:(?:unmatched|[1-9]\d{0,17}(?::[1-9]\d{0,17}){4})$/.test(catalogRef)) {
-      throw invalid(`${index + 1}번째 항목의 카탈로그 참조 형식을 확인해주세요.`);
+    if (catalogRef && catalogRef !== 'v1:unmatched') {
+      const match = /^v1:[1-9]\d{0,17}:(-?\d{1,10})(?::[1-9]\d{0,17}){3}$/.exec(catalogRef);
+      if (!match || !isCatalogCid(match[1])) throw invalid(`${index + 1}번째 항목의 카탈로그 참조 형식을 확인해주세요.`);
     }
     totalQty += qty;
     if (!Number.isSafeInteger(totalQty)) throw invalid('총수량이 지원 범위를 초과했습니다.');
@@ -64,4 +68,4 @@ async function migrationFetchPublicMyCardData(spreadsheetId) {
   return { ...parsed, allCards, locations, rarities, amount: parsed.totalQty, names: [...names].sort(),
     fingerprint: createHash('sha256').update(JSON.stringify(values)).digest('hex') };
 }
-module.exports = { migrationFetchPublicMyCardData, parseMyCardRows, validateImportData };
+module.exports = { isCatalogCid, migrationFetchPublicMyCardData, parseMyCardRows, validateImportData };

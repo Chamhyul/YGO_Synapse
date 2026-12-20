@@ -129,6 +129,22 @@ test('DB/키/집계/설정 장애는 503, 원본 오류 노출 없음', async ()
   const corrupt = await fixture(); corrupt.rows.get(`cardApiKeys/${corrupt.key.id}`).minuteLimit = 0; assert.equal((await corrupt.call()).statusCode, 503);
   const count = await fixture(); count.rows.set(`cardApiUsage/${count.key.id}`, { minute: Math.floor(Date.UTC(2026, 9, 10, 0, 0, 30) / 60000), minuteCount: 'bad' }); assert.equal((await count.call()).statusCode, 503);
 });
+test('제삼자 조회에서 음수 CID와 CIID는 유지하고 인증·정수 범위는 그대로 검사한다',async()=>{
+  const f=await fixture();
+  const record=ciid=>({info:{ja:{name:'합성 특수판',ciid,packs:{}}}});
+  for(const [cid,ciid] of [['-2147483648',[1]],['12539',[-1,1]]]){
+    f.rows.set('cards/'+cid,record(ciid));
+    const res=await f.call({cid});
+    assert.equal(res.statusCode,200);
+    assert.equal(res.body.cid,cid);
+    assert.deepEqual(res.body.locales.ja.ciid,ciid);
+  }
+  assert.equal((await f.call({cid:'-1'},{headers:{}})).statusCode,401);
+  for(const cid of ['0','-0','-01','+1','-2147483649','2147483648'])
+    assert.throws(()=>parseQuery({cid}),{status:400});
+  for(const id of [0,-2147483649,2147483648,-1.5,'-1'])
+    assert.throws(()=>formatCard({id:'12539',data:()=>record([id])},{}),{status:503});
+});
 test('구형 슬롯도 명명 필드로 변환하고 미확정 CIID·0/? 보존', () => {
   const result = formatCard({ id: '42', data: () => ({ info: { 0: ['이름', 3, {}, '효과', ''], 10: 0, 11: [1], 15: 0, 16: -1 } }) }, {});
   assert.equal(result.locales.ko.ciid, null); assert.equal(result.stats.atk, 0); assert.equal(result.stats.def, '?');

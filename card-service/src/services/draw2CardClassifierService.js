@@ -5,6 +5,9 @@ const path = require('node:path');
 const ort = require('onnxruntime-node');
 const sharp = require('sharp');
 const { downloadProductionFile } = require('../config/firebase');
+const { isCatalogCid } = require('./publicCardContract');
+const { createMatcher } = require('./specialPhotoMatch');
+const matchSpecial = createMatcher(require('./specialPhotoIndex'));
 
 const MODEL_OBJECT_PATH = 'system/models/draw2-int8.onnx';
 const CONFIG_OBJECT_PATH = 'system/models/draw2-config.json';
@@ -61,12 +64,18 @@ async function loadRuntime() {
 
 function buildPasscodeIndex(value, manifest = false) {
   const result = new Map();
+  // 공유 패스코드만으로 특수판을 단정하지 않는다. 일반판 안에서는 기존 작은 번호 우선.
+  const priority = row => Number(row.cid < 0) * 2 + Number(row.ciid < 0);
   for (const [key, item] of Object.entries(value?.files || {})) {
+    if (!item) continue;
     const passcode = manifest ? key : item.sourceImageId;
-    if (!/^\d+$/.test(String(passcode || '')) || !item.cid || !item.ciid) continue;
+    if (!/^\d+$/.test(String(passcode || '')) || !isCatalogCid(String(item.cid)) || !isCatalogCid(String(item.ciid))) continue;
     const candidate = { cid: String(item.cid), ciid: Number(item.ciid) };
     const previous = result.get(String(passcode));
-    if (!previous || candidate.ciid < previous.ciid) result.set(String(passcode), candidate);
+    if (!previous || priority(candidate) < priority(previous) ||
+        (priority(candidate) === priority(previous) && Math.abs(candidate.ciid) < Math.abs(previous.ciid))) {
+      result.set(String(passcode), candidate);
+    }
   }
   return result;
 }
@@ -91,7 +100,7 @@ async function loadPasscodeIndex() {
 async function imageTensor(value) {
   const { data } = await sharp(decodeImage(value), { limitInputPixels: 20_000_000, failOn: 'error' })
     .resize(MODEL_SIZE, MODEL_SIZE, { fit: 'fill', kernel: sharp.kernel.lanczos3 })
-    .removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    .toColourspace('srgb').removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const area = MODEL_SIZE * MODEL_SIZE;
   const values = new Float32Array(area * 3);
   for (let pixel = 0; pixel < area; pixel++) {
@@ -135,9 +144,15 @@ async function classifyImages(images, options = {}) {
     const logits = output[runtime.session.outputNames[0]].data;
     const maxResults = options.maxResults || 5;
     const raw = topCandidates(logits, runtime.labels, runtime.cardnames, Math.min(20, maxResults * 3));
-    const matches = raw.map(candidate => resolveCandidate(candidate, passcodeIndex))
-      .filter(candidate => candidate.cid).slice(0, maxResults);
-    results.push({ regionIndex, matches });
+    const candidates = raw.map(candidate => resolveCandidate(candidate, passcodeIndex))
+      .filter(candidate => candidate.cid);
+    const special = matchSpecial(tensor.data);
+    // 특징 일치도는 모델의 softmax와 구분한다. 미일치 시에는 기존 후보와 순서를 유지한다.
+    const matches = special
+      ? [{ ...special, passcode:null, score:null }, ...candidates.filter(candidate =>
+        candidate.cid !== special.cid || candidate.ciid !== special.ciid)]
+      : candidates;
+    results.push({ regionIndex, matches:matches.slice(0,maxResults) });
   }
   return results;
 }

@@ -5,22 +5,33 @@ const path = require('node:path');
 const { client, providers, refreshIndex, readJSON, put, sha256 } = require('./sources.cjs');
 
 const keyPattern = /^[1-9]\d{0,9}:(ko|ja|en|ae|cn|de|es|fr|it|pt):[1-9]\d*$/;
+const sourceKeyPattern = /^-?[1-9]\d{0,9}:(ko|ja|en|ae|cn|de|es|fr|it|pt):-?[1-9]\d{0,9}$/;
 const idPattern = /^[1-9]\d{0,17}$/;
 const hashPattern = /^[0-9a-f]{64}$/;
 const hour = 3600000;
+const int32 = value => Number(value) >= -2147483648 && Number(value) <= 2147483647;
+const displayKey = row => [row.cid,row.locale,row.displayCiid ?? row.officialCiid].join(':');
 
 function validateSources(snapshot) {
   const rows = snapshot?.sources;
   if (snapshot?.schemaVersion !== 1 || !rows || Array.isArray(rows) || !Object.keys(rows).length)
     throw Error('INVALID_CATALOG');
-  const keys = new Set();
+  const keys = new Set(), displayKeys = new Set(), official = {};
   for (const [id, row] of Object.entries(rows)) {
-    if (!idPattern.test(id) || !keyPattern.test(row.key) || typeof row.active !== 'boolean' ||
+    if (!idPattern.test(id) || !sourceKeyPattern.test(row?.key) || typeof row.active !== 'boolean' ||
+        !int32(row.cid) || !int32(row.officialCiid) ||
         row.key !== [row.cid,row.locale,row.officialCiid].join(':') || keys.has(row.key))
       throw Error('INVALID_SOURCE_IDENTITY');
     keys.add(row.key);
+    // 파일 입력도 DB와 동일하게 공식 조회가 가능한 원천만 남긴다.
+    if (row.cid < 0 || row.officialCiid < 0) continue;
+    const key = displayKey(row);
+    if (!keyPattern.test(key) || !int32(row.displayCiid ?? row.officialCiid) || displayKeys.has(key))
+      throw Error('INVALID_SOURCE_IDENTITY');
+    displayKeys.add(key);
+    official[id] = row;
   }
-  return rows;
+  return official;
 }
 
 // 수집기와 같은 공식 소스·활성 판본만 읽는다. 사용자 스키마와 운영 쓰기 권한은 필요 없다.
@@ -31,17 +42,18 @@ async function loadDatabase(connectionString, Client = require('pg').Client) {
     await db.connect();
     await db.query('begin read only');
     const {rows} = await db.query(
-      'select s.id::text, s.cid::text, s.locale, s.official_ciid, s.artwork_id::text, s.image_ciid, s.image_variant, ' +
+      'select s.id::text, s.cid::text, s.locale, s.official_ciid, s.display_ciid, s.artwork_id::text, s.image_ciid, s.image_variant, ' +
       'coalesce(ko.name, local_name.name) as name from catalog.artwork_sources s ' +
       "left join catalog.card_localizations ko on ko.cid=s.cid and ko.locale='ko' " +
       'left join catalog.card_localizations local_name on local_name.cid=s.cid and local_name.locale=s.locale ' +
-      'where exists (select 1 from catalog.printing_variants v ' +
+      'where s.cid > 0 and s.official_ciid > 0 and exists (select 1 from catalog.printing_variants v ' +
       'where v.artwork_source_id=s.id and v.is_active)');
     await db.query('rollback');
     const sources = {};
     for (const r of rows) {
       const row = {cid:r.cid, locale:r.locale, officialCiid:r.official_ciid, artworkId:r.artwork_id,
         key:[r.cid,r.locale,r.official_ciid].join(':'), active:true};
+      if (r.display_ciid != null && r.display_ciid !== r.official_ciid) row.displayCiid = r.display_ciid;
       if (r.image_ciid != null && ['base','jp'].includes(r.image_variant))
         row.legacyObject = 'private/illustrations/' + r.cid + '_' + r.image_ciid + (r.image_variant === 'jp' ? '_jp' : '') + '.webp';
       if (r.name) row.name = r.name;
@@ -88,7 +100,13 @@ function reconcile({catalog, baseline, manifest, previous, failed, now}) {
   for (const [id, row] of Object.entries(current)) {
     if (!row.active) continue;
     counts.active++;
-    const key = row.key, assigned = manifest.index[key], old = before[id];
+    const key = row.key, old = before[id];
+    // 검수 이력과 공식 이미지 조회는 원천 키를 유지한다. 구판에 재사용된 번호는
+    // 소스 ID가 일치할 때만 이전 배포·관리자 확정분으로 인정한다.
+    const original = manifest.index[key];
+    const priorAsset = String(original?.sourceId) === id ? original : undefined;
+    const assigned = priorAsset?.provider === 'user-supplied' ? priorAsset :
+      manifest.index[displayKey(row)] ?? priorAsset;
     if (assigned && (!hashPattern.test(assigned.sha256) || (assigned.sourceId != null && !idPattern.test(assigned.sourceId))))
       throw Error('INVALID_RELEASE_ENTRY');
     const drift = (assigned?.sourceId != null && String(assigned.sourceId) !== id) ||
@@ -111,6 +129,8 @@ function reconcile({catalog, baseline, manifest, previous, failed, now}) {
     const singleRegion = singleLocale.get(String(row.cid)) === row.locale;
     if ((jobs[key].singleRegion === true) !== singleRegion) delete jobs[key].match;
     jobs[key].singleRegion = singleRegion;
+    if (row.displayCiid != null) jobs[key].displayCiid = Number(row.displayCiid);
+    else delete jobs[key].displayCiid;
     if (typeof row.name==='string' && row.name.trim()) jobs[key].name = row.name.trim();
   }
   if (!counts.active) throw Error('EMPTY_ACTIVE_CATALOG');

@@ -9,6 +9,9 @@ const forbidden=new Proxy({}, {get(){throw Error('LEGACY_DB_ACCESS');}});
 function response(){return {code:200,headers:{},set(k,v){this.headers[k]=v;return this;},status(v){this.code=v;return this;},json(value){this.body=value;return this;},send(){return this;}};}
 test('카드 호환 조회는 사용자 DB 권한 없이 SQL만 읽으며 기존 API 계약과 오류를 유지한다',async()=>{
   assert.ok(process.env.TEST_ADMIN_DATABASE_URL,'격리 DB가 필요합니다.');
+  const target=new URL(process.env.TEST_ADMIN_DATABASE_URL);
+  assert.equal(target.hostname,'database-test');
+  assert.equal(target.pathname,'/demo_synapse_transition_test');
   const admin=new Pool({connectionString:process.env.TEST_ADMIN_DATABASE_URL,max:1});
   await admin.query(fs.readFileSync(path.join(__dirname,'../../transition/supabase/migrations/20261107135438_catalog_compatibility_reader.sql'),'utf8'));
   await admin.query("CREATE ROLE synapse_catalog_reader_api LOGIN PASSWORD 'local_test_only' NOBYPASSRLS; GRANT synapse_catalog_reader TO synapse_catalog_reader_api");
@@ -28,6 +31,17 @@ test('카드 호환 조회는 사용자 DB 권한 없이 SQL만 읽으며 기존
     assert.deepEqual(await reader.readCards({cids:['9999999999']}),[]);
     const manifest=await reader.manifest();assert.equal(manifest.totalCards,4);assert.ok(manifest.names.includes('푸른 눈의 백룡'));
     assert.ok(manifest.numbers.includes('QCAC-KR021'));assert.deepEqual(manifest.cids['4007'].names,['푸른 눈의 백룡','青眼の白龍']);
+    const hidePrinting='update catalog.printing_variants set is_active=$1 where printing_id in (select id from catalog.card_printings where number=$2)';
+    try {
+      await admin.query(hidePrinting,[false,'QCAC-KR021']);
+      assert.deepEqual(await reader.readCards({field:'numbers',value:'QCAC-KR021'}),[]);
+      assert.ok(!(await reader.manifest()).numbers.includes('QCAC-KR021'));
+      const [oldCard]=await reader.readCards({cids:['4007']});
+      assert.ok(!oldCard.data.numbers.includes('QCAC-KR021'));
+      assert.equal(oldCard.data.info.ko.packs['QCAC-KR021'],undefined);
+    } finally {
+      await admin.query(hidePrinting,[true,'QCAC-KR021']);
+    }
     await assert.rejects(reader.readCards({field:'users',value:'anything'}));
     await assert.rejects(reader.readCards({cids:["1);delete from app.user_subjects;--"]}));
     await assert.rejects(pool.query('SELECT * FROM app.user_profiles'),{code:'42501'});
@@ -43,6 +57,29 @@ test('카드 호환 조회는 사용자 DB 권한 없이 SQL만 읽으며 기존
       verifyAppCheck:async()=>true,setCors:()=>{}});
     const publicRes=response();await publicHandler({method:'POST',headers:{},body:{cids:['4007']}},publicRes);
     assert.equal(publicRes.code,200);assert.equal(publicRes.body.cards[0].cid,'4007');
+    await admin.query(`
+      insert into catalog.cards(cid,card_type) values(-998001,'Spell'),(998001,'Spell');
+      insert into catalog.card_localizations(cid,locale,name) values(-998001,'ja','합성 특수 카드'),(998001,'ja','합성 구판');
+      insert into catalog.artwork_sources(cid,locale,official_ciid,display_ciid)
+        values(-998001,'ja',1,null),(998001,'ja',-1,null),(998001,'ja',1,2)`);
+    try {
+      const signed=response();
+      await publicHandler({method:'POST',headers:{},body:{cids:['998001','-998001','998001']}},signed);
+      assert.equal(signed.code,200);
+      assert.deepEqual(signed.body.cards.map(c=>[c.cid,c.data.info.ja.ciid]),[['998001',[-1,2]],['-998001',[1]]]);
+      for(const [cid,ciid] of [['-998001',[1]],['998001',[-1,2]]]){
+        const responseByCid=response();
+        await handler({method:'GET',headers:{'x-api-key':'synthetic'},query:{cid,locale:'ja'}},responseByCid);
+        assert.equal(responseByCid.code,200);
+        assert.equal(responseByCid.body.cid,cid);
+        assert.deepEqual(responseByCid.body.locales.ja.ciid,ciid);
+      }
+    } finally {
+      await admin.query(`
+        delete from catalog.artwork_sources where cid in (-998001,998001);
+        delete from catalog.card_localizations where cid in (-998001,998001);
+        delete from catalog.cards where cid in (-998001,998001)`);
+    }
   } finally {await pool.end();await admin.end();}
 });
 

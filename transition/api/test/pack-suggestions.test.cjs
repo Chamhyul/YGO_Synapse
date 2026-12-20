@@ -15,6 +15,7 @@ test('팩 추천은 검색어와 자모를 바인딩해 매 요청의 수록 상
   let confirmed = true;
   const repository = createRepository({ pool: { async query(sql, params) {
     assert.match(sql, /catalog\.pack_cards/);
+    assert.match(sql, /m\.is_listed/);
     calls.push(params);
     return { rows: confirmed ? [{ name:'값 팩' }] : [] };
   } } });

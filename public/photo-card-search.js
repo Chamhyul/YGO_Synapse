@@ -540,6 +540,16 @@
         } catch (_) { return name; }
     }
 
+    function photoSelection(candidate) {
+        return {
+            cid: candidate.cid ? String(candidate.cid) : null,
+            passcode: candidate.passcode,
+            ciid: Number(candidate.ciid),
+            cardName: candidate.cardName,
+            ...(candidate.artworkKey ? { artworkKey: candidate.artworkKey } : {}),
+        };
+    }
+
     async function analyze() {
         if (!state.image || state.busy) return;
         if (!state.regions.length) {
@@ -589,13 +599,7 @@
                 region.candidates = candidates;
                 region.reviewed = false;
                 if (candidates.length) {
-                    const candidate = candidates[0];
-                    region.selected = {
-                        cid: candidate.cid ? String(candidate.cid) : null,
-                        passcode: candidate.passcode,
-                        ciid: Number(candidate.ciid),
-                        cardName: candidate.cardName,
-                    };
+                    region.selected = photoSelection(candidates[0]);
                     region.manualName = '';
                     region.status = 'matched';
                 } else {
@@ -621,7 +625,7 @@
         const host = state.root;
         const previousOptions = host.querySelector('.photo-editor-content');
         const top = previousOptions?.scrollTop || 0, left = previousOptions?.scrollLeft || 0;
-        region.selected = { cid: candidate.cid ? String(candidate.cid) : null, passcode: candidate.passcode, ciid: Number(candidate.ciid), cardName: candidate.cardName };
+        region.selected = photoSelection(candidate);
         region.manualSelectionRequest = null;
         region.manualName = ''; region.status = 'matched'; render();
         const content = host.querySelector('.photo-editor-content');
@@ -761,6 +765,10 @@
         const cid = region.selected.cid;
         dismissPhotoSearch();
         renderTargetByCid(cid);
+        // 카드 상세로 이동한 뒤에도 모바일 검색창이 그 위에 남지 않도록 닫습니다.
+        if (document.getElementById('mobile-search-overlay')?.classList.contains('active')) {
+            root.closeMobileSearch(true);
+        }
     }
 
     function addRegion() {
@@ -851,7 +859,9 @@
         closeRegistrationSheet();
         await Promise.allSettled(prepared.map(async ({ item, row, nameInput }) => {
             if (!row || !nameInput) return;
-            await fetchCardByName(nameInput, true, item.cid);
+            const number = item.artworkKey ? await root.AppBackend?.photoPrintingNumber?.(item) : null;
+            if (!row.isConnected || nameInput.value !== item.cardName) return;
+            await fetchCardByName(nameInput, true, item.cid, false, number);
             const illustration = row.querySelector('[data-field="illust"]');
             if (illustration && (item.artworkSlot || item.ciid) && root.AppBackend?.applyPhotoIllustration) {
                 root.AppBackend.applyPhotoIllustration(illustration,item);
@@ -950,7 +960,9 @@
         const noSearchCandidates = isSearch && !visibleCandidates.length
             ? '<p class="photo-candidate-empty color-text-001" role="status">카드 후보를 찾지 못했습니다.</p>' : '';
         const candidates = visibleCandidates.map((candidate, index) => {
-            const candidateSelected = selected.selected?.passcode === candidate.passcode;
+            const candidateSelected = candidate.artworkKey
+                ? selected.selected?.artworkKey === candidate.artworkKey
+                : !selected.selected?.artworkKey && selected.selected?.passcode === candidate.passcode;
             return `<div class="photo-candidate-row"><button type="button" class="photo-candidate${candidateSelected ? ' selected' : ''}" data-candidate="${index}"${candidateSelected ? ' tabindex="-1"' : ''}><span class="photo-candidate-image" ${candidate.cid ? `data-cid="${candidate.cid}" data-ciid="${candidate.ciid}"` : ''}></span><strong class="photo-ui-candidate-name">${escapeHTML(candidate.cardName)}</strong></button>${!mobileLayout && candidateSelected ? regionNavigation('photo-candidate-navigation') : ''}</div>`;
         }).join('');
         const manualSelected = selected.status === 'manual';
@@ -1031,7 +1043,8 @@
             event.preventDefault(); event.stopPropagation(); moveSelectedRegion(1);
         });
         host.querySelectorAll('.photo-candidate-image[data-cid]').forEach(holder => {
-            root.IllustrationImages?.preload(holder.dataset.cid, holder.dataset.ciid || 1).then(result => {
+            const { artworkKey } = visibleCandidates[Number(holder.closest('[data-candidate]').dataset.candidate)];
+            root.IllustrationImages?.preload(holder.dataset.cid, holder.dataset.ciid || 1, artworkKey ? { artworkKey } : {}).then(result => {
                 if (!result.url || !holder.isConnected) return;
                 const img = new Image();
                 if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(img, result.url);

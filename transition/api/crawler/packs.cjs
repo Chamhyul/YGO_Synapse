@@ -71,7 +71,7 @@ async function finishPack(pool,pack){const c=await pool.connect();try{
  select $1,$2,cid,ordinality::integer from unnest($3::integer[]) with ordinality as list(cid,ordinality)
  where cid=any($4::integer[]) on conflict(pid,locale,cid) do update set position=excluded.position
  where m.position is distinct from excluded.position`,[pack.pid,pack.locale,pack.cids,found]);
- const extra=(await c.query('select cid from catalog.pack_cards where pid=$1 and locale=$2 and not(cid=any($3::integer[])) order by cid',[pack.pid,pack.locale,pack.cids])).rows.map(r=>r.cid);
+ const extra=(await c.query('select cid from catalog.pack_cards where pid=$1 and locale=$2 and is_listed and not(cid=any($3::integer[])) order by cid',[pack.pid,pack.locale,pack.cids])).rows.map(r=>r.cid);
  await c.query('commit');return {expected:pack.cids.length,stored:found.length,missing,extra,pending:(pack.pendingCids||[]).filter(cid=>found.includes(cid))};
  }catch(e){await c.query('rollback');throw e;}finally{c.release();}}
 async function main(){

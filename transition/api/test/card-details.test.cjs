@@ -8,6 +8,8 @@ const { gunzipSync, brotliDecompressSync } = require('node:zlib');
 const { Pool } = require('pg');
 const { createRepository } = require('../repository.cjs');
 const { createServer } = require('../server.cjs');
+const { importIdentity } = require('../inventory-import.cjs');
+const inventoryState = require('../../../public/backend/inventory-state.js');
 const referenceCard = require('./fixtures/card-details-reference.cjs');
 const locales = ['ko','ja','ae','cn','en','de','fr','it','es','pt'];
 const cards = ['990001','990002','990003','14742'];
@@ -125,7 +127,7 @@ test('없는 CID는 404이며 잘못된 CID·언어는 DB 조회 없이 거부�
   const missing={calls:0};
   await assert.rejects(trace.run(missing,()=>repository.card('990099','ko')),{message:'NOT_FOUND',status:404});
   assert.equal(missing.calls,1);
-  for(const cid of ['0','-1','0990001','2147483648','invalid']){
+  for(const cid of ['0','-0','-01','0990001','-2147483649','2147483648','invalid']){
     let state;
     await assert.rejects(trace.run(state={calls:0},()=>repository.card(cid,'ko')),{message:'INVALID_QUERY'});
     assert.equal(state.calls,0);
@@ -138,6 +140,93 @@ test('없는 CID는 404이며 잘못된 CID·언어는 DB 조회 없이 거부�
   const response=await request(currentApp,'/api/v2/cards/990099?locale=ko');
   assert.equal(response.status,404); assert.equal(response.body.code,'NOT_FOUND');
   assert.equal(queryCount-before,1);
+});
+
+async function checkSignedImportAndLogin(client,repo,cards) {
+  const uid='demo-'+'d'.repeat(32);
+  await client.query("select set_config('synapse.uid',$1,true)",[uid]);
+  await client.query('insert into app.user_subjects(user_id) values($1)',[uid]);
+  await client.query("insert into app.user_profiles(user_id,nickname,registration_completed) values($1,'합성 특수판',true)",[uid]);
+  const generation=await repo.inventoryGeneration(uid);
+  const identity=importIdentity(uid,'a'.repeat(32),'b'.repeat(64));
+  const data=cards.map(card=>{
+    const v=card.variants[0];
+    return {name:card.name,no:card.printings[0].number,rare:v.rarity,illust:String(v.sourceCiid),
+      catalogRef:['v1',v.id,card.cid,v.printingId,v.artworkSourceId,v.rarityId].join(':')};
+  });
+  await repo.reserveImport(uid,identity,generation);
+  const {result}=await repo.importInventory(uid,'file',{data},identity,generation);
+  assert.deepEqual(result.importedItems.map(i=>i.cid),cards.map(c=>c.cid));
+  const view=JSON.parse(JSON.stringify(await repo.loginView(uid,'ja')));
+  const projected=inventoryState.projectedCards(inventoryState.validate(view,uid));
+  const keys=list=>list.map(c=>[c.cid,c.variants[0].id,c.variants[0].sourceCiid]);
+  assert.deepEqual(keys(projected),keys(cards));
+  for(const invalid of [0,-2147483649,2147483648,'-1']){
+    const bad=structuredClone(view);
+    for(const s of bad.catalog.sources)s[inventoryState.columns.sources.indexOf('ciid')]=invalid;
+    for(const item of bad.items)item.sourceCiid=invalid;
+    assert.throws(()=>inventoryState.validate(bad,uid));
+  }
+}
+
+test('음수 CID를 상세·등록·보유·팩·검색·가져오기·로그인에서 보존하고 CIID와 소스 ID를 구분한다',async()=>{
+  const client=await admin.connect();
+  const cids=['-2147483648','-2147483647','2147483647'];
+  const repo=createRepository({pool:{query:(...args)=>client.query(...args)},withUser:(_uid,work)=>work(client)});
+  let app;
+  try {
+    await client.query('begin');
+    await client.query(`
+      insert into catalog.cards(cid,card_type) values(-2147483648,'Spell'),(-2147483647,'Spell'),(2147483647,'Spell');
+      insert into catalog.packs(pid,locale,name,reported_card_count) values('signed-fixture','ja','합성 음수 팩',3);
+      insert into catalog.pack_cards(pid,locale,cid,position) values
+        ('signed-fixture','ja',-2147483648,1),('signed-fixture','ja',-2147483647,2),('signed-fixture','ja',2147483647,3);
+      insert into catalog.card_localizations(cid,locale,name)
+        select cid,locale,'SignedFixture'||position from catalog.pack_cards where pid='signed-fixture';
+      insert into catalog.card_printings(cid,pid,locale,number,number_status)
+        select cid,pid,locale,'SIGNED-001','known' from catalog.pack_cards where pid='signed-fixture';
+      insert into catalog.artwork_sources(cid,locale,official_ciid)
+        select cid,locale,case when cid>0 then -1 else 1 end from catalog.pack_cards where pid='signed-fixture';
+      insert into catalog.printing_variants(printing_id,rarity_id,artwork_source_id)
+        select p.id,r.id,s.id from catalog.card_printings p join catalog.artwork_sources s using(cid,locale)
+        join catalog.rarities r on r.display_code='DETAIL-A' where p.pid='signed-fixture';
+      update app.import_receipt_coverage set verified=true where singleton;
+      set local role synapse_transition_api`);
+    app=await fixtureServer(repo);
+    const response=await request(app,'/api/v2/cards/'+cids[0]+'?locale=ja');
+    assert.equal(response.status,200);
+    assert.equal(response.body.card.cid,cids[0]);
+    const registration=await repo.registrationCards({locale:'ja',cids,includeDetails:true});
+    const batches=await repo.inventoryCardBatches({locale:'ja',groups:[{index:0,cids}]});
+    const pack=await repo.packCards('signed-fixture','ja');
+    for(const cards of [registration.cards,batches.groups[0].cards,pack.cards]){
+      assert.deepEqual(cards.map(card=>card.cid),cids);
+      for(const card of cards){
+        const source=card.artworks[0].sources[0],variant=card.variants[0];
+        assert.equal(source.ciid,card.cid===cids[2]?-1:1);
+        assert.equal(variant.sourceCiid,source.ciid);
+        assert.equal(variant.artworkSourceId,source.id);
+        assert([source.id,variant.printingId,variant.id].every(id=>BigInt(id)>0n));
+      }
+    }
+    await checkSignedImportAndLogin(client,repo,registration.cards);
+    assert.equal((await repo.search(cids[0],'ja')).cards[0].cid,cids[0]);
+    assert.equal((await repo.search('','ja','0',1)).next,cids[0]);
+    for(const [q,options] of [['SignedFixture',{}],['SignedFixture',{autocomplete:true}],
+      ['SIGNED-001',{autocomplete:true,field:'number',view:'number-cards'}]]){
+      let after='0';
+      for(const cid of cids){
+        const result=await repo.search(q,'ja',after,1,options);
+        assert.deepEqual(result.cards.map(card=>card.cid),[cid]);
+        assert.equal(result.next,cid===cids[2]?null:cid);
+        after=result.next;
+      }
+    }
+  } finally {
+    if(app)await app.close();
+    await client.query('rollback');
+    client.release();
+  }
 });
 
 test('등록 상세·보유 목록은 App Check로 보호하고 이름 조회는 익명으로 제공한다',async()=>{

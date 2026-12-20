@@ -15,6 +15,26 @@ test('7열 CSV는 v1 카탈로그 참조·미매칭 표시·빈 참조를 구분
   assert.deepEqual(parsed.data.map(item => item.catalogRef), [references[0], references[1], undefined]);
   assert.throws(() => api.parseRows(api.parseCsv(api.toCsv([row], ['v2:30']))), /카탈로그 참조 형식/);
 });
+test('카탈로그 참조에서 음수 CID와 별도 일러스트 열의 음수 CIID가 왕복하며 다른 ID는 양수만 받는다', () => {
+  const refs = ['v1:30:-8:10:12:1', 'v1:31:12539:10:13:1', 'v1:1:-2147483648:2:3:4', 'v1:1:2147483647:2:3:4'];
+  const cards = refs.map((_, i) => [...row.slice(0, 5), i === 1 ? -1 : 1]);
+  for (const locations of [undefined, [{name:row[4], isDeck:true}]]) {
+    const {data} = api.parseRows(api.parseCsv(api.toCsv(cards, refs, locations)));
+    assert.deepEqual(data.map(item => item.catalogRef), refs);
+    assert.deepEqual(data.map(item => item.illust), ['1', '-1', '1', '1']);
+  }
+  for (const ref of ['v1:-1:2:3:4:5', 'v1:1:2:-3:4:5', 'v1:1:2:3:-4:5', 'v1:1:2:3:4:-5',
+    ...['0', '-0', '-01', '01', '-2147483649', '2147483648'].map(cid => 'v1:1:' + cid + ':3:4:5')]) {
+    assert.throws(() => api.parseRows(api.parseCsv(api.toCsv([row], [ref]))), {code:'INVALID_CATALOG_REFERENCE'});
+  }
+});
+test('일러스트 공란은 참조가 있는 파일에서만 그대로 보내고 기존 파일에는 1을 적용한다', () => {
+  const blank = [...row.slice(0, 5), ''];
+  const refs = ['v1:30:-8:10:12:1', 'v1:unmatched', ''];
+  const parsed = api.parseRows([[...headers, '카탈로그 참조'], ...refs.map(ref => [...blank, ref])]);
+  assert.deepEqual(parsed.data.map(item => item.illust), ['', '', '1']);
+  assert.equal(api.parseRows([headers, blank]).data[0].illust, '1');
+});
 test('UTF-8 BOM CSV 내보내기를 재입력해 수량·쉼표·인용·개행·일러스트를 보존한다', () => {
   const csv = api.toCsv([row]);
   for (const text of [csv, csv.replace(/^\uFEFF/, '')]) {

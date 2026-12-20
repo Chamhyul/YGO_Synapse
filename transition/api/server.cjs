@@ -154,7 +154,12 @@ function createServer({ config, database, authentication, repository, loadNotice
   async function published(ids) {
     if (!config.artworkReviewEnabled || !ids.length) return null;
     const { rows } = await database.pool.query(
-      'select key,source_id::text as "sourceId",sha256,overframe from artwork.published where source_id=any($1::bigint[])',
+      `select concat_ws(':',s.cid,s.locale,coalesce(s.display_ciid,s.official_ciid)) as key,
+              p.source_id::text as "sourceId",p.sha256,p.overframe
+       from artwork.published p join catalog.artwork_sources s on s.id=p.source_id
+       where p.source_id=any($1::bigint[])
+         and p.key in (concat_ws(':',s.cid,s.locale,s.official_ciid),
+                       concat_ws(':',s.cid,s.locale,coalesce(s.display_ciid,s.official_ciid)))`,
       [[...new Set(ids)]]);
     return new Map(rows.map(row=>[row.key,row]));
   }
@@ -229,7 +234,7 @@ function createServer({ config, database, authentication, repository, loadNotice
   let artworkStorage;
   const deliverArtwork = createArtworkDelivery({
     async findSource(sourceId) {
-      const { rows } = await database.pool.query('select cid,locale,official_ciid as ciid,image_ciid,image_variant from catalog.artwork_sources where id=$1', [sourceId]);
+      const { rows } = await database.pool.query('select cid,locale,coalesce(display_ciid,official_ciid) as ciid,image_ciid,image_variant from catalog.artwork_sources where id=$1', [sourceId]);
       return rows[0] && { ...rows[0], id:sourceId };
     },
     lookupAsset: async source=>assetFor(source,await published([source.id])),
@@ -365,7 +370,7 @@ function createServer({ config, database, authentication, repository, loadNotice
         const limit = Number(url.searchParams.get('limit') || (view === 'candidates' ? 10 : 50));
         return await catalogJson({success:true,...await repository.search(url.searchParams.get('q')||'',url.searchParams.get('locale')||'ko',url.searchParams.get('after')||'0',limit,{autocomplete,field:url.searchParams.get('field') ?? undefined,view,continuation,...(observed?{onTiming,traceId}:{})})});
       }
-      const card = /^\/api\/v2\/cards\/([1-9]\d{0,9})$/.exec(endpoint);
+      const card = /^\/api\/v2\/cards\/(-?[1-9]\d{0,9})$/.exec(endpoint);
       if (req.method === 'GET' && card) {
         const locale = url.searchParams.get('locale') || 'ko';
         const body = await timed('catalog_read', () => readCardDetail(card[1], locale));

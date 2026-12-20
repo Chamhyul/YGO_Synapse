@@ -29,7 +29,7 @@ function fixture(cardOverrides = {}, sessionToken = null, pathname = '/', hostna
         fetch: async (url, options) => {
             requests.push({ url, options });
             const value = url.startsWith('/api/v2/search?') ? { cards: [card], next: null }
-                : url === '/api/v2/cards/4007?locale=ko' ? { card }
+                : url === `/api/v2/cards/${card.cid}?locale=ko` ? { card }
                 : null;
             return { ok: !!value, status: value ? 200 : 401, json: async () => value || { code: 'UNAUTHORIZED' } };
         },
@@ -68,6 +68,19 @@ function matchedInventoryItem(id, location, quantity, previousRarity, variantId 
         } }),
     };
 }
+
+test('보유 카드에서 비활성 판본만 있는 번호는 자동완성과 등록용 번호 색인에서 제외한다', async () => {
+    const f = fixture({ inventoryOnly: true,
+        printings: [{ id: '10', locale: 'ko', number: 'OLD-KR001' }, { id: '11', locale: 'ko', number: 'KEEP-KR001' }],
+        variants: [{ id: '30', printingId: '10', isActive: false }, { id: '31', printingId: '11', isActive: false },
+            { id: '32', printingId: '11' }],
+    });
+    let registered;
+    f.context.ClientCache.registerCid = (cid, names, numbers) => { registered = Array.from(numbers); };
+    await f.backend.request('getCardMetadata', { cid: '4007' });
+    assert.deepEqual(Array.from(f.context.CardDataStore.allCardNumbers), ['KEEP-KR001']);
+    assert.deepEqual(registered, ['KEEP-KR001']);
+});
 
 test('기존 전역 함수를 덮어쓰지 않고 미연결 요청을 기존 서버 폴백 없이 차단한다', async () => {
     const f = fixture();
@@ -315,6 +328,36 @@ test('CSV 참조를 지원하는 서버의 v2 변경분은 미캐시 수록을 �
     assert.equal(reloaded.amount, 8);
 });
 
+test('사진 검색 및 사진 등록의 카드명 요청에서 음수 CID와 양수 CID를 함께 유지한다', async () => {
+    for(const port of ['5005','']){
+        const f=fixture({},null,'/','localhost',port);
+        const lookups=[];
+        f.context.fetch=async (url,options)=>{
+            lookups.push([url,JSON.parse(options.body).cids]);
+            return {ok:true,json:async()=>({cards:[]})};
+        };
+        await f.backend.lookupPhotoCardNames(['-8',-2,'12539',-8,0,'00','-01','2147483648','-2147483649'],port?'search':'registration');
+        assert.deepEqual(lookups,[[port?'/api/v2/photo/card-names':'/api/v2/catalog/registration',['-8','-2','12539']]]);
+    }
+});
+
+test('특수판의 API 참조는 CID와 CIID에만 음수를 허용한다', async () => {
+    const f = inventoryFixture();
+    const location = { id: 'box', name: '합성 보관함', position: 1 };
+    const items = [['-8',1,'12'],['12539',-1,'13'],['-1',1,'-14'],['0',1,'15']].map(([cid,sourceCiid,artworkSourceId],i) => ({
+        ...matchedInventoryItem('item'+i,location,1,'UR',String(30+i)),cid,sourceCiid,artworkSourceId,
+    }));
+    f.context.fetch = async url => ({ok:true,json:async()=>url==='/api/v2/bootstrap'
+        ? {profile:{userId:'synthetic-only',revision:'0'},locations:[],items:[],preferences:{}}
+        : {success:true,importedItems:items.map(item=>({cid:item.cid,name:item.name,cardNo:item.number,qty:1})),
+            inventoryDelta:{version:2,fromRevision:'0',revision:'1',locations:[location],items}}});
+    await f.loginDemo({inventoryCsvReferenceVersion:1});
+    await f.backend.request('migrateFromData',{}, {data:items.map(item=>({name:item.name,no:item.number,qty:1}))});
+    assert.deepEqual(items.map(item=>f.backend.inventoryCsvEntry(item.id).catalogRef),
+        ['v1:30:-8:10:12:1','v1:31:12539:10:13:1',undefined,undefined]);
+    assert.equal(f.backend.inventoryCsvEntry('item1').illustration,-1);
+});
+
 test('구형 가져오기 변경분은 레어도 ID를 복구하고 메타데이터가 없으면 다시 조회한다', async () => {
     const f = inventoryFixture();
     const location = { id: 'a', name: '첫 보관함', position: 1 };
@@ -559,6 +602,55 @@ test('공개 카드 조회는 같은 출처 API에서 상세 텍스트·그림 �
     assert.equal(image.status, 'loaded'); assert.equal(source, '/api/v2/artwork-sources/2.webp');
 });
 
+test('사진 검색은 캐시가 비어도 음수 CIID와 발매 지역이 모두 일치하는 원화만 읽는다', async () => {
+    const hash = '7'.repeat(64);
+    const f = fixture({ artworks: [{ id:'38', locales:['ja'], sources:[
+        { id:'2', locale:'ko', ciid:1, released:true, imageAssetHash:'8'.repeat(64) },
+        { id:'3', locale:'ja', ciid:-1, released:true, imageAssetHash:hash },
+        { id:'4', locale:'en', ciid:-1, released:false, imageAssetHash:hash },
+    ] }] });
+    const load = artworkKey => f.backend.preloadArtwork('4007', -1, { artworkKey,
+        createImage: () => ({ set src(_url) { queueMicrotask(() => this.onload()); } }) });
+    assert.equal((await load('4007:ja:-1')).url, `/api/v2/artwork-sources/3/${hash}.webp`);
+    for (const key of ['4007:ko:-1', '4007:en:-1', '4007:ja:1', '4008:ja:-1']) {
+        assert.equal((await load(key)).status, 'error');
+    }
+});
+
+test('사진 등록은 선택한 지역 원화의 수록 번호가 하나로 확정될 때만 그 번호를 사용한다', async () => {
+    const item = { cid:'4007', ciid:-1, artworkKey:'4007:ja:-1' };
+    const card = {
+        artworks:[{ id:'38', locales:['ja'], sources:[{ id:'2', locale:'ja', ciid:-1, released:true }] }],
+        printings:[{ id:'10', locale:'ja', number:'TEST-JP001' }],
+        variants:[{ id:'30', printingId:'10', rarityId:'1', artworkId:'38', artworkSourceId:'2' }],
+    };
+    const f = fixture(card);
+    assert.equal(await f.backend.photoPrintingNumber(item), 'TEST-JP001');
+    assert.equal(await f.backend.photoPrintingNumber({ ...item, artworkKey:'4007:ko:-1' }), null);
+    assert.equal(await f.backend.photoPrintingNumber({ cid:'4007', ciid:1 }), null);
+    const multi = fixture({ ...card,
+        printings:[...card.printings,{ id:'11', locale:'ja', number:'TEST-JP002' }],
+        variants:[...card.variants,{ ...card.variants[0], id:'31', printingId:'11' }],
+    });
+    assert.equal(await multi.backend.photoPrintingNumber(item), null);
+});
+
+test('팩의 원화 미리 읽기는 동일 이미지 요청을 합치고 OF와 개별 판본 주소를 보존한다', async () => {
+    const hash = 'a'.repeat(64), requests = [];
+    const f = fixture({ artworks: ['ko','ja','en'].map((locale, i) => ({
+        id: String(38+i), locales:[locale], sources: [
+            { id:String(2+i), locale, ciid:1, released:true, imageAssetHash:hash, overframe:i===2 },
+        ],
+    })) });
+    f.context.Image = class { set src(url) { requests.push(url); queueMicrotask(() => this.onload()); } };
+    const results = await f.backend.preloadCard('4007');
+    assert.equal(results.length, 3);
+    assert.equal(requests.length, 2);
+    assert.equal(results[2].overframe, true);
+    const second = await f.backend.preloadArtwork('4007', 2);
+    assert.equal(second.url, `/api/v2/artwork-sources/3/${hash}.webp`);
+});
+
 test('Supabase 일러스트 미리 로딩은 진행 중 요청을 공유하며 실패 뒤 다시 요청한다', async () => {
     const f = fixture();
     await f.backend.request('getCardMetadata', { cid: '4007' });
@@ -605,6 +697,22 @@ test('5005는 구형 연결이 없는 판본도 로컬 HD Arts 대신 운영 소
     const [[id]] = await f.backend.galleryEntries('4007');
     const image = await f.backend.preloadArtwork('4007', id, { gallery:true });
     assert.equal(image.url, '/api/v2/artwork-sources/2.webp');
+});
+
+test('상세 갤러리는 기존 이미지의 최소 공식 CIID 순으로 정렬하고 동순위에서만 지정 지역을 우선한다', async () => {
+    const a = 'a'.repeat(64), b = 'b'.repeat(64), c = 'c'.repeat(64);
+    const f = fixture({ artworks: [{ id: '38', locales: ['ko','ja','en'], sources: [
+        { id:'2', locale:'ko', ciid:2, imageAssetHash:c, released:true },
+        { id:'3', locale:'en', ciid:4, imageAssetHash:a, released:true },
+        { id:'4', locale:'ja', ciid:1, imageAssetHash:a, released:true },
+        { id:'5', locale:'ko', ciid:1, imageAssetHash:b, released:true },
+    ] }] });
+    f.context.Image = class { set src(_url) { queueMicrotask(() => this.onload()); } };
+    await f.backend.request('getCardMetadata', { cid:'4007' });
+    const ids = async () => Array.from(await f.backend.galleryEntries('4007'), ([id]) => id);
+    assert.deepEqual(await ids(), ['stored:'+b, 'stored:'+a, 'stored:'+c]);
+    f.context.UIStore.currentRegion = 'ja';
+    assert.deepEqual(await ids(), ['stored:'+a, 'stored:'+b, 'stored:'+c]);
 });
 
 test('같은 파일을 쓰는 일반판과 오버프레임은 다른 갤러리 항목으로 유지한다', async () => {
@@ -722,6 +830,23 @@ test('후보 API는 필드별 상한을 사용하고 공유 번호는 정확 조
         ['0', 'candidates', undefined, '0', '5'], ['0', 'candidates', 'number', '0', '8'],
         ['TEST-KR001', 'number-cards', 'number', '0', '100'], ['TEST-KR001', 'number-cards', 'number', '4007', '100'],
     ]);
+});
+
+test('번호 검색의 첫 페이지에서 음수 CID로 이어지고 같은 커서는 거부한다',async()=>{
+    const f=fixture();
+    Object.assign(f.context,{window:f.context,UserStore:{},document:{getElementById:()=>({})}});
+    const pages=['-8','-2','4007',null];
+    f.context.fetch=async url=>{
+        const path=new URL(url,'http://localhost').pathname;
+        return {ok:true,json:async()=>path==='/api/v2/environment'
+            ? {environment:'demo',authMode:'demo',cardSuggestionVersion:1}
+            : {cards:[],next:pages.shift()}};
+    };
+    await f.backend.initAuth();
+    await f.backend.registrationNumberCards('ABC-01',()=>true);
+    assert.equal(pages.length,0);
+    pages.push('-1','-1');
+    await assert.rejects(f.backend.registrationNumberCards('ABC-01',()=>true),/카드 번호 응답/);
 });
 
 test('구형 API에서도 자모를 이어 쓸 수 있는 카드 이름을 조회한다', async () => {
@@ -1081,6 +1206,21 @@ test('포트폴리오 체험은 저장된 세션과 무관하게 공개 카드�
     assert.equal(requests.length, 1);
     assert.equal(requests[0].options.credentials, 'omit');
     assert.equal(requests[0].options.headers.Authorization, undefined);
+});
+
+test('체험 페이지에서 캐시에 없는 음수 CID 상세는 익명으로만 조회하고 잘못된 CID는 보내지 않는다', async () => {
+    const { backend, requests } = fixture({ cid: '-8' }, 'synthetic', '/demo', 'ygosynapse.com');
+    const result = await backend.request('searchCardByName', { cid: '-8' });
+    assert.equal(result.success, true);
+    await backend.request('getCardMetadata', { cid: '-8' });
+    for (const cid of ['0', '-0', '-01', '--8', '-2147483649', '-8/inventory']) {
+        await assert.rejects(backend.request('searchCardByName', { cid }), /체험 데이터/);
+    }
+    assert.deepEqual(requests.map(r => r.url), ['/api/v2/cards/-8?locale=ko']);
+    const { options } = requests[0];
+    assert.equal(options.method, 'GET');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.headers.Authorization, undefined);
 });
 
 test('데모 사진 분석은 App Check 발급에 실패하면 전송하지 않고 성공해도 계정 인증을 제외한다', async () => {

@@ -530,6 +530,10 @@ html.is-mobile-device .owned-card__illustration-group {
   text-align: center;
 }
 
+.search-card__name:has(.search-art-toggle) {
+  grid-template-columns: minmax(36px, 1fr) minmax(0, max-content) minmax(36px, 1fr);
+}
+
 .search-card__title {
   grid-column: 2;
   grid-row: 1;
@@ -694,32 +698,11 @@ html.is-mobile-device .owned-card__illustration-group {
 
 .search-art-caption {
   display: grid;
-  grid-template-columns: 34px 78px 34px;
+  grid-template-columns: 34px max-content 34px;
   align-items: center;
   justify-content: center;
   column-gap: 15px;
   margin: 12px 0;
-}
-
-.search-art-caption-meta {
-  grid-column: 2;
-  display: grid;
-  grid-template-columns: 44px 28px;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 78px;
-}
-
-.search-art-caption-label {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  min-width: 0;
-  height: 28px;
-  padding: 0 6px;
-  line-height: 20px;
-  white-space: nowrap;
 }
 
 .search-art-caption > :is(.search-art-prev, .search-art-next) {
@@ -742,16 +725,15 @@ html.is-mobile-device .owned-card__illustration-group {
 }
 
 /* 발매 지역 안내: 외곽은 공통 오버레이, 버튼 색상은 공통 조합에서 받는다. */
-.search-art-region { position: relative; width: 28px; height: 28px; }
+.search-art-region { position: relative; grid-column: 2; }
 .search-art-region > button {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  min-width: 0;
-  min-height: 0;
-  padding: 4px;
-  border-radius: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 4px 6px;
+  white-space: nowrap;
 }
 .search-art-region > button svg { display: block; }
 
@@ -1049,4 +1031,5 @@ html.is-mobile-device .search-results__back-label {
 
 #app-page-stack:has(> #app-page-search.active),
 #app-page-search, #app-page-search > .page-transition-inner { overflow-x: visible; overflow-y: clip; }
-html.is-mobile-device #app-page-search > .page-transition-inner { min-width: 0; }
+/* 긴 일러스트 목록의 최소 너비는 썸네일 스크롤 영역 안에서만 계산한다. */
+#app-page-search > .page-transition-inner { min-width: 0; }

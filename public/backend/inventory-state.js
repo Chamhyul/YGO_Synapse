@@ -10,6 +10,7 @@
  const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v),identifier=v=>typeof v==='string'&&v.length>0&&v.length<=512;
  const nullableText=v=>v===null||typeof v==='string';
  const positive=v=>Number.isSafeInteger(v)&&v>0;
+ const catalogNumber=v=>Number.isInteger(v)&&v!==0&&v>=-2147483648&&v<=2147483647;
  const decimal=v=>typeof v==='string'&&/^(0|[1-9]\d{0,39})$/.test(v);
  function unpack(name,rows){if(!Array.isArray(rows))fail();return rows.map(row=>{if(!Array.isArray(row)||row.length!==columns[name].length)fail();return Object.fromEntries(columns[name].map((key,i)=>[key,row[i]]));});}
  function pack(name,rows){return rows.map(row=>columns[name].map(key=>row[key]??null));}
@@ -22,10 +23,10 @@
    ||!Array.isArray(view.items)||view.itemCount!==view.items.length||!Array.isArray(view.locations)||!object(view.catalog))fail();
   const locations=new Map();for(const l of view.locations){if(!object(l)||!identifier(l.id)||typeof l.name!=='string'||locations.has(l.id))fail();locations.set(l.id,l);}
   const decoded=Object.fromEntries(Object.keys(columns).map(key=>[key,unpack(key,view.catalog[key])])),cards=new Map(),printings=new Map(),sources=new Map(),rarities=new Map();
-  for(const c of decoded.cards){if(!/^[1-9]\d{0,9}$/.test(c.cid)||cards.has(c.cid)||!nullableText(c.name)||!decimal(c.revision)||(c.properties!==null&&(!Array.isArray(c.properties)||c.properties.some(p=>typeof p!=='string'))))fail();cards.set(c.cid,c);}
+  for(const c of decoded.cards){if(typeof c.cid!=='string'||!/^-?[1-9]\d{0,9}$/.test(c.cid)||!catalogNumber(Number(c.cid))||cards.has(c.cid)||!nullableText(c.name)||!decimal(c.revision)||(c.properties!==null&&(!Array.isArray(c.properties)||c.properties.some(p=>typeof p!=='string'))))fail();cards.set(c.cid,c);}
   for(const p of decoded.printings){if(!cards.has(p.cid)||!identifier(p.id)||printings.has(p.id)||!locales.includes(p.locale)||typeof p.packName!=='string'||!nullableText(p.number)||!['known','not_assigned','unverified'].includes(p.numberStatus)
     ||(p.numberStatus==='known'?!p.number:p.number!==null))fail();printings.set(p.id,p);}
-  for(const s of decoded.sources){if(!cards.has(s.cid)||!identifier(s.id)||sources.has(s.id)||!locales.includes(s.locale)||typeof s.released!=='boolean'||!positive(s.ciid)||(s.imageCiid!==null&&!positive(s.imageCiid))||!nullableText(s.imageVariant)||(s.groupId!==null&&!identifier(s.groupId)))fail();sources.set(s.id,s);}
+  for(const s of decoded.sources){if(!cards.has(s.cid)||!identifier(s.id)||sources.has(s.id)||!locales.includes(s.locale)||typeof s.released!=='boolean'||!catalogNumber(s.ciid)||(s.imageCiid!==null&&!positive(s.imageCiid))||!nullableText(s.imageVariant)||(s.groupId!==null&&!identifier(s.groupId)))fail();sources.set(s.id,s);}
   if(view.imageAssetHashes!==undefined){
    if(!object(view.imageAssetHashes))fail();
    for(const [id,hash] of Object.entries(view.imageAssetHashes)){
@@ -68,7 +69,8 @@
   const printed=byCid(decoded.printings),localized=byCid(decoded.localizations),illustrated=byCid(arts),usage=byCid(decoded.numbers),owned=byCid(view.items),rare=new Map(decoded.rarities.map(r=>[r.id,r]));
   for(const selected of decoded.cards){
    const printings=printed.get(selected.cid)||[],variants=new Map();
-   for(const item of owned.get(selected.cid)||[])if(item.variantId!=null)variants.set(item.variantId,{cid:item.cid,id:item.variantId,printingId:item.printingId,rarityId:item.rarityId,artworkId:item.artworkId,artworkSourceId:item.artworkSourceId,rarity:item.rarity,displayCode:null,sourceCiid:item.sourceCiid});
+   for(const item of owned.get(selected.cid)||[])if(item.variantId!=null)variants.set(item.variantId,{cid:item.cid,id:item.variantId,printingId:item.printingId,rarityId:item.rarityId,artworkId:item.artworkId,artworkSourceId:item.artworkSourceId,rarity:item.rarity,displayCode:null,sourceCiid:item.sourceCiid,
+    ...(item.isActive===false?{isActive:false}:{})});
    const rarityIds=new Set([...variants.values()].map(v=>v.rarityId));
    result.push({...selected,inventoryOnly:true,projectionOnly:true,localizations:localized.get(selected.cid)||[],
     printings,variants:[...variants.values()],artworks:illustrated.get(selected.cid)||[],rarities:[...rarityIds].map(id=>rare.get(id)),

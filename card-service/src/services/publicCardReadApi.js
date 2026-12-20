@@ -1,4 +1,4 @@
-const { serializePublicCard } = require('./publicCardContract');
+const { serializePublicCard, isCatalogCid } = require('./publicCardContract');
 const { createLimiter } = require('./illustrationDelivery');
 const { createPublicReadGuard } = require('./publicReadGuard');
 function createPublicCardReadHandler({ db, readCards, ...guardOptions }) {
@@ -8,7 +8,7 @@ function createPublicCardReadHandler({ db, readCards, ...guardOptions }) {
     if (!await prepare(req, res, allowCards)) return;
     const { cids, field, value } = req.body || {};
     const batch = Array.isArray(cids) && cids.length > 0 && cids.length <= 100
-      && cids.every(cid => typeof cid === 'string' && /^[1-9]\d{0,9}$/.test(cid)) && field === undefined && value === undefined;
+      && cids.every(isCatalogCid) && field === undefined && value === undefined;
     const query = cids === undefined && ['names', 'numbers'].includes(field)
       && typeof value === 'string' && value.trim().length > 0 && value.length <= 200;
     if (!batch && !query) return res.status(400).json({ success: false });

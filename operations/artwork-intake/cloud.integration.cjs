@@ -107,11 +107,11 @@ test('격리 PostgreSQL 수집부터 검수·게시·철회까지 두 API 인스
   const root=connect('postgres');
   assert.equal((await root.query('select current_database() name')).rows[0].name,'artwork_test');
   await root.query("create role synapse_transition_api login; create schema catalog; "+
-    "create table catalog.artwork_sources(id bigint primary key,cid int,locale text,official_ciid int,artwork_id bigint,image_ciid int,image_variant text);"+
+    "create table catalog.artwork_sources(id bigint primary key,cid int,locale text,official_ciid int,display_ciid int,artwork_id bigint,image_ciid int,image_variant text);"+
     "create table catalog.printing_variants(artwork_source_id bigint,is_active boolean);"+
     "create table catalog.card_localizations(cid int,locale text,name text);"+
-    "insert into catalog.artwork_sources values (1,4008,'ja',1),(2,4007,'ja',1);"+
-    "insert into catalog.printing_variants values(1,true),(2,true);"+
+    "insert into catalog.artwork_sources values (1,4008,'ja',1,2),(2,4007,'ja',1,null),(3,-1,'en',1,null),(4,4008,'ja',-1,1),(5,12539,'ja',-1,null);"+
+    "insert into catalog.printing_variants values(1,true),(2,true),(3,true),(4,true),(5,true);"+
     "grant usage on schema catalog to synapse_transition_api; grant select on catalog.artwork_sources to synapse_transition_api");
   await root.query(await fs.readFile('transition/supabase/migrations/20261218130617_artwork_review_pipeline.sql','utf8'));
   await root.query('alter role synapse_artwork_job login; alter role synapse_artwork_review login');
@@ -123,7 +123,8 @@ test('격리 PostgreSQL 수집부터 검수·게시·철회까지 두 API 인스
   const oid=createHash('sha1').update('blob '+image.length+'\0').update(image).digest('hex');
   const revision='a'.repeat(40);
   const options={pool,objects,loadCatalog:()=>loadDatabase(url('synapse_artwork_job')),
-    baseHash:await config({schemaVersion:1,index:{'4008:ja:1':{sourceId:'1',sha256:'e'.repeat(64)}}}),
+    baseHash:await config({schemaVersion:1,index:{'4008:ja:1':{sourceId:'4',sha256:'d'.repeat(64)},
+      '4008:ja:2':{sourceId:'1',sha256:'e'.repeat(64)}}}),
     sourceHash:await config({schemaVersion:1,sources:{1:{cid:'4008',locale:'ja',key:'4008:ja:1',active:true,officialCiid:1}}}),
     seedHash:await config({revision,files:{1234:{cid:'4007',oid}}}),
     request:async path=>{
@@ -132,6 +133,10 @@ test('격리 PostgreSQL 수집부터 검수·게시·철회까지 두 API 인스
       if(path.includes('-jp-n.'))return card;
       throw Error('HTTP_404');
     }};
+  const catalog=await options.loadCatalog();
+  assert.deepEqual(Object.keys(catalog.sources),['1','2']);
+  assert.equal(catalog.sources[1].key,'4008:ja:1');
+  assert.equal(catalog.sources[1].displayCiid,2);
   const results=await Promise.all([execute(options),execute(options)]);
   assert.equal(results.filter(r=>r.status==='skipped').length,1);
   assert.equal(results.find(r=>r.status!=='skipped').matched,1);

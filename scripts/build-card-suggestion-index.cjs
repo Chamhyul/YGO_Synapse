@@ -9,6 +9,7 @@ const matching = require('../public/card-name-autocomplete.js');
 const { buildPairPostings, buildJamoPostings, withJamoPostings, searchIndex, searchPools } = require('../public/card-suggestion-index-data.js');
 
 const limit = 10;
+const validCid = value => /^-?[1-9]\d{0,9}$/.test(value) && Number(value) >= -2147483648 && Number(value) <= 2147483647;
 const longHotQueries = ['kr', ...Array.from({ length: 10 }, (_, i) => 'kr' + i),
     ...Array.from({ length: 100 }, (_, i) => String(i).padStart(2, '0'))];
 
@@ -21,7 +22,7 @@ function readReleaseDates(file, type) {
     for (const row of rows) {
         const [value, cid, date] = type === 'name' ? ['', ...row] : row;
         const parsed = new Date(date + 'T00:00:00Z');
-        if (row.length !== expected.length || !/^[1-9]\d{0,9}$/.test(cid) || (type === 'number' && !value)
+        if (row.length !== expected.length || !validCid(cid) || (type === 'number' && !value)
             || !/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(parsed) || parsed.toISOString().slice(0, 10) !== date) {
             throw Error('카드 발매일 원본 행의 형식이 잘못되었습니다.');
         }
@@ -39,7 +40,7 @@ function readRows(file, type, releaseDates) {
     const candidates = new Map();
     for (const [value, rawCid, extra] of rows) {
         const cid = Number(rawCid);
-        if (typeof value !== 'string' || !value.trim() || !/^[1-9]\d{0,9}$/.test(rawCid) || cid > 2147483647 || extra !== undefined) {
+        if (typeof value !== 'string' || !value.trim() || !validCid(rawCid) || extra !== undefined) {
             throw Error('카드 추천 원본 행의 이름·번호 또는 CID 형식이 잘못되었습니다.');
         }
         const cids = candidates.get(value) ?? new Set();
@@ -218,18 +219,19 @@ function packRows(rows) {
     const columns = Buffer.allocUnsafe(rows.length * 12);
     rows.forEach(([value, , cid, date, dates], row) => {
         columns.writeInt32LE(store(value), row * 4);
-        // 여러 CID가 있는 이름은 음수로 수록판 목록의 위치를 표시합니다.
+        // 주 열의 음수는 기존처럼 목록 위치다. 음수 CID 하나도 길이 1의 목록으로 보관한다.
         let cardId = cid || 0;
-        if (Array.isArray(cid)) {
+        if (Array.isArray(cid) || cid < 0) {
             cardId = -variants.length - 1;
-            variants.push(cid.length);
-            cid.forEach((id, i) => variants.push(id, dates?.[i] || 0));
+            const ids = Array.isArray(cid) ? cid : [cid];
+            variants.push(ids.length);
+            ids.forEach((id, i) => variants.push(id, ids.length === 1 ? date || 0 : dates?.[i] || 0));
         }
         columns.writeInt32LE(cardId, (rows.length + row) * 4);
         columns.writeUInt32LE(date || 0, (rows.length * 2 + row) * 4);
     });
     const variantBytes = Buffer.allocUnsafe(variants.length * 4);
-    variants.forEach((value, i) => variantBytes.writeUInt32LE(value, i * 4));
+    variants.forEach((value, i) => variantBytes.writeInt32LE(value, i * 4));
     return { count: rows.length, stringLength, variantLength: variantBytes.length,
         bytes: [columns, Buffer.concat(strings, stringLength), variantBytes] };
 }

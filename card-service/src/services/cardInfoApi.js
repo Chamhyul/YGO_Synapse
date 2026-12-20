@@ -1,6 +1,7 @@
 'use strict';
 const { LOCALES, toStoredInfo } = require('../utils/cardSchema');
 const { failure, validOrigin } = require('./cardApiAccess');
+const { isCatalogNumber, isCatalogCid } = require('./publicCardContract');
 // 기존 이름 조회와 같은 공백·불가시 문자·NFC 정규화를 사용한다.
 const normalizeText = value => value.replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\s+/g, ' ').trim().normalize('NFC');
 const STATS = ['card_type', 'properties', 'lv', 'attribute', 'race', 'atk', 'def', 'pendulum_scale'];
@@ -10,7 +11,7 @@ function parseQuery(query = {}) {
     ['cid', 'name', 'number'].filter(k => Object.hasOwn(query, k)).length !== 1) throw failure(400, 'INVALID_QUERY');
   const field = ['cid', 'name', 'number'].find(k => Object.hasOwn(query, k));
   const value = field === 'name' ? normalizeText(query.name) : query[field].trim();
-  if (!value || query[field].length > 200 || (field === 'cid' && !/^[1-9]\d{0,9}$/.test(value)) ||
+  if (!value || query[field].length > 200 || (field === 'cid' && !isCatalogCid(value)) ||
     (query.locale !== undefined && !LOCALES.includes(query.locale)) ||
     (query.langOnly !== undefined && !['true', 'false'].includes(query.langOnly))) throw failure(400, 'INVALID_QUERY');
   return { field, value: field === 'number' ? value.toUpperCase() : value, locale: query.locale, langOnly: query.langOnly === 'true' };
@@ -42,7 +43,7 @@ function formatCard(doc, { locale, langOnly }) {
     // 언어 필드에 내부 객체가 섞여 있어도 공개하지 않는다.
     if ((selected.name !== undefined && typeof selected.name !== 'string') ||
       ['text', 'text_pen'].some(k => selected[k] !== undefined && typeof selected[k] !== 'string') ||
-      (selected.ciid !== undefined && selected.ciid !== null && (!Array.isArray(selected.ciid) || selected.ciid.some(id => !Number.isSafeInteger(id) || id < 1)))) throw failure(503, 'API_UNAVAILABLE');
+      (selected.ciid !== undefined && selected.ciid !== null && (!Array.isArray(selected.ciid) || !selected.ciid.every(isCatalogNumber)))) throw failure(503, 'API_UNAVAILABLE');
     locales[lang] = selected;
   }
   if (locale && !Object.hasOwn(locales, locale)) throw failure(404, 'CARD_LOCALE_NOT_FOUND');

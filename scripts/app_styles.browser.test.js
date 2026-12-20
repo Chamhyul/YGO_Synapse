@@ -5,6 +5,81 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium, devices } = require('playwright');
 
+test('카드 상세는 좌우 그림자를 유지하고 긴 일러스트 목록만 가로로 스크롤한다', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ reducedMotion: 'reduce' });
+        const root = path.resolve(__dirname, '../public');
+        const html = require('node:fs').readFileSync(path.join(root, 'index.html'), 'utf8');
+        await page.route('**/*', route => {
+            const url = new URL(route.request().url());
+            if (url.origin !== 'https://app.test') return route.abort();
+            if (url.pathname === '/') return route.fulfill({
+                contentType: 'text/html', body: html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ''),
+            });
+            if (!/\.(css|woff2?|png)$/.test(url.pathname)) return route.abort();
+            return route.fulfill({ path: path.join(root, url.pathname) });
+        });
+        await page.goto('https://app.test');
+        await page.addScriptTag({ path: path.join(root, 'search-illustrations.js') });
+        await page.evaluate(async () => {
+            const section = document.getElementById('app-page-search');
+            section.inert = false;
+            section.classList.add('active');
+            section.querySelector('#result-area').innerHTML =
+                '<div class="search-results__pane"><article class="search-card shadow-medium"><header class="search-card__name"></header></article></div>';
+            window.IllustrationImages = {
+                galleryEntries: async () => Array.from({ length: 31 }, (_, i) => [i + 1, new Set(['한국'])]),
+                label: String, preload: async () => ({ url: '/apple-touch-icon.png' }),
+            };
+            await SearchIllustrations.mount(section.querySelector('.search-card'), '4007', {});
+            section.querySelector('.search-art-toggle').click();
+        });
+        await page.waitForSelector('.search-art-picture img', { timeout: 3000 });
+        for (const width of [1280, 768, 390, 1280]) {
+            await page.setViewportSize({ width, height: 850 });
+            const result = await page.evaluate(() => {
+                document.documentElement.classList.toggle('is-mobile-device', innerWidth === 390);
+                const section = document.getElementById('app-page-search');
+                const card = section.querySelector('.search-card');
+                const strip = card.querySelector('.search-art-thumbs');
+                strip.scrollLeft = strip.scrollWidth;
+                return {
+                    fits: card.offsetWidth === section.clientWidth && section.scrollWidth === section.clientWidth,
+                    shadow: getComputedStyle(card).boxShadow !== 'none' &&
+                        [section.parentElement, section, section.firstElementChild].every(el => getComputedStyle(el).overflowX === 'visible'),
+                    end: strip.scrollLeft > 0 && strip.scrollLeft + strip.clientWidth === strip.scrollWidth,
+                };
+            });
+            assert.deepEqual(result, { fits: true, shadow: true, end: true }, width + 'px');
+            const region = page.getByRole('button', { name: '발매 지역', exact: true });
+            assert.equal(await region.innerText(), '발매 지역');
+            assert.equal(await region.locator('svg').count(), 1);
+            assert.ok(await region.evaluate(el => el.scrollWidth <= el.clientWidth));
+            for (const part of ['span', 'svg']) {
+                await region.locator(part).click({ timeout: 3000 });
+                assert.equal(await region.getAttribute('aria-expanded'), 'true');
+                assert.equal(await page.locator('.search-art-popup').innerText(), '한국');
+                await page.keyboard.press('Escape');
+                assert.equal(await region.getAttribute('aria-expanded'), 'false');
+            }
+            const thumbs = page.locator('.search-art-thumb');
+            for (const thumb of [thumbs.last(), thumbs.first()]) {
+                await thumb.click({ timeout: 3000 });
+                assert.equal(await thumb.getAttribute('aria-pressed'), 'true');
+                assert.equal(await page.evaluate(() => window.scrollX), 0);
+            }
+            const toggle = page.locator('.search-art-toggle');
+            await toggle.click({ timeout: 3000 });
+            assert.equal(await page.locator('.search-card-details').evaluate(el => !el.hidden), true);
+            assert.equal(await thumbs.first().isVisible(), false);
+            await toggle.click({ timeout: 3000 });
+        }
+    } finally {
+        await browser.close();
+    }
+});
+
 async function withMobileStyles(run) {
     const browser = await chromium.launch();
     try {

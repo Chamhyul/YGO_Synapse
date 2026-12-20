@@ -29,6 +29,103 @@ test('운영 매니페스트의 해시와 이미지 경로를 확인하고 지�
     /INVALID_ARTWORK_MANIFEST_ENTRY/);
 });
 
+const manifestBytes = (index, specialIndex) => Buffer.from(JSON.stringify({
+  schemaVersion:1, imageSpec:{ mimeType:'image/webp', longestSide:512 }, index, specialIndex,
+}));
+const loadLocal = (index, specialIndex) => loadArtworkAssets({ artworkLocalDirectory:'/preview' },
+  async () => manifestBytes(index, specialIndex));
+const specialEntry = (printKey, bytes, sourceId = null) => ({
+  printKey, sourceId, sha256:sha256(bytes), overframe:false,
+  object:`private/illustrations/special/${printKey}/${sha256(bytes)}.webp`,
+});
+
+test('지정 CID·CIID는 0을 제외한 정수 범위에서 허용하고 이미지 소스 ID는 양수만 허용한다', async () => {
+  const entry = { sha256:hash, overframe:false, sourceId:'12' };
+  const index = {
+    '-2147483648:en:1': { ...entry, object:artworkObjectPath(-2147483648, hash) },
+    '2147483647:ja:-2147483648': { ...entry, sourceId:13 },
+  };
+  const assets = await loadLocal(index);
+  assert.equal(assets['-2147483648:en:1'].sha256, hash);
+  assert.equal(assets['2147483647:ja:-2147483648'].sourceId, 13);
+  assert.equal(artworkObjectPath('-1', hash), `private/illustrations/v2/-1/${hash}.webp`);
+  for (const value of ['0', '-0', '+1', '-01', '1.5', '2147483648', '-2147483649', '../1']) {
+    assert.throws(() => artworkObjectPath(value, hash), /INVALID_ARTWORK_OBJECT/);
+    for (const key of [`${value}:en:1`, `1:en:${value}`]) {
+      await assert.rejects(loadLocal({ [key]:entry }), /INVALID_ARTWORK_MANIFEST_ENTRY/);
+    }
+  }
+  for (const sourceId of [-1, '0', '-2', [3], 1.5]) {
+    await assert.rejects(loadLocal({ '-1:en:1':{ ...entry, sourceId } }), /INVALID_ARTWORK_MANIFEST_ENTRY/);
+  }
+  assert.equal(parseArtworkRequest(endpoint('-1')+'.webp'), null);
+});
+
+test('특수판과 일반판을 독립적으로 전달하며 합쳐진 배포 매니페스트에서도 경로와 버전을 검증한다', async () => {
+  const original = { sha256:hash, overframe:false, sourceId:'10' };
+  const seal = Buffer.from('seal'), gift = Buffer.from('gift');
+  const special = {
+    '-1:en:1':specialEntry('special-en-SEAL-EN001', seal),
+    '12539:ja:-1':specialEntry('special-ja-HJMN-JP001', gift, '12'),
+  };
+  const assets = await loadLocal({ '12539:ja:1':original }, special);
+  const packed = manifestBytes(assets);
+  const reloaded = await loadArtworkAssets({ artworkManifestObject:`system/illustrations/v2/${sha256(packed)}.json` },
+    async () => packed);
+  assert.deepEqual(reloaded, assets);
+  const sources = new Map([
+    ['10',{ cid:'12539', locale:'ja', ciid:1 }],
+    ['11',{ cid:-1, locale:'en', ciid:1 }],
+    ['12',{ cid:12539, locale:'ja', ciid:-1 }],
+  ]);
+  const objects = new Map([
+    [artworkObjectPath(12539, hash), webp],
+    [special['-1:en:1'].object, seal],
+    [special['12539:ja:-1'].object, gift],
+  ]);
+  const options = {
+    findSource:id => sources.get(id),
+    lookupAsset:s => reloaded[[s.cid,s.locale,s.ciid].join(':')],
+    readObject:async name => { assert(objects.has(name)); return objects.get(name); },
+  };
+  const deliver = createArtworkDelivery(options);
+  for (const [sourceId, bytes] of [['10',webp], ['11',seal], ['12',gift]]) {
+    const req = { sourceId, version:sha256(bytes) };
+    assert.equal((await deliver(req)).bytes, bytes);
+    assert.equal((await deliver(req, `"${req.version}"`)).status, 304);
+  }
+  assert.equal((await deliver({ sourceId:'10', version:sha256(gift) })).status, 404);
+  assert.equal((await deliver({ sourceId:'12', version:hash })).status, 404);
+  const misbound = createArtworkDelivery({ ...options, lookupAsset:() => reloaded['12539:ja:-1'] });
+  assert.equal((await misbound({ sourceId:'10' })).status, 404);
+  sources.set('13', sources.get('12'));
+  assert.equal((await misbound({ sourceId:'13' })).status, 404);
+  const corrupt = createArtworkDelivery({ ...options, readObject:async () => webp });
+  assert.equal((await corrupt({ sourceId:'12' })).status, 503);
+  for (const sourceId of ['11','12']) {
+    const noAsset = createArtworkDelivery({
+      findSource:id => ({ ...sources.get(id), image_ciid:1, image_variant:'base' }),
+      readObject:async () => assert.fail('특수판이 일반판 호환 이미지로 연결됨'),
+    });
+    assert.equal((await noAsset({ sourceId })).status, 404);
+  }
+});
+
+test('특수판의 지역·인쇄 키·경로·해시·색인 중복 오류는 로드 시 차단한다', async () => {
+  const index = { '1:en:1':{ sha256:hash, overframe:false } };
+  const entry = specialEntry('special-en-SEAL-EN001', webp);
+  for (const special of [
+    { '2:en:1': entry }, { '-1:ja:1':entry }, { '-1:en:1':entry, '-2:en:1':entry },
+    { '-1:en:1':specialEntry('special-en-../bad',webp) },
+    { '-1:en:1':{ ...entry, object:'../'+entry.object } },
+    { '-1:en:1':{ ...entry, object:artworkObjectPath(-1, hash) } },
+    { '-1:en:1':{ ...entry, key:'-2:en:1' } },
+    { '-1:en:1':{ ...entry, sha256:sha256('wrong') } },
+    { '-1:en:1':{ ...entry, sourceId:-1 } },
+  ]) await assert.rejects(loadLocal(index, special), /INVALID_ARTWORK_MANIFEST_ENTRY/);
+  await assert.rejects(loadLocal({ '-1:en:1':index['1:en:1'] }, { '-1:en:1':entry }), /INVALID_ARTWORK_MANIFEST_ENTRY/);
+});
+
 test('정확히 연결된 지역판만 해시 경로로 제공하고 기존 지역판은 파일명을 유지한다', async () => {
   const objects = [];
   const deliver = createArtworkDelivery({

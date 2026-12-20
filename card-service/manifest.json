@@ -38,6 +38,8 @@
     "services/publicCardContract.js",
     "services/publicCardReadApi.js",
     "services/publicReadGuard.js",
+    "services/specialPhotoIndex.js",
+    "services/specialPhotoMatch.js",
     "tasks/autoCrawler.js",
     "tasks/cardIllustrations.js",
     "tasks/cardIndexes.js",

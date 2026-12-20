@@ -16,6 +16,7 @@
     function ciidValue(value) {
         const text = String(value ?? '').trim();
         if (text === '기본') return '1';
+        if (/^-[1-9]\d{0,9}$/.test(text) && Number(text) >= -2147483648) return text;
         const match = text.match(/^(\d+)(?:st|nd|rd|th)?$/i);
         return match && Number(match[1]) > 0 ? String(Number(match[1])) : '';
     }
@@ -23,6 +24,7 @@
     function label(value) {
         const id = Number(ciidValue(value));
         if (!id) return '';
+        if (id < 0) return '특별판 ' + Math.abs(id);
         if (id === 1) return '기본';
         const suffix = id % 100 >= 11 && id % 100 <= 13 ? 'th'
             : ({ 1: 'st', 2: 'nd', 3: 'rd' }[id % 10] || 'th');

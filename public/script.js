@@ -4405,7 +4405,8 @@ function applyPageCardDataToRows(data, row_or_container) {
     const locWrap = locInp ? locInp.closest('.custom-select-wrapper') : null;
 
     const illustrationIds = Array.isArray(data.illustrations)
-        ? [...new Set(data.illustrations.map(Number).filter(id => Number.isInteger(id) && id > 0))].sort((a, b) => a - b)
+        ? [...new Set(data.illustrations.map(Number).filter(id =>
+            Number.isInteger(id) && id !== 0 && id >= -2147483648 && id <= 2147483647))].sort((a, b) => a - b)
         : Array.from({ length: data.illustrationCount || 1 }, (_, i) => i + 1);
     let illustOptions = [];
 
@@ -4417,8 +4418,7 @@ function applyPageCardDataToRows(data, row_or_container) {
                 setIllustrationValue(anotherInp, '');
             }
             illustrationIds.forEach(id => {
-                let suffix = "th"; if (id % 100 < 11 || id % 100 > 13) { if (id % 10 === 1) suffix = "st"; if (id % 10 === 2) suffix = "nd"; if (id % 10 === 3) suffix = "rd"; }
-                illustOptions.push({ val: String(id), text: id === 1 ? "기본" : `${id}${suffix}` });
+                illustOptions.push({ val: String(id), text: IllustrationImages.label(id) });
             });
             illustrationWrap.dataset.options = JSON.stringify(illustOptions);
             illustrationWrap.classList.remove('single-option');
@@ -4430,7 +4430,7 @@ function applyPageCardDataToRows(data, row_or_container) {
             }
             illustrationWrap.classList.add('single-option');
             illustrationWrap.classList.remove('no-option');
-            illustrationWrap.dataset.options = JSON.stringify([{ val: String(illustrationIds[0]), text: illustrationIds[0] === 1 ? "기본" : String(illustrationIds[0]) }]);
+            illustrationWrap.dataset.options = JSON.stringify([{ val: String(illustrationIds[0]), text: IllustrationImages.label(illustrationIds[0]) }]);
         } else {
             if (anotherInp) setIllustrationValue(anotherInp, '');
             illustrationWrap.dataset.options = '[]';
@@ -8633,7 +8633,9 @@ function setIllustrationValue(input, value) {
 }
 
 function prepareCardIllustrations(container, cid, ids = []) {
-    if (!container || !IllustrationImages.normalizeKey(cid, 1)) return;
+    // 음수 CID는 카탈로그 API에서만 조회하며 구형 파일 키로 변환하지 않습니다.
+    const special = globalThis.AppBackend && /^-[1-9]\d{0,9}$/.test(String(cid)) && Number(cid) >= -2147483648;
+    if (!container || (!special && !IllustrationImages.normalizeKey(cid, 1))) return;
     container.dataset.illustrationCid = String(cid);
     const row = getRowFromInput(container);
     if (row) row.dataset.illustrationCid = String(cid);

@@ -104,6 +104,34 @@ test('Hosting은 후보와 정렬 자료를 보존한 작은 전체 열 색인�
     assert.equal(fs.readFileSync(path.join(published, 'index.html'), 'utf8'), html);
     assert.ok(config.hosting.headers.some(header => header.source === oldDirectory + '**'));
     assert.ok(config.hosting.headers.some(header => header.source === first.directory + 'startup-index'));
+
+    const replacement = path.join(directory, 'replacement');
+    writeCsv(path.join(directory, 'names.csv'), [...names, ['특별 배포판', -1]]);
+    writeCsv(path.join(directory, 'numbers.csv'), [...numbers, ['TEST-EN001', -1]]);
+    fs.writeFileSync(path.join(directory, 'release_names.csv'), 'cid,releaseDate\n-1,2025-01-01\n');
+    fs.writeFileSync(path.join(directory, 'release_numbers.csv'), 'value,cid,releaseDate\nTEST-EN001,-1,2025-01-01\n');
+    const next = build(directory, replacement);
+    const options = { root, live, configuration, fetchPublic };
+    await assert.rejects(prepareHosting({ ...options, suggestionIndex: '' }), /색인 폴더/);
+    const updated = await prepareHosting({ ...options, suggestionIndex: replacement });
+    assert.notEqual(updated.directory, first.directory);
+    const assetPath = (folder, file) => path.join(published, folder.slice(1), file);
+    assert.deepEqual(fs.readFileSync(assetPath(first.directory, 'worker.js')), asset('worker.js'));
+    const nextHtml = fs.readFileSync(path.join(published, 'index.html'), 'utf8');
+    assert.ok(nextHtml.includes(updated.directory));
+    const updatedConfig = JSON.parse(fs.readFileSync(path.join(root, 'firebase.production.generated.json')));
+    for (const folder of [first.directory, updated.directory]) {
+        assert.ok(updatedConfig.hosting.headers.some(header => header.source === folder + 'startup-index'));
+    }
+    const updatedIndex = YgoCardSuggestionIndexData.unpackBinaryIndex(
+        fs.readFileSync(assetPath(updated.directory, 'startup-index')), next.counts, true);
+    for (const field of ['names', 'numbers']) {
+        const rows = Array.from({ length: updatedIndex[field].length }, (_, i) => updatedIndex[field].at(i));
+        assert.equal(rows.find(row => row[2] === -1)?.[3], 20250101);
+    }
+    const updatedLive = { ...live, files: [...live.files, { path: updated.directory + 'worker.js' }] };
+    await assert.rejects(prepareHosting({ ...options, live: updatedLive,
+        fetchPublic: async () => new Response(nextHtml), suggestionIndex: snapshot }), /발매일/);
 });
 
 test('운영 Hosting이 0% Cloud Run 후보 리비전으로 바뀌는 배포를 차단한다', async () => {
@@ -242,6 +270,58 @@ async function readColumns(destination, manifest, expectedBytes) {
     });
     return read(new Response(file), manifest.counts, true);
 }
+
+test('음수 CID를 단일 후보와 여러 수록판에서 보존하고 양수 CID 및 날짜와 함께 조회한다', async t => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ygo-signed-cids-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const destination = path.join(directory, 'index');
+    const hosting = path.join(directory, 'hosting');
+    writeCsv(path.join(directory, 'names.csv'), [
+        ['특별 카드', -1], ['경계값 카드', -2147483648], ['공통 카드', 2147483647], ['공통 카드', -2],
+    ]);
+    writeCsv(path.join(directory, 'numbers.csv'), [
+        ['SP-001', -1], ['SP-002', -2147483648], ['SP-003', 2147483647], ['SP-003', -2],
+    ]);
+    fs.writeFileSync(path.join(directory, 'release_names.csv'),
+        'cid,releaseDate\n-1,2026-06-01\n-2,2010-03-01\n2147483647,2022-01-01\n');
+    fs.writeFileSync(path.join(directory, 'release_numbers.csv'),
+        'value,cid,releaseDate\nSP-001,-1,2026-06-01\nSP-003,-2,2010-03-01\n');
+    const manifest = build(directory, destination);
+    const columns = await readColumns(destination, manifest, manifest.bytes.indexColumns);
+    const published = prepare(destination, path.join(__dirname, '../public'), hosting);
+    const asset = file => fs.readFileSync(path.join(hosting, published.directory, file));
+    const compact = YgoCardSuggestionIndexData.unpackBinaryIndex(asset('startup-index'), manifest.counts, true);
+    const binary = YgoCardSuggestionIndexData.unpackBinaryIndex(gunzipSync(asset(manifest.indexBinary)), manifest.counts, false);
+    const priority = JSON.parse(asset('priority.json'));
+    assert.equal(prioritySuggestions(priority, '특', undefined, 5)[0].cid, '-1');
+    for (const index of [binary, columns, compact]) {
+        assert.deepEqual(searchPackedIndex('특별', undefined, 5, index),
+            [{type:'name', value:'특별 카드', cid:'-1', releaseDate:20260601}]);
+        assert.deepEqual(searchPackedIndex('SP-001', 'no', 5, index),
+            [{type:'number', value:'SP-001', cid:'-1', releaseDate:20260601}]);
+        assert.equal(searchPackedIndex('경계값', undefined, 5, index)[0].cid, '-2147483648');
+        assert.equal(searchPackedIndex('SP-002', undefined, 5, index)[0].cid, '-2147483648');
+        assert.equal(searchPackedIndex('공통', undefined, 5, index)[0].cid, undefined);
+        assert.equal(searchPackedIndex('SP-003', 'no', 5, index)[0].cid, undefined);
+        assert.deepEqual(searchPackedIndex('공통', 'name', 5, index).map(row => [row.cid,row.releaseDate]),
+            [['2147483647',20220101], ['-2',20100301]]);
+        const counted = prepareSearchCountCandidates(index, [['특별카드',[1,0]], ['sp-001',[2,0]]]);
+        assert.equal(counted.groupedNames[0].cid, '-1');
+        assert.equal(counted.numbers[0].cid, '-1');
+    }
+});
+
+test('추천 색인과 발매일 CSV는 0·비표준 표기·정수 범위 밖의 CID를 거부한다', t => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ygo-invalid-cids-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    for (const cid of ['0','-0','01','-01','+1','-2147483649','2147483648']) {
+        writeCsv(path.join(directory, 'names.csv'), [['테스트',cid]]);
+        assert.throws(() => build(directory, directory), /CID 형식/);
+        fs.writeFileSync(path.join(directory, 'release_names.csv'), 'cid,releaseDate\n' + cid + ',2025-01-01\n');
+        assert.throws(() => build(directory, directory), /발매일 원본/);
+        fs.unlinkSync(path.join(directory, 'release_names.csv'));
+    }
+});
 
 test('카드 추천 사전의 압축 자산과 조회 결과는 공통 전체 매칭과 일치한다', async t => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ygo-suggestion-index-test-'));

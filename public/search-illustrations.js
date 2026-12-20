@@ -54,11 +54,11 @@
                 ? await root.IllustrationImages.galleryEntries(cid)
                 : entries(info, await root.IllustrationImages.loadIndex(fetch, cid).catch(() => null), cid);
             if (!gallery.isConnected) return;
-            const labelArtwork = id => sample ? root.IllustrationImages.label(id) : root.IllustrationImages.galleryLabel?.(cid, id) ?? root.IllustrationImages.label(id);
+            const labelArtwork = i => `일러스트 ${i + 1} / ${items.length}`;
             const preloadArtwork = id => sample ? Promise.resolve(sample) : root.IllustrationImages.preload(cid, id, { gallery: true });
             gallery.replaceChildren();
             if (!items.length) { gallery.textContent = '표시할 수 있는 일러스트가 없습니다.'; return; }
-            gallery.innerHTML = '<div class="search-art-picture"></div><div class="search-art-caption"><button type="button" class="search-art-prev" aria-label="이전 일러스트">❮</button><div class="search-art-caption-meta"><span class="search-art-caption-label"></span><div class="search-art-region"><button type="button" class="ui-button ui-button--text color-text-000" aria-label="발매 지역" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg></button><div data-overlay-size="compact" class="search-art-popup ui-overlay__panel ui-overlay--popup color-surface-002 color-text-001 shape-rounded003" hidden></div></div></div><button type="button" class="search-art-next" aria-label="다음 일러스트">❯</button></div><div class="search-art-strip-row"><div class="search-art-thumbs" role="group" aria-label="일러스트 목록"></div></div>';
+            gallery.innerHTML = '<div class="search-art-picture"></div><div class="search-art-caption"><button type="button" class="search-art-prev" aria-label="이전 일러스트">❮</button><div class="search-art-region"><button type="button" class="ui-button ui-button--text color-text-000" aria-label="발매 지역" aria-expanded="false"><span>발매 지역</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg></button><div data-overlay-size="compact" class="search-art-popup ui-overlay__panel ui-overlay--popup color-surface-002 color-text-001 shape-rounded003" hidden></div></div><button type="button" class="search-art-next" aria-label="다음 일러스트">❯</button></div><div class="search-art-strip-row"><div class="search-art-thumbs" role="group" aria-label="일러스트 목록"></div></div>';
             for (const selector of ['.search-art-prev', '.search-art-next']) {
                 gallery.querySelector(selector).className += ' ui-button color-type001 color-disabled ui-control--disabled shape-capsule';
             }
@@ -169,7 +169,7 @@
                     else window.AppOverlays.closePopup(popup);
                 } else popup.hidden = !value;
             };
-            globe.onclick = () => showPopup(globe.getAttribute('aria-expanded') !== 'true');
+            globe.onclick = event => showPopup((mouseHover && event?.detail > 0) || globe.getAttribute('aria-expanded') !== 'true');
             region.onpointerenter = event => {
                 mouseHover = event.pointerType === 'mouse';
                 if (mouseHover) showPopup(true);
@@ -189,8 +189,8 @@
                 thumb.type = 'button';
                 thumb.className = 'search-art-thumb shape-rounded002 color-text-001';
                 thumb.dataset.artworkId = String(id);
-                thumb.setAttribute('aria-label', labelArtwork(id));
-                thumb.textContent = labelArtwork(id);
+                thumb.setAttribute('aria-label', labelArtwork(i));
+                thumb.textContent = labelArtwork(i);
                 thumb.onclick = () => select(i);
                 strip.append(thumb);
                 preloadArtwork(id).then(result => {
@@ -198,11 +198,11 @@
                     const img = document.createElement('img');
                     if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(img, result.url);
                     else img.src = result.url;
-                    img.alt = labelArtwork(id); img.draggable = false;
+                    img.alt = labelArtwork(i); img.draggable = false;
                     thumb.replaceChildren(img);
                     if (result.overframe) {
                         thumb.append(root.IllustrationImages.createOverframeChip(document));
-                        thumb.setAttribute('aria-label', `${labelArtwork(id)} 오버프레임`);
+                        thumb.setAttribute('aria-label', `${labelArtwork(i)} 오버프레임`);
                     }
                 });
                 return thumb;
@@ -213,7 +213,6 @@
                 const token = ++request;
                 const [id, released] = items[selected];
                 box.dataset.selectedArtwork = String(id);
-                gallery.querySelector('.search-art-caption-label').textContent = labelArtwork(id);
                 const regionLines = [regions.slice(0, 4), regions.slice(4)]
                     .map(group => group.filter(name => released.has(name)))
                     .filter(group => group.length);
@@ -235,7 +234,7 @@
                 const img = document.createElement('img');
                 if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(img, result.url);
                 else img.src = result.url;
-                img.alt = `${labelArtwork(id)} 일러스트`;
+                img.alt = labelArtwork(selected);
                 img.className = 'shape-rounded002';
                 picture.replaceChildren(img);
                 if (result.overframe) picture.append(root.IllustrationImages.createOverframeChip(document));

@@ -1,11 +1,12 @@
 'use strict';
 const { normalizeText } = require('../utils/text');
 const { toRuntimeInfo } = require('../utils/cardSchema');
+const { isCatalogCid } = require('./publicCardContract');
 // 순수 조회 호출자만 사용한다. 미발견 시 수집하는 기존 조정 코드는 전환하지 않는다.
 function createRemoteCardLookup(readCards) {
   const normalizeNumber = value => String(value || '').trim().toUpperCase();
   async function getCardsByCids(cids) {
-    const ids = [...new Set(cids.map(value => String(value).trim()))].filter(id => /^[1-9]\d{0,9}$/.test(id));
+    const ids = [...new Set(cids.map(value => String(value).trim()))].filter(isCatalogCid);
     const found = new Map();
     for (let offset = 0; offset < ids.length; offset += 100) {
       const cards = await readCards({ cids: ids.slice(offset, offset + 100) });

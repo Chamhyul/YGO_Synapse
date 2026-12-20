@@ -16,6 +16,7 @@ INTAKE_NETWORK="container:$pg" run_tool --entrypoint node \
   -v "$PWD/functions/services:/work/functions/services:ro" -v "$PWD/functions/templates:/work/functions/templates:ro" \
   -v "$PWD/functions/config:/work/functions/config:ro" -v "$PWD/functions/integrations:/work/functions/integrations:ro" \
   -v "$PWD/functions/scrapers:/work/functions/scrapers:ro" -v "$PWD/functions/utils:/work/functions/utils:ro" \
+  -v "$PWD/transition/prepare-artwork-manifest.cjs:/work/transition/prepare-artwork-manifest.cjs:ro" \
   -v "$PWD/transition/api:/work/transition/api:ro" -v "$PWD/transition/supabase/migrations:/work/transition/supabase/migrations:ro" \
   -v "$PWD/public:/work/public:ro" -v "$PWD/card-service/src:/work/card-service/src:ro" \
   -e NODE_PATH=/app/api/node_modules:/app/node_modules -w /work artwork-tool \

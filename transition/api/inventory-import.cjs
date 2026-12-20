@@ -19,6 +19,7 @@ function importIdentity(uid, requestId, fingerprint) {
 
 async function prepareImport(source, body, readSheet) {
   let parsed;
+  let fileRows;
   const locationKinds = new Map();
   if (source === 'sheet') {
     if (!validSheetId(body.spreadsheetId)) throw fail('INVALID_IMPORT', 400);
@@ -40,41 +41,46 @@ async function prepareImport(source, body, readSheet) {
     }
     parsed = cards.length ? validateImportData(cards, { catalogReferences:true })
       : {data:[],totalQty:0,skippedZeroCount:0,legacyQuantity:false};
+    // 검증기가 생략한 수량 0행을 제외하고, 기본값으로 채우기 전의 원본 CIID를 확인한다.
+    fileRows = parsed.skippedZeroCount ? cards.filter(item=>Number(item.qty)!==0) : cards;
   }
-  const rows = parsed.data.map(item=>{
+  const rows = parsed.data.map((item,index)=>{
     if ([item.name,item.no,item.rare,item.loc,item.illust].some(value => value.includes('\0'))) throw fail('INVALID_IMPORT', 400);
     // 기존 가져오기와 같은 일러스트 번호 정규화. 확인할 수 없는 문자열은 보존한다.
     const match = item.illust.match(/^(\d+)(?:st|nd|rd|th)?$/i);
     const illustration = item.illust === '기본' || item.illust === '0' ? '1'
       : match && Number(match[1]) > 0 ? String(Number(match[1])) : item.illust;
+    const rawCiid = item.catalogRef && String(fileRows?.[index]?.illust ?? '').trim();
     return { name:item.name, number:item.no, rarity:item.rare, illustration, location:item.loc,
-      qty:item.qty, catalogRef:item.catalogRef };
+      qty:item.qty, catalogRef:item.catalogRef,
+      ...(rawCiid && /^[1-9]\d{0,9}$/.test(rawCiid) ? { originalCiid:rawCiid } : {}) };
   });
   return { ...parsed, rows, locationKinds };
 }
 
 async function resolveImportVariants(client, rows) {
   const keys = new Map();
-  const keyFor = ({name,number,rarity,illustration,catalogRef}) => JSON.stringify([name,number,rarity,illustration,catalogRef??null]);
+  const keyFor = ({name,number,rarity,illustration,catalogRef,originalCiid}) =>
+    JSON.stringify([name,number,rarity,illustration,catalogRef??null,originalCiid??null]);
   for (const row of rows) {
     if (row.catalogRef==='v1:unmatched') continue;
     const key = keyFor(row);
     if (keys.has(key)) continue;
     const [,variant_id,cid,printing_id,artwork_source_id,rarity_id] = row.catalogRef?.split(':') ?? [];
     keys.set(key,{ordinal:keys.size,name:row.name,number:row.number,rarity:row.rarity,illustration:row.illustration,
-      variant_id,cid,printing_id,artwork_source_id,rarity_id});
+      variant_id,cid,printing_id,artwork_source_id,rarity_id,original_ciid:row.originalCiid});
   }
   if (!keys.size) return rows.map(()=>null);
   const { rows: matches } = await client.query(`
     with input as materialized (
       select * from jsonb_to_recordset($1::jsonb) as i(ordinal integer,name text,number text,rarity text,illustration text,
-        variant_id bigint,cid text,printing_id text,artwork_source_id text,rarity_id text)
+        variant_id bigint,cid text,printing_id text,artwork_source_id text,rarity_id text,original_ciid text)
     ), candidates as (
       select i.ordinal,v.id from input i
       join catalog.card_printings p on p.number=i.number
       join catalog.printing_variants v on v.printing_id=p.id and v.is_active
       join catalog.rarities r on r.id=v.rarity_id
-      join catalog.artwork_sources a on a.id=v.artwork_source_id and a.official_ciid::text=i.illustration
+      join catalog.artwork_sources a on a.id=v.artwork_source_id and coalesce(a.display_ciid,a.official_ciid)::text=i.illustration
       where i.variant_id is null and exists (select 1 from catalog.card_localizations l where l.cid=p.cid and l.name=i.name)
         and (r.display_code=i.rarity or exists (
           select 1 from catalog.rarity_labels l where l.rarity_id=r.id and (l.label=i.rarity or l.display_code=i.rarity)))
@@ -82,7 +88,12 @@ async function resolveImportVariants(client, rows) {
       select i.ordinal,v.id from input i
       join catalog.printing_variants v on v.id=i.variant_id and v.printing_id::text=i.printing_id and v.rarity_id::text=i.rarity_id
       join catalog.card_printings p on p.id=v.printing_id and p.cid::text=i.cid and coalesce(p.number,'번호 없음')=i.number
-      join catalog.artwork_sources a on a.id=v.artwork_source_id and a.id::text=i.artwork_source_id and a.official_ciid::text=i.illustration
+      join catalog.artwork_sources a on a.id=i.artwork_source_id::bigint and a.cid=p.cid
+      where (a.id=v.artwork_source_id and (coalesce(a.display_ciid,a.official_ciid)::text=i.illustration
+          or (a.official_ciid>0 and a.official_ciid::text=i.illustration)))
+        -- 구형 v1에는 교체 전 지역 소스의 공식 CIID가 기록됐다. 같은 판본의 명시된 교체만 허용한다.
+        or (v.is_manual and a.id=v.replaced_source_id and a.locale=p.locale
+          and a.official_ciid::text=i.original_ciid)
     ) select ordinal,min(id)::text as "variantId" from candidates group by ordinal having count(distinct id)=1`, [JSON.stringify([...keys.values()])]);
   const variants = new Map(matches.map(row=>[row.ordinal,row.variantId]));
   return rows.map(row=>variants.get(keys.get(keyFor(row))?.ordinal)??null);

@@ -648,6 +648,53 @@ test('변경분은 다른 카드명 원문을 분리하고 과거 영수증은 �
   assert.equal(receipt.body.result.inventoryDelta,undefined);
 }));
 
+test('구형 v1은 같은 판본에 명시한 교체 전 소스와 당시 공식 CIID가 모두 맞아야 복원한다', async () => withImportCoverage(async () => {
+  // 파일 가져오기 검사가 데모 로그인 API의 분당 한도를 소모하지 않도록 합성 계정을 준비한다.
+  const session=authentication.createDemoSession();
+  await createRepository(app.database).createDemo(session.uid);
+  const {rows:[v]}=await admin.query(`select v.id,v.printing_id,v.rarity_id,v.artwork_source_id,p.cid
+    from catalog.printing_variants v join catalog.card_printings p on p.id=v.printing_id where p.pid='3301004'`);
+  const {rows:[other,current]}=await admin.query(`select id from catalog.artwork_sources
+    where cid=$1 and locale='ko' and official_ciid in (1,2) order by official_ciid`,[v.cid]);
+  const ref=({id,cid,printing_id,artwork_source_id,rarity_id}=v)=>
+    ['v1',id,cid,printing_id,artwork_source_id,rarity_id].join(':');
+  const old={name:'쌍둥이 자매 엘프',no:'번호 없음',rare:'N',illust:'1',qty:2,catalogRef:ref()};
+  const change=fields=>({catalogRef:ref({...v,...fields})});
+  try {
+    await admin.query('update catalog.artwork_sources set display_ciid=4 where id=$1',[v.artwork_source_id]);
+    await admin.query(`update catalog.printing_variants set is_manual=true,
+      replaced_source_id=artwork_source_id,artwork_source_id=$2 where id=$1`,[v.id,current.id]);
+    const rejected=[
+      {illust:'2'},{illust:'4'},{illust:''},{illust:'0'},{illust:'기본'},{illust:'1st'},
+      {no:'PC1-001'},change({id:'9999999'}),change({cid:4007}),change({printing_id:'9999999'}),
+      change({rarity_id:2}),change({artwork_source_id:other.id}),change({artwork_source_id:current.id}),
+      {catalogRef:undefined},
+    ];
+    const data=[{...old,loc:'제외',qty:0},{...old,loc:'교체 전'},
+      {...old,...change({artwork_source_id:current.id}),illust:'2',loc:'교체 후'},
+      ...rejected.map((fields,n)=>({...old,...fields,loc:'미확정 '+n}))];
+    const body={importRequestId:randomUUID().replaceAll('-',''),data};
+    const saved=await post(session,importRoute('file',body,'0')+'&inventoryView=delta-v2',body);
+    assert.equal(saved.status,200,JSON.stringify(saved.body));
+    const items=saved.body.inventoryDelta.items;
+    assert.equal(items.length,data.length-1);
+    for(const loc of ['교체 전','교체 후']){
+      const item=items.find(row=>row.locationName===loc);
+      assert.deepEqual([item.variantId,item.artworkSourceId,item.sourceCiid,item.quantity],[v.id,current.id,2,'2']);
+      assert.equal(item.importDetails.illustration,loc==='교체 전'?'1':'2');
+    }
+    for(const [n,fields] of rejected.entries()){
+      const item=items.find(row=>row.locationName==='미확정 '+n);
+      assert.equal(item.variantId,null,JSON.stringify(fields));
+      assert.equal(item.importDetails.name,old.name);
+    }
+  } finally {
+    await admin.query(`update catalog.printing_variants set is_manual=false,replaced_source_id=null,
+      artwork_source_id=$2 where id=$1`,[v.id,v.artwork_source_id]);
+    await admin.query('update catalog.artwork_sources set display_ciid=null where id=$1',[v.artwork_source_id]);
+  }
+}));
+
 test('카탈로그 참조는 무번호 수록과 겹친 번호를 복원하며 어긋난 ID와 미매칭 원문은 분리한다', async () => withImportCoverage(async () => {
   const session=await demo();
   const {rows:variants}=await admin.query(`select v.id::text as variant,p.cid::text,p.id::text as printing,
@@ -943,6 +990,21 @@ test('자동완성은 관련도순으로 후보를 줄인 뒤 같은 등급에�
     await admin.query('delete from catalog.cards where cid=any($1::integer[])',[cids]);
   }
 });
+// 인쇄 번호 검색은 활성 판본이 있는 수록만 대상으로 한다.
+async function addSearchVariants(pid) {
+  await admin.query(`insert into catalog.artwork_sources(cid,locale,official_ciid)
+    select distinct cid,locale,1 from catalog.card_printings where pid=$1 on conflict do nothing`,[pid]);
+  await admin.query(`insert into catalog.printing_variants(printing_id,rarity_id,artwork_source_id)
+    select p.id,(select min(id) from catalog.rarities),s.id
+    from catalog.card_printings p join catalog.artwork_sources s using(cid,locale)
+    where p.pid=$1 and not exists(select from catalog.printing_variants v where v.printing_id=p.id)`,[pid]);
+}
+async function removeSearchVariants(pid) {
+  await admin.query(`delete from catalog.printing_variants v using catalog.card_printings p
+    where p.pid=$1 and p.id=v.printing_id`,[pid]);
+  await admin.query(`delete from catalog.artwork_sources s using catalog.card_printings p
+    where p.pid=$1 and p.cid=s.cid and p.locale=s.locale`,[pid]);
+}
 test('한 글자 자동완성은 높은 CID의 상위 일치와 낮은 CID 범위 밖의 후보를 모두 보존한다',async()=>{
   const first=905000, last=905650, pid='rank-stages-fixture';
   try {
@@ -953,6 +1015,7 @@ test('한 글자 자동완성은 높은 CID의 상위 일치와 낮은 CID 범�
     await admin.query(`insert into catalog.card_printings(cid,pid,locale,number,number_status)
       select cid,$1,'ko',number,'known' from unnest($2::integer[],$3::text[]) as rows(cid,number)`,
       [pid,[...cids,last],['LOW!','HIGH!','!PREFIX','!','DUP!']]);
+    await addSearchVariants(pid);
     const route='/api/v2/search?'+new URLSearchParams({q:'!',limit:3,mode:'autocomplete',field:'number'});
     const result=await request(route);
     assert.equal(result.status,200);
@@ -965,11 +1028,13 @@ test('한 글자 자동완성은 높은 CID의 상위 일치와 낮은 CID 범�
     await admin.query(`insert into catalog.card_printings(cid,pid,locale,number,number_status)
       values($1,$3,'ko','9','known'),($2,$3,'ko','9PREFIX','known'),($4,$3,'ko','９PREFIX','known')`,
       [last,last-1,pid,first]);
+    await addSearchVariants(pid);
     const digit=await request('/api/v2/search?'+new URLSearchParams({q:'9',limit:2,mode:'autocomplete',field:'number'}));
     assert.equal(digit.status,200);
     assert.deepEqual(digit.body.cards.map(card=>card.cid),[last,last-1].map(String));
     assert.deepEqual(digit.body.cards.map(card=>card.matchedNumbers),[['9'],['9PREFIX']]);
   } finally {
+    await removeSearchVariants(pid);
     await admin.query('delete from catalog.card_printings where pid=$1',[pid]);
     await admin.query('delete from catalog.pack_cards where pid=$1',[pid]);
     await admin.query('delete from catalog.packs where pid=$1',[pid]);
@@ -1033,6 +1098,7 @@ test('추천은 이름·번호 후보를 공통 정렬한 뒤 제한하고 정�
     await admin.query(`insert into catalog.card_printings(cid,pid,locale,number,number_status)
       select cid,$1,'ko',number,'known' from unnest($2::integer[],$3::text[]) as rows(cid,number)`,
       [pid,...[0,1].map(index => numberRows.map(row => row[index]))]);
+    await addSearchVariants(pid);
 
     for (const [q, field, candidates] of [
       ['정 렬견본(가나)'.normalize('NFD'), 'name', names],
@@ -1075,6 +1141,7 @@ test('추천은 이름·번호 후보를 공통 정렬한 뒤 제한하고 정�
     assert.equal((await search({q:'ZQ-X',limit:26})).status, 400);
     assert.equal((await search({q:'ZQ-X',view:'number-cards'})).status, 400);
   } finally {
+    await removeSearchVariants(pid);
     await admin.query('delete from catalog.card_printings where pid=$1', [pid]);
     await admin.query('delete from catalog.pack_cards where pid=$1', [pid]);
     await admin.query('delete from catalog.packs where pid=$1', [pid]);
@@ -1124,10 +1191,17 @@ test('unnumbered cards can be owned independently and old inactive variants rema
   const variants=blue.variants.filter(v=>blue.printings.some(p=>p.id===v.printingId&&p.number===null));assert.equal(variants.length,2);
   for(const variant of variants)assert.equal((await command(a,{action:'add',variantId:variant.id,locationId:a.locations[0].id,quantity:1})).status,200);
   await admin.query('update catalog.printing_variants set is_active=false where id=$1',[variants[0].id]);
-  assert.equal((await command(a,{action:'add',variantId:variants[0].id,locationId:a.locations[0].id,quantity:1})).status,409);
-  const current=(await request('/api/v2/bootstrap',{token:a.token})).body;
-  const old=current.items.find(i=>i.variantId===variants[0].id);assert.equal(old.isActive,false);
-  assert.equal((await command(a,{action:'move',itemId:old.id,locationId:a.locations[1].id,quantity:1})).status,200);
+  try {
+    assert.equal((await command(a,{action:'add',variantId:variants[0].id,locationId:a.locations[0].id,quantity:1})).status,409);
+    const current=(await request('/api/v2/bootstrap',{token:a.token})).body;
+    const old=current.items.find(i=>i.variantId===variants[0].id);assert.equal(old.isActive,false);
+    const moved=await command(a,{action:'move',itemId:old.id,locationId:a.locations[1].id,quantity:1});
+    assert.equal(moved.status,200);
+    const target=moved.body.changed.find(i=>i.variantId===old.variantId && i.locationId===a.locations[1].id);
+    assert.equal((await command(a,{action:'discard',itemId:target.id,quantity:1})).status,200);
+  } finally {
+    await admin.query('update catalog.printing_variants set is_active=true where id=$1',[variants[0].id]);
+  }
 });
 test('unresolved legacy item can move and discard without guessing its printing',async()=>{
   const row=(await admin.query(`insert into app.inventory_items(user_id,location_id,quantity,unresolved_details) values($1,$2,2,$3) returning id`,

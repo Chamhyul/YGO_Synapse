@@ -24,7 +24,9 @@ test('실제 HTTP 카드 조회는 중복 CID를 제거하고 미발견을 빈 �
   assert.deepEqual(cards.map(c => c.cid), ['42']);
   assert.equal(cards[0].data.internalAudit, undefined);
   assert.deepEqual(cards[0].data.raritiesByNo, { 'TEST-001': ['N'] });
-  assert.deepEqual((await (await request('/v1/cards/read', { cids: ['99'] })).json()).cards, []);
+  assert.deepEqual((await (await request('/v1/cards/read', { cids: ['99','-2147483648'] })).json()).cards, []);
+  for(const cid of ['0','-0','-01','-2147483649','2147483648'])
+    assert.equal((await request('/v1/cards/read', { cids: [cid] })).status,400);
   assert.equal((await (await request('/v1/cards/read', { field: 'names', value: '같은 이름', limit: 2 })).json()).cards.length, 2);
 });
 test('인증 없는 조회·임의 컬렉션·잘못된 요청·쓰기 경로를 거부한다', async t => {

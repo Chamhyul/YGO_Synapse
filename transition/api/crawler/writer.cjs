@@ -2,6 +2,9 @@
 const {clean}=require('./parser.cjs');
 const {pendingReleases}=require('./release.cjs');
 const {correctPrintingNumber}=require('./number-corrections.cjs');
+// 공식 목록의 누락 여부는 수집기가 관리하는 양수 원천의 인쇄에만 적용한다.
+const managedVariantSql=`p.cid>0 and not v.is_manual and exists(
+ select from catalog.artwork_sources s where s.id=v.artwork_source_id and s.official_ciid>0)`;
 function corrected(snapshot,corrections){
  const value=structuredClone({...snapshot,files:undefined});
  for(const page of value.pages)for(const row of [...page.rows,...(page.pendingRows||[])]){
@@ -65,6 +68,17 @@ async function writeSnapshot(pool,snapshot,{verify=false}={}){
    sourceIds.set(page.locale+':'+ciid,source.id);
   }
   if(corrections.some(c=>c.operation==='map_artwork'))throw Error('ARTWORK_MAPPING_REQUIRES_MANUAL_SOURCE_EDIT');
+  // 같은 인쇄·레어도의 지정된 원본만 숨기거나 교체한다. 추가 선택은 원본 수집을 막지 않는다.
+  const overrides=(await client.query(`select v.printing_id,v.rarity_id,v.artwork_source_id,v.is_active,v.replaced_source_id
+   from catalog.printing_variants v join catalog.card_printings p on p.id=v.printing_id
+   where p.cid=$1 and p.locale=any($2::text[]) and v.is_manual and (not v.is_active or v.replaced_source_id is not null)`,
+   [value.cid,value.pages.map(p=>p.locale)])).rows;
+  const hidden=new Set(),replaced=new Map();
+  for(const row of overrides){
+   const prefix=row.printing_id+':'+row.rarity_id+':';
+   if(!row.is_active)hidden.add(prefix+row.artwork_source_id);
+   else replaced.set(prefix+row.replaced_source_id,row.artwork_source_id);
+  }
   let count=0;const expected=new Set();
   const rareCache=new Map();
   for(const page of value.pages){
@@ -75,7 +89,7 @@ async function writeSnapshot(pool,snapshot,{verify=false}={}){
    // 미발매 불완전 팩의 기존 확정 조합은 보존한다. 결측 정보로 기존 정보를 지우지 않는다.
    const pendingPids=[...new Set((page.pendingRows||[]).map(r=>r.pid))];
    if(pendingPids.length){
-    const preserved=(await client.query(`select p.pid,p.locale,p.number,p.number_status,v.rarity_id::text,v.artwork_source_id::text from catalog.printing_variants v join catalog.card_printings p on p.id=v.printing_id where p.cid=$1 and p.locale=$2 and p.pid=any($3::text[]) and v.is_active`,[value.cid,page.locale,pendingPids])).rows;
+    const preserved=(await client.query(`select p.pid,p.locale,p.number,p.number_status,v.rarity_id::text,v.artwork_source_id::text from catalog.printing_variants v join catalog.card_printings p on p.id=v.printing_id where p.cid=$1 and p.locale=$2 and p.pid=any($3::text[]) and v.is_active and ${managedVariantSql}`,[value.cid,page.locale,pendingPids])).rows;
     for(const r of preserved)expected.add(JSON.stringify([r.pid,r.locale,r.number,r.number_status,r.rarity_id,r.artwork_source_id]));
    }
    const printingCache=new Map();
@@ -114,17 +128,23 @@ async function writeSnapshot(pool,snapshot,{verify=false}={}){
      rareCache.set(rkey,rarityId);
     }
     const sourceId=sourceIds.get(row.locale+':'+row.ciid);if(!sourceId)throw Error('CRAWL_ARTWORK_UNRESOLVED');
-    expected.add(JSON.stringify([row.pid,row.locale,row.number,row.numberStatus,String(rarityId),String(sourceId)]));
+    const key=printingId+':'+rarityId+':'+sourceId;
+    const replacementId=replaced.get(key);
+    count++;
+    if(!replacementId&&hidden.has(key))continue;
+    expected.add(JSON.stringify([row.pid,row.locale,row.number,row.numberStatus,String(rarityId),String(replacementId??sourceId)]));
+    if(replacementId)continue;
     printingIds.push(printingId);rarityIds.push(rarityId);artworkSourceIds.push(sourceId);
     await write(`insert into catalog.printing_variants as v(printing_id,rarity_id,artwork_source_id,is_active)
      select $1,$2,$3,true where not exists(select from catalog.printing_variants
       where printing_id=$1 and rarity_id=$2 and artwork_source_id=$3 and is_active)
-     on conflict(printing_id,rarity_id,artwork_source_id) do update set is_active=true where not v.is_active`,
-     [printingId,rarityId,sourceId]);count++;
+     on conflict(printing_id,rarity_id,artwork_source_id) do update set is_active=true where not v.is_active and not v.is_manual`,
+     [printingId,rarityId,sourceId]);
    }
    // 공식 확인에서 빠진 활성 조합만 비활성화하고 미발매 팩은 보존한다.
    await write(`update catalog.printing_variants v set is_active=false from catalog.card_printings p
     where p.id=v.printing_id and p.cid=$1 and p.locale=$2 and v.is_active and not(p.pid=any($3::text[]))
+     and ${managedVariantSql}
      and not exists(select from unnest($4::bigint[],$5::integer[],$6::bigint[]) as keep(printing_id,rarity_id,artwork_source_id)
       where (keep.printing_id,keep.rarity_id,keep.artwork_source_id)=(v.printing_id,v.rarity_id,v.artwork_source_id))`,
     [value.cid,page.locale,pendingPids,printingIds,rarityIds,artworkSourceIds]);
@@ -132,8 +152,15 @@ async function writeSnapshot(pool,snapshot,{verify=false}={}){
   if(!cardWrite.rowCount&&relatedChange){
    await client.query('update catalog.cards set revision=revision+1,updated_at=now() where cid=$1',[value.cid]);
   }
-  if(verify){const actual=(await client.query(`select p.pid,p.locale,p.number,p.number_status,v.rarity_id::text,v.artwork_source_id::text from catalog.printing_variants v join catalog.card_printings p on p.id=v.printing_id where p.cid=$1 and p.locale=any($2::text[]) and v.is_active`,[value.cid,value.pages.map(p=>p.locale)])).rows;
-   const keys=new Set(actual.map(r=>JSON.stringify([r.pid,r.locale,r.number,r.number_status,r.rarity_id,r.artwork_source_id])));
+  if(verify){const actual=(await client.query(`select p.pid,p.locale,p.number,p.number_status,v.rarity_id::text,v.artwork_source_id::text,
+    (${managedVariantSql}) as managed from catalog.printing_variants v join catalog.card_printings p on p.id=v.printing_id
+    where p.cid=$1 and p.locale=any($2::text[]) and v.is_active`,[value.cid,value.pages.map(p=>p.locale)])).rows;
+   const keys=new Set();
+   for(const r of actual){
+    const key=JSON.stringify([r.pid,r.locale,r.number,r.number_status,r.rarity_id,r.artwork_source_id]);
+    // 수동 인쇄가 공식 목록에 등장한 경우에도 기존 행으로 검증한다.
+    if(r.managed||expected.has(key))keys.add(key);
+   }
    if(keys.size!==expected.size||[...expected].some(k=>!keys.has(k)))throw Error('STORED_VARIANT_VERIFICATION_FAILED');}
   await client.query('commit');return {cid:value.cid,locales:value.pages.length,sourceRows:count,storedVariants:expected.size,officialSources:sourceIds.size,corrections:corrections.length,verified:verify,pendingReleases:pendingReleases(value)};
  }catch(error){await client.query('rollback');throw error;}finally{client.release();}

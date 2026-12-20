@@ -1,4 +1,4 @@
-const { validatePublicCards } = require('./publicCardContract');
+const { validatePublicCards, isCatalogCid } = require('./publicCardContract');
 const { db } = require('../config/firebase');
 const { normalizeText } = require('../utils/common');
 const { toRuntimeInfo } = require('../utils/cardSchema');
@@ -57,7 +57,7 @@ async function getCardByCid(cid) {
   if (!id || id.includes('/')) return null;
   if (sqlReader()) return (await getCardsByCids([id]))[0] || null;
   if (isLocal()) {
-    if (!/^[1-9]\d{0,9}$/.test(id)) return null;
+    if (!isCatalogCid(id)) return null;
     return (await getCardsByCids([id]))[0] || null;
   }
   const cached = documents.get(id);

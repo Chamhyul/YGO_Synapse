@@ -91,7 +91,12 @@ test('잘못된 파일/UTF-8/빈 수량을 거부하고 0장 제외는 실행 �
 test('참조 파일은 지원 서버에서만 제출하며 구형 파일은 계속 선택할 수 있다',async()=>{
   let sent;
   const f=fixture({callApi:async(_action,_params,payload)=>{sent=payload;return done;}});
-  const backup=require('../public/data-transfer').toCsv([['가상 카드','번호 없음','SE',4,'검증용 장소','2']],['v1:10:42:13:8:4']);
+  const refs=['v1:10:42:13:8:4','v1:30:-8:10:12:1','v1:31:12539:10:13:1'];
+  const backup=require('../public/data-transfer').toCsv([
+    ['가상 카드','번호 없음','SE',4,'검증용 장소','2'],
+    ['특수판','TEST-01','SE',1,'검증용 장소','1'],
+    ['구판','TEST-02','SE',1,'검증용 장소','-1'],
+  ],refs) + '\r\n"공란","TEST-03","SE","1","검증용 장소","","v1:32:42:10:14:1"';
   f.context.openMigrationModal('file');
   await f.choose(backup);
   assert.equal(f.element('migration-exec-btn').disabled,true);
@@ -101,7 +106,8 @@ test('참조 파일은 지원 서버에서만 제출하며 구형 파일은 계�
   f.context.AppBackend={id:'supabase',capabilities:{inventoryCsvReferences:true}};
   await f.choose(backup);
   await f.context.executeMigration();
-  assert.equal(sent.data[0].catalogRef,'v1:10:42:13:8:4');
+  assert.deepEqual(sent.data.map(item=>item.catalogRef),[...refs,'v1:32:42:10:14:1']);
+  assert.deepEqual(sent.data.map(item=>item.illust),['2','1','-1','']);
 });
 test('이전 링크·탭·계정 응답으로 가져오기 버튼이 활성화되지 않는다', async () => {
   let resolve; const f = fixture({ callApi: () => new Promise(done => { resolve = done; }) });

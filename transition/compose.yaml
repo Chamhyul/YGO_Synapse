@@ -91,6 +91,10 @@ services:
       - ./supabase/migrations/20261216054500_location_update_grants.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzzz-02-location-grants.sql:ro
       - ./supabase/migrations/20261217152000_support_inquiries.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzzz-03-inquiries.sql:ro
       - ./supabase/migrations/20261218130617_artwork_review_pipeline.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzzz-04-artwork.sql:ro
+      - ./supabase/migrations/20261220020300_signed_card_artwork_ids.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzzz-05-signed-artwork.sql:ro
+      - ./supabase/migrations/20261220020800_artwork_display_links.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzzz-06-artwork-display.sql:ro
+      - ./supabase/migrations/20261220022000_manual_printing_replacements.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzzz-07-manual-replacements.sql:ro
+      - ./supabase/migrations/20261220031900_catalog_pack_membership_visibility.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzzz-08-membership-visibility.sql:ro
     tmpfs: [/var/lib/postgresql/data]
     networks: [isolated]
     healthcheck:
@@ -101,7 +105,7 @@ services:
   tests:
     image: ${TRANSITION_TEST_IMAGE:-ygo-synapse:sql-transition}
     profiles: [test]
-    command: [node, --test, --test-concurrency=1, test/integration.test.cjs, test/login-bootstrap.test.cjs, test/login-view.integration.cjs, test/login-read-batch.integration.cjs, test/membership-verification.test.cjs, test/inventory-native.test.cjs, test/inventory-batches.test.cjs, test/inventory-batches.integration.cjs, test/local-preview.test.cjs, test/pack-gzip.test.cjs, test/pack-suggestions.test.cjs, test/packs.test.cjs, test/automatic.test.cjs, test/full.test.cjs, test/pack-release-dates.integration.cjs, test/preview-inventory-db.test.cjs, test/catalog-responses.test.cjs, test/search-index.test.cjs, test/card-details.test.cjs, test/consent-versions.test.cjs, test/preview-origins.test.cjs, test/startup.test.cjs, test/artwork-delivery.test.cjs]
+    command: [node, --test, --test-concurrency=1, test/integration.test.cjs, test/login-bootstrap.test.cjs, test/login-view.integration.cjs, test/login-read-batch.integration.cjs, test/membership-verification.test.cjs, test/inventory-native.test.cjs, test/inventory-batches.test.cjs, test/inventory-batches.integration.cjs, test/local-preview.test.cjs, test/pack-gzip.test.cjs, test/pack-suggestions.test.cjs, test/packs.test.cjs, test/automatic.test.cjs, test/full.test.cjs, test/pack-release-dates.integration.cjs, test/signed-card-ids.integration.cjs, test/preview-inventory-db.test.cjs, test/catalog-responses.test.cjs, test/search-index.test.cjs, test/card-details.test.cjs, test/consent-versions.test.cjs, test/preview-origins.test.cjs, test/startup.test.cjs, test/artwork-delivery.test.cjs]
     environment:
       TRANSITION_ENV: test
       TRANSITION_AUTH_MODE: demo

@@ -65,6 +65,43 @@ test('CID 전체의 활성 지역만 집계하고 기존 연결로 발매 지역
   assert.equal(plan(false,next).jobs[b.key].singleRegion,true);
 });
 
+test('공식 수집은 음수 CID 및 원천 CIID를 배제하고 표시 번호로 연결된 양수 판본을 보호한다',()=>{
+  const current={...source('6412'),displayCiid:2};
+  const catalog=snapshot({1:current,2:{...source('6412','ja',-1),displayCiid:1},
+    3:source('-1','en'),4:source('12539','ja',-1)});
+  const asset={sourceId:'1',sha256:'b'.repeat(64)};
+  const plan=index=>reconcile({catalog,baseline:catalog,manifest:{schemaVersion:1,index},now:10});
+  const old={sourceId:'2',sha256:'a'.repeat(64)};
+  const displayed='6412:ja:2';
+  assert.deepEqual(plan({[current.key]:old,[displayed]:asset}).counts,
+    {active:1,protected:1,new:0,missing:0,changed:0});
+  assert.equal(plan({[current.key]:asset}).counts.protected,1);
+  assert.equal(plan({[current.key]:old}).counts.missing,1);
+  assert.equal(plan({[current.key]:{...old,sourceId:null}}).counts.missing,1);
+  assert.equal(plan({[current.key]:old,[displayed]:old}).counts.changed,1);
+  assert.equal(plan({[current.key]:{...asset,provider:'user-supplied'},[displayed]:old}).counts.protected,1);
+  for (const invalid of [source('0'),source('6412','ja',0),source('-2147483649'),
+    source('2147483648'),source('6412','ja',-2147483649),{...source('6400'),displayCiid:0},
+    {...source('6412','ja',3),displayCiid:2}]) {
+    assert.throws(()=>reconcile({catalog:snapshot({1:current,2:invalid}),baseline,manifest}),/IDENTITY/);
+  }
+});
+
+test('표시 번호 변경 후에도 공식 원천 번호로 이미지를 조회하고 같은 작업의 검수 상태를 보존한다',()=>{
+  const row=source('7901'), base=snapshot({1:row});
+  const plan=(current,previous)=>reconcile({catalog:snapshot({1:current}),baseline:base,manifest,previous,now:10});
+  const previous=plan(row);
+  previous.jobs[row.key].match={status:'matched'};
+  previous.jobs[row.key].attempts=3;
+  const jobs=plan({...row,displayCiid:2},previous).jobs;
+  assert.deepEqual(Object.keys(jobs),[row.key]);
+  assert.equal(jobs[row.key].ciid,1);
+  assert.equal(jobs[row.key].displayCiid,2);
+  assert.equal(jobs[row.key].match.status,'matched');
+  assert.equal(jobs[row.key].attempts,3);
+  assert.equal(plan(row,{version:1,jobs}).jobs[row.key].displayCiid,undefined);
+});
+
 test('실제 배포 파일 누락·내용 불일치를 기록하고 복구 후 제외하며 원본을 수정하지 않는다', async t => {
   const args = await setup(t);
   const bytes = await pic('red'), sha = sha256(bytes);
@@ -259,14 +296,16 @@ test('DB 입력은 읽기 전용 트랜잭션으로 활성 판본을 읽고 기�
     async connect() {}
     async query(sql) {
       calls.push(sql);
-      return {rows:[{id:'51',cid:'4007',locale:'ja',official_ciid:9,artwork_id:'41',image_ciid:2,image_variant:'jp'}]};
+      return {rows:[{id:'51',cid:'4007',locale:'ja',official_ciid:9,display_ciid:2,artwork_id:'41',image_ciid:2,image_variant:'jp'}]};
     }
     async end() { calls.push('end'); }
   }
   const snapshot=await loadDatabase('test',FakeClient);
   assert.equal(calls[0],'begin read only');
   assert.match(calls[1],/from catalog.artwork_sources.*catalog.printing_variants.*v.is_active/);
+  assert.match(calls[1],/s\.cid > 0 and s\.official_ciid > 0/);
   assert.deepEqual(calls.slice(2),['rollback','end']);
   assert.equal(snapshot.sources['51'].legacyObject,'private/illustrations/4007_2_jp.webp');
   assert.equal(snapshot.sources['51'].key,'4007:ja:9');
+  assert.equal(snapshot.sources['51'].displayCiid,2);
 });

@@ -37,7 +37,7 @@
       directory = snapshot.directory;
       manifest = Promise.resolve(snapshot.manifest);
     }
-    const worker = new Worker(local ? '/card-suggestion-worker.js?v=20261209-worker-version-check' : directory + 'worker.js');
+    const worker = new Worker(local ? '/card-suggestion-worker.js?v=20261220-signed-cid' : directory + 'worker.js');
     worker.postMessage({ type: 'prefetch' });
     const priority = local
       ? fetch(directory + 'priority-gzip.txt').then(r => new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json())
@@ -108,7 +108,8 @@
     if (!keyword) return;
     const target = row && row.isTarget !== false;
     const type = row?.type || 'auto';
-    const cid = row?.cid && /^\d+$/.test(row.cid) ? String(row.cid) : undefined;
+    const cid = /^-?[1-9]\d{0,9}$/.test(row?.cid) && Number(row.cid) >= -2147483648 && Number(row.cid) <= 2147483647
+      ? String(row.cid) : undefined;
     const params = target && cid ? { cid, ...(type === 'number' && { code: keyword }) }
       : target ? { [type === 'number' ? 'code' : 'target']: keyword } : { q: keyword };
     const record = { keyword, searchType: type, isTarget: Boolean(target), cid, cardType: row?.cardType };

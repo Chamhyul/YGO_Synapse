@@ -1,6 +1,6 @@
 'use strict';
 const express = require('express');
-const { serializePublicCard } = require('../src/services/publicCardContract');
+const { serializePublicCard, isCatalogCid } = require('../src/services/publicCardContract');
 const { createCardResourcesReader } = require('../src/services/cardResources');
 
 function createReadApp({ db, resources, authenticate }) {
@@ -17,7 +17,7 @@ function createReadApp({ db, resources, authenticate }) {
   app.post('/v1/cards/read', async (req, res) => {
     const { cids, field, value, limit } = req.body || {};
     const batch = Array.isArray(cids) && cids.length > 0 && cids.length <= 100
-      && cids.every(cid => typeof cid === 'string' && /^[1-9]\d{0,9}$/.test(cid))
+      && cids.every(isCatalogCid)
       && field === undefined && value === undefined && limit === undefined;
     const query = cids === undefined && ['names', 'numbers'].includes(field)
       && typeof value === 'string' && value.trim().length > 0 && value.length <= 300

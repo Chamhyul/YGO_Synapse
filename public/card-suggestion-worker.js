@@ -25,7 +25,7 @@ function loadMatching() {
     } finally {
         delete self.window;
     }
-    importScripts('/card-name-autocomplete.js?v=20261209-shared-priority', '/card-suggestion-index-data.js?v=20261209-shared-columns');
+    importScripts('/card-name-autocomplete.js?v=20261209-shared-priority', '/card-suggestion-index-data.js?v=20261220-signed-cid');
 }
 
 function prepareMatching() {

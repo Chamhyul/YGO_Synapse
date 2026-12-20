@@ -3,6 +3,13 @@ const assert = require('node:assert/strict');
 
 const images = require('../public/illustration-images');
 
+test('특별판 CIID는 부호를 유지하고 공식 키와 구분한다', () => {
+  assert.equal(images.ciidValue(-1), '-1');
+  assert.equal(images.label('-1'), '특별판 1');
+  for (const id of ['-0', '-01', '-2147483649', '-1st']) assert.equal(images.ciidValue(id), '');
+  assert.equal(images.officialArtworkKey({ cid: '12539', locale: 'ja', ciid: -1 }), null);
+});
+
 test('CID와 ciid로 표시용 인덱스 키를 만든다', () => {
   assert.equal(images.normalizeKey('4007', 2), '4007_2');
   assert.equal(images.normalizeKey('', 1), null);

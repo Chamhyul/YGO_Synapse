@@ -5,6 +5,10 @@ const portfolioDemo=root.location.pathname==='/demo';
 const directLoginOrigin='https://ygo-supabase-production-e4pt3uwcya-du.a.run.app';
 const localPhotoPreview=['localhost','127.0.0.1'].includes(location.hostname) && location.port==='5005';
 const localArtworkPreview=location.port==='5005';
+const isCatalogNumber=value=>Number.isInteger(value) && value!==0 && value>=-2147483648 && value<=2147483647;
+const isCatalogCid=value=>typeof value==='string' && /^-?[1-9]\d{0,9}$/.test(value) && isCatalogNumber(Number(value));
+// 첫 검색의 0은 시작 표시다. 다음 페이지부터는 음수 CID도 오름차순으로 진행한다.
+const validNextCid=(next,after)=>isCatalogCid(next) && (after==='0'||Number(next)>Number(after));
 const client=(()=>{
  function measureLoginStage(name,work,operation='login'){
  const timing=(typeof root==='undefined'?globalThis:root).YgoLoginTiming?.request(operation);
@@ -32,9 +36,15 @@ const client=(()=>{
  const sameCatalogNumber=(left,right)=>left!=null && (root.YgoCardNameAutocomplete
   ? root.YgoCardNameAutocomplete.normalize(left)===root.YgoCardNameAutocomplete.normalize(right)
   : left.toUpperCase()===right.toUpperCase());
+ // 보유 내역은 비활성 인쇄도 포함한다. 신규 등록과 검색용 번호만 활성 판본으로 제한한다.
+ function searchablePrintings(card){
+  if(!card?.inventoryOnly)return card?.printings||[];
+  const active=new Set(card.variants.filter(v=>v.isActive!==false).map(v=>v.printingId));
+  return card.printings.filter(p=>active.has(p.id));
+ }
  function registrationPrintings(card,key){
   const value=String(key||'').trim().toUpperCase();
-  return card?.printings.filter(p=>value && (matchesNumber(p,value) || sameCatalogNumber(p.number,value))) || [];
+  return searchablePrintings(card).filter(p=>value && (matchesNumber(p,value) || sameCatalogNumber(p.number,value)));
  }
  function getCardNumberLocale(cid, number) {
   if (!cid || !number) return null;
@@ -75,7 +85,8 @@ const client=(()=>{
   if(portfolioDemo){
    // 데모에서 서버로 보내는 요청은 익명 카탈로그 조회와 App Check를 거친 사진 분석으로 제한한다.
    const endpoint=path.split('?')[0];
-   const catalog=body===undefined && /^(search|cards\/\d+|packs|packs\/suggestions|packs\/\d+\/cards)$/.test(endpoint)
+   const cardDetail=endpoint.startsWith('cards/') && isCatalogCid(endpoint.slice(6));
+   const catalog=body===undefined && (cardDetail || /^(search|packs|packs\/suggestions|packs\/\d+\/cards)$/.test(endpoint))
     || endpoint==='catalog/registration' && body && !body.includeDetails
     || localPhotoPreview && endpoint==='photo/card-names' && Array.isArray(body?.cids);
    const photo=endpoint==='searchCardByImage' && appCheck && Array.isArray(body?.images);
@@ -190,7 +201,8 @@ const client=(()=>{
   const name=card?.localizations?.find(entry=>entry.locale===UIStore.currentRegion)?.name
    || card?.localizations?.find(entry=>entry.locale===item.locale)?.name || item.name;
   const ids=[item.variantId,item.cid,item.printingId,item.artworkSourceId,item.rarityId];
-  const catalogRef=ids.every(id=>/^[1-9]\d{0,17}$/.test(id)) && Number.isSafeInteger(item.sourceCiid) ? `v1:${ids.join(':')}` : undefined;
+  const validIds=ids.every((id,index)=>index===1?isCatalogCid(String(id)):/^[1-9]\d{0,17}$/.test(id));
+  const catalogRef=validIds && isCatalogNumber(item.sourceCiid) ? `v1:${ids.join(':')}` : undefined;
   return {name,number:number||'번호 없음',illustration:item.sourceCiid, catalogRef};
  }
  function inventoryPrintingLabel(card,printingId){
@@ -355,7 +367,7 @@ const client=(()=>{
   const cards = state.cards;
   CardDataStore.allCardNames = [...new Set([...summaries, ...cards].flatMap(card => (card.localizations || []).map(localized => localized.name)))];
   CardDataStore.allCardNumbers = [...new Set(summaries.flatMap(card => card.matchedNumbers || [])
-   .concat(cards.flatMap(card => card.printings.map(numberKey))))];
+   .concat(cards.flatMap(card => searchablePrintings(card).map(numberKey))))];
   updateNormalizedNames();
   cardCacheInstance.setAllKnownNumbers?.(CardDataStore.allCardNumbers);
  }
@@ -378,7 +390,7 @@ const client=(()=>{
   updatePackNamesCache();
   ClientCache.rebuildMasterIndexes();
   isAppConfigured=true;
-  for(const card of state.cards){ClientCache.registerCid(card.cid,[card.name,...(card.localizations||[]).map(l=>l.name)],card.printings.map(numberKey));cidMetaMemoryCache.set(card.cid,metadata(card));}
+  for(const card of state.cards){ClientCache.registerCid(card.cid,[card.name,...(card.localizations||[]).map(l=>l.name)],searchablePrintings(card).map(numberKey));cidMetaMemoryCache.set(card.cid,metadata(card));}
   },'getUserData');
  }
  const cardRequests=new Map();
@@ -690,7 +702,7 @@ const client=(()=>{
     if (matches) cards.set(String(card.cid), card);
    }
    if (result.next === null) break;
-   if (!/^[1-9]\d{0,9}$/.test(result.next) || Number(result.next) <= Number(after)) throw Error('카드 후보 응답을 확인할 수 없습니다.');
+   if (!validNextCid(result.next,after)) throw Error('카드 후보 응답을 확인할 수 없습니다.');
    after = result.next;
   } while (true);
   return [...cards.values()];
@@ -784,7 +796,7 @@ const client=(()=>{
    const result=await search(number,{after,limit:100,autocomplete:true,field:'number',view:'number-cards',updateIndex:false});
    if(!isCurrent())return [];
    cards.push(...result.cards.map(({cid,name})=>({cid,value:name ?? '미확인 카드'})));
-   if(result.next!==null && (!/^[1-9]\d{0,9}$/.test(result.next) || Number(result.next)<=Number(after)))throw Error('카드 번호 응답을 확인할 수 없습니다.');
+   if(result.next!==null && !validNextCid(result.next,after))throw Error('카드 번호 응답을 확인할 수 없습니다.');
    after=result.next;
   } while(after);
   return cards;
@@ -817,7 +829,7 @@ const client=(()=>{
  async function lookupPhotoCardNames(cids,purpose){
   if(!localPhotoPreview && purpose==='search')return;
   const locale=UIStore.currentRegion||'ko';
-  const keys=[...new Set(cids.map(String).filter(cid=>/^[1-9]\d{0,9}$/.test(cid) && Number(cid)<=2147483647))];
+  const keys=[...new Set(cids.map(String).filter(isCatalogCid))];
   const names=new Map();
   const missing=keys.filter(cid=>{
    const cached=cardFor(cid);
@@ -1472,6 +1484,22 @@ function getPreviewPhotoAppCheckToken(signal){
  return awaitApiPreparation(previewPhotoAppCheck.then(check=>getApiAppCheckToken(false,check)),signal);
 }
 
+// 사진 후보의 표시 키는 지역별 원화와 일치해야 한다. 화면의 선택 순번은 지역에 따라 달라진다.
+function photoArtworkSource(source,cid,ciid,key){
+ return source.released && source.ciid===Number(ciid) && key===[cid,source.locale,source.ciid].join(':');
+}
+async function photoPrintingNumber(item){
+ if(!item?.artworkKey||!item.cid)return null;
+ const card=await client.ensureCard(String(item.cid)).catch(()=>null);
+ if(!card)return null;
+ const sources=card.artworks.flatMap(art=>art.sources)
+  .filter(s=>photoArtworkSource(s,card.cid,item.ciid,item.artworkKey));
+ if(sources.length!==1)return null;
+ const ids=new Set(card.variants.filter(v=>v.artworkSourceId===sources[0].id).map(v=>v.printingId));
+ if(ids.size!==1)return null;
+ const printing=card.printings.find(p=>ids.has(p.id));
+ return printing?.locale===sources[0].locale ? printing.number||null : null;
+}
 function applyPhotoIllustration(input,item){
  const card=client.state.cards.find(candidate=>candidate.cid===String(item.cid));
  if(!card)return;
@@ -1480,7 +1508,9 @@ function applyPhotoIllustration(input,item){
  if(String(rowData.linkData?.id)!==String(item.cid))return;
  const art=card.artworks.filter(candidate=>item.artworkSlot
    ? client.artSlot(card,{artworkId:candidate.id})===String(item.artworkSlot)
-   : candidate.sources.some(source=>source.imageCiid===Number(item.ciid)&&source.imageVariant==='base'));
+   : candidate.sources.some(source=>item.artworkKey
+      ? photoArtworkSource(source,card.cid,item.ciid,item.artworkKey)
+      : source.imageCiid===Number(item.ciid)&&source.imageVariant==='base'));
  if(art.length!==1)return;
  applyPageCardDataToRows({...rowData,photoArtworkId:art[0].id},container);
 }
@@ -1612,11 +1642,15 @@ function sqlGalleryImages(card){
  for(const source of card.artworks.flatMap(art=>art.sources)){
   const image=artworkImage(source);
   if(!image)continue;
-  const {id,ciid,variant}=image;
-  if(!groups.has(id))groups.set(id,{id,ciid,variant,sources:[]});
-  const group=groups.get(id);if(!group.sources.some(s=>s.id===source.id))group.sources.push(source);
+  const {id}=image;
+  const ciid=Number(source.ciid)||image.ciid;
+  if(!groups.has(id))groups.set(id,{id,ciid,variant:image.variant,sources:[]});
+  const group=groups.get(id);
+  group.ciid=Math.min(group.ciid,ciid);
+  if(!group.sources.some(s=>s.id===source.id))group.sources.push(source);
  }
- const result=[...groups.values()].sort((a,b)=>a.ciid-b.ciid||a.variant.localeCompare(b.variant));sqlGalleryGroups.set(card,result);return result;
+ const result=[...groups.values()];
+ sqlGalleryGroups.set(card,result);return result;
 }
 const sqlArtworkPreloads=new Map();
 
@@ -1652,14 +1686,25 @@ function identifyOwnedRow(row) {
 
 function preloadArtwork(cid,id,options={}){
  const card=client.state.cards.find(c=>c.cid===String(cid));
+ if(options.artworkKey && (!card||card.inventoryOnly)){
+  return client.ensureCard(cid).then(full=>preloadSource(full,id,options),()=>({status:'error',url:null}));
+ }
+ return preloadSource(card,id,options);
+}
+function preloadSource(card,id,options,previewImages){
  const group=options.gallery?sqlGalleryImages(card).find(g=>g.id===String(id)):null;
  const art=options.gallery?null:card?.artworks.find(a=>Number(client.artSlot(card,{artworkId:a.id}))===Number(id));
- const sources=options.gallery?group?.sources:art?.sources;
+ const sources=options.artworkKey
+  ? card?.artworks.flatMap(a=>a.sources).filter(s=>photoArtworkSource(s,card.cid,id,options.artworkKey))
+  : options.gallery?group?.sources:art?.sources;
  const preferred=sources?.find(s=>s.locale===(UIStore.currentRegion||'ko'));
  const source=preferred||sources?.find(s=>artworkImage(s,Boolean(options.gallery)));
  const image=artworkImage(source,Boolean(preferred||options.gallery))
   || sources?.filter(s=>s.imageAssetHash).map(s=>artworkImage(s,false)).find(Boolean);
  if(!image)return Promise.resolve({status:'error',url:null});
+ // 팩 일괄 등록 시 한 카드의 여러 지역에서 같은 원화를 쓰면 한 번만 미리 받습니다.
+ // 실제 선택된 판본의 개별 조회는 기존 소스 주소를 유지합니다.
+ if(previewImages?.has(image.id))return previewImages.get(image.id);
  const {url}=image;
  const cacheKey=url;
  if(!sqlArtworkPreloads.has(cacheKey))sqlArtworkPreloads.set(cacheKey,new Promise(resolve=>{
@@ -1670,7 +1715,9 @@ function preloadArtwork(cid,id,options={}){
   if(root.ArtworkAccess)root.ArtworkAccess.assign(img,url);
   else img.src=url;
  }));
- return sqlArtworkPreloads.get(cacheKey);
+ const pending=sqlArtworkPreloads.get(cacheKey);
+ previewImages?.set(image.id,pending);
+ return pending;
 };
 function galleryLabel(cid,id){
  const group=sqlGalleryImages(client.state.cards.find(c=>c.cid===String(cid))).find(g=>g.id===String(id));
@@ -1678,7 +1725,10 @@ function galleryLabel(cid,id){
 };
 async function galleryEntries(cid){
  const card=client.state.cards.find(c=>c.cid===String(cid));
- const groups=sqlGalleryImages(card);
+ const locale=UIStore.currentRegion||'ko';
+ const local=group=>group.sources.some(s=>s.released&&s.locale===locale);
+ const groups=sqlGalleryImages(card).slice().sort((a,b)=>a.ciid-b.ciid||
+  Number(local(b))-Number(local(a))||a.variant.localeCompare(b.variant));
  const loaded=await Promise.all(groups.map(async group=>({group,image:await preloadArtwork(cid,group.id,{gallery:true})})));
  return loaded.filter(({image})=>image.status==='loaded'&&image.url).map(({group})=>[group.id,new Set(group.sources.filter(s=>s.released).map(s=>['한국','일본','아시아','중국','영어권','독일','프랑스','이탈리아','스페인','포르투갈'][['ko','ja','ae','cn','en','de','fr','it','es','pt'].indexOf(s.locale)]).filter(Boolean))]);
 };
@@ -1972,7 +2022,8 @@ async function preloadCard(cid, ids = []) {
  try {
   const card = await client.ensureCard(cid);
   const values = new Set([...ids.map(String), ...card.artworks.map(art => client.artSlot(card, { artworkId: art.id }))]);
-  return await Promise.all([...values].map(id => preloadArtwork(cid, id)));
+  const previewImages=new Map();
+  return await Promise.all([...values].map(id => preloadSource(card,id,{},previewImages)));
  } catch (_) { return []; }
 }
 let onboardingSync = Promise.resolve();
@@ -2133,7 +2184,7 @@ root.AppBackend = Object.freeze({
  loadCatalog, prepareCatalogSearch, prepareSuggestions, rememberSuggestionCids, getCachedCardSuggestions:client.getCachedCardSuggestions,
  getCachedLocalCardSuggestions:client.getCachedLocalCardSuggestions, getCachedMainSuggestions:client.getCachedMainSuggestions, resolveRecentCardPresentation, preloadArtwork, preloadCard, inventoryArtworkUrl, inventoryArtworkPreview, getCardLinkData, getCardNumberLocale:client.getCardNumberLocale, galleryEntries, galleryLabel, onSelectionChange,applyPhotoIllustration,
  getRegistrationOptions:client.registrationOptions, registrationSuggestions:client.registrationSuggestions, registrationNumberCards:client.registrationNumberCards, registrationNumber:client.registrationNumber,
- resolveDeckCardIds:client.resolveDeckCardIds, lookupPhotoCardNames:client.lookupPhotoCardNames, prepareMembershipEntry:client.prepareMembershipEntry, discordReturnSession,
+ resolveDeckCardIds:client.resolveDeckCardIds, lookupPhotoCardNames:client.lookupPhotoCardNames, photoPrintingNumber, prepareMembershipEntry:client.prepareMembershipEntry, discordReturnSession,
  isQualifiedNumber:client.isQualifiedNumber, packSuggestions:client.packSuggestions, fetchPackPage:client.fetchPackPage,
 });
 })(globalThis);

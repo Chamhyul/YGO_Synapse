@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { parseArgs } = require('node:util');
 const { brotliCompressSync, constants, gunzipSync } = require('node:zlib');
 const { prepare } = require('./prepare-card-suggestion-hosting.cjs');
 
@@ -120,7 +121,7 @@ function primaryContent(name, source) {
     return content;
 }
 
-async function prepareHosting({ root, live, configuration, fetchPublic = fetch, primaryDomain = false }) {
+async function prepareHosting({ root, live, configuration, fetchPublic = fetch, primaryDomain = false, suggestionIndex }) {
     const site = configuration.hosting;
     const source = path.join(root, site.public);
     const relativeOutput = '.firebase/production-hosting';
@@ -130,10 +131,23 @@ async function prepareHosting({ root, live, configuration, fetchPublic = fetch, 
     const usePrimary = primaryDomain || liveHtml.includes('<link rel="canonical" href="' + primary + '/">');
     assert(live.files.some(file => file.path === published.directory + 'worker.js'),
         '운영 HTML과 Hosting 파일 목록이 서로 다른 카드 추천 색인을 사용합니다.');
+    // 카탈로그 교체 때만 새 색인을 지정한다. 이전 페이지에 필요한 파일과 헤더는 계속 보존한다.
+    if (suggestionIndex !== undefined) {
+        assert(suggestionIndex.trim(), '새 카드 추천 색인 폴더를 지정해 주세요.');
+        const manifest = JSON.parse(await fs.readFile(path.join(suggestionIndex, 'manifest.json'), 'utf8'));
+        for (const field of ['names', 'numbers']) {
+            assert(manifest.counts?.[field] > 0, '새 카드 추천 색인에 이름 또는 번호가 없습니다.');
+            if (published.manifest.dated?.[field] > 0) {
+                assert(manifest.dated?.[field] > 0, '새 카드 추천 색인의 발매일 자료가 빠졌습니다.');
+            }
+        }
+    }
     await fs.rm(output, { recursive: true, force: true });
     await fs.cp(source, output, { recursive: true });
     await downloadLegacy(live.files, output, fetchPublic);
-    const next = await rebuildIndex(published, source, output);
+    const next = suggestionIndex === undefined
+        ? await rebuildIndex(published, source, output)
+        : prepare(suggestionIndex, source, output);
     if (usePrimary) {
         for (const name of primaryFiles) {
             const target = path.join(output, name);
@@ -151,6 +165,13 @@ async function prepareHosting({ root, live, configuration, fetchPublic = fetch, 
 }
 
 async function main() {
+    const { values } = parseArgs({ options: {
+        'primary-domain': { type: 'boolean' },
+        'verify-baseline': { type: 'boolean' },
+        'suggestion-index': { type: 'string' },
+    } });
+    assert(!values['verify-baseline'] || values['suggestion-index'] === undefined,
+        '운영 상태 검증 시에는 색인을 다시 지정할 수 없습니다.');
     const { GoogleAuth } = require('../functions/node_modules/google-auth-library');
     const client = await new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] }).getClient();
     const root = process.cwd();
@@ -158,13 +179,14 @@ async function main() {
     const stagingRecord = path.join(root, '.firebase/production-hosting-baseline.json');
     const live = await liveHosting(client);
     const revision = await checkCloudRun(client, configuration.hosting, live.config);
-    if (process.argv[2] === '--verify-baseline') {
+    if (values['verify-baseline']) {
         const baseline = JSON.parse(await fs.readFile(stagingRecord, 'utf8'));
         assert.equal(live.versionName, baseline.versionName, '배포 준비 중 운영 Hosting이 바뀌었습니다.');
         assert.equal(revision, baseline.revision, '배포 준비 중 운영 Cloud Run 연결이 바뀌었습니다.');
         return;
     }
-    const result = await prepareHosting({ root, live, configuration, primaryDomain: process.argv.includes('--primary-domain') });
+    const result = await prepareHosting({ root, live, configuration,
+        primaryDomain: values['primary-domain'], suggestionIndex: values['suggestion-index'] });
     await fs.writeFile(stagingRecord, JSON.stringify({ versionName: live.versionName, revision }));
     console.log(JSON.stringify({ ...result, version: live.versionName, revision }));
 }
