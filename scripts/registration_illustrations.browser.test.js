@@ -173,6 +173,54 @@ async function createFixture(browser, mobile, { fixtureCard = card } = {}) {
     return page;
 }
 
+for (const mobile of [false, true]) test(`사진 등록에서 번호 인식 없이도 처음 본 후보 3개의 그림을 표시한다 (${mobile ? '모바일' : 'PC'})`, async browser => {
+    const page = await createFixture(browser, mobile);
+    await page.route('**/api/v2/artwork-sources/*.webp', route => route.fulfill({
+        contentType:'image/svg+xml', body:'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32"/></svg>',
+    }));
+    await page.addScriptTag({ content: photoSource });
+    await page.evaluate(card => {
+        window.Worker = undefined;
+        window.UserStore = {user:{uid:'fixture'}};
+        window.checkAuthBeforeAction = () => true;
+        window.AppBackend = Object.create(AppBackend, {capabilities:{value:{photoRegistration:true}}});
+        window.escapeHTML = s => s;
+        window.extractLangData = meta => meta.info[0];
+        const matches = ['4007','4008','4009','4010'].map((cid,i) => ({cid,ciid:1,passcode:String(i)}));
+        window.callApi = async () => ({success:true,regions:[{matches}]});
+        window.details = [];
+        window.fetch = async path => {
+            if (path === '/api/v2/catalog/registration') return {ok:true,json:async()=>({
+                cards:matches.map(({cid}) => ({cid,name:card.name,localizations:card.localizations})),
+            })};
+            const cid = path.match(/^\/api\/v2\/cards\/(\d+)\?/)[1];
+            details.push(cid);
+            const source = {...card.artworks[0].sources[0],id:cid};
+            return {ok:true,json:async()=>({card:{...card,cid,artworks:[{...card.artworks[0],sources:[source]}]}})};
+        };
+        const host = document.body.appendChild(document.createElement('main'));
+        PhotoCardSearch.openInlineRegistration(host, () => {});
+        const canvas = document.createElement('canvas');
+        canvas.toBlob(blob => {
+            const dt = new DataTransfer();
+            dt.items.add(new File([blob],'card.png',{type:'image/png'}));
+            const input = host.querySelector('[data-photo-file]');
+            input.files = dt.files;
+            input.dispatchEvent(new Event('change'));
+        });
+    }, card);
+    await page.locator('[data-analyze]').click({timeout:5000});
+    const check = () => page.waitForFunction(() => {
+        const imgs = [...document.querySelectorAll('[data-candidate] img')];
+        return imgs.length === 3 && imgs.every(img => img.naturalWidth === 32 &&
+            img.src.endsWith('/' + img.parentElement.dataset.cid + '.webp'));
+    }, null, {timeout:5000});
+    await check();
+    await page.locator('[data-candidate="1"]').click();
+    await check();
+    assert.deepEqual(await page.evaluate(() => details.sort()), ['4007','4008','4009']);
+});
+
 for (const mobile of [false, true]) test(`수록번호별 일러스트와 선택값·레어도 갱신 (${mobile ? '모바일 시트' : '데스크톱'})`, async browser => {
     let page;
     try {

@@ -602,6 +602,33 @@ test('공개 카드 조회는 같은 출처 API에서 상세 텍스트·그림 �
     assert.equal(image.status, 'loaded'); assert.equal(source, '/api/v2/artwork-sources/2.webp');
 });
 
+test('사진 등록은 이름만 있는 일반 후보의 상세와 이미지를 한 번씩 받아 카드 조회와 공유한다', async () => {
+    const f = fixture();
+    let images = 0;
+    const load = () => f.backend.preloadArtwork('4007', '1', {
+        photoRegistration: true,
+        createImage: () => ({ set src(url) { images++; queueMicrotask(() => this.onload()); } }),
+    });
+    const [first, second] = await Promise.all([load(), load(), f.backend.request('getCardMetadata', {cid:'4007'})]);
+    assert.equal(first.url, '/api/v2/artwork-sources/2.webp');
+    assert.equal(second.url, first.url);
+    assert.equal((await load()).url, first.url);
+    assert.equal(images, 1);
+    assert.deepEqual(f.requests.map(r => r.url), ['/api/v2/cards/4007?locale=ko']);
+});
+
+test('사진 등록의 한 후보 조회 실패는 다른 후보를 막지 않고 재시도할 수 있다', async () => {
+    const f = fixture();
+    const options = { photoRegistration:true,
+        createImage: () => ({ set src(url) { queueMicrotask(() => this.onload()); } }) };
+    const load = cid => f.backend.preloadArtwork(cid, 1, options);
+    const [bad, good] = await Promise.all([load('4008'), load('4007')]);
+    assert.equal(bad.url, null);
+    assert.equal(good.status, 'loaded');
+    assert.equal((await load('4008')).status, 'error');
+    assert.equal(f.requests.filter(r => r.url.includes('/cards/4008?')).length, 2);
+});
+
 test('사진 검색은 캐시가 비어도 음수 CIID와 발매 지역이 모두 일치하는 원화만 읽는다', async () => {
     const hash = '7'.repeat(64);
     const f = fixture({ artworks: [{ id:'38', locales:['ja'], sources:[

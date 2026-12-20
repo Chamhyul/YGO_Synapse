@@ -1691,10 +1691,12 @@ function identifyOwnedRow(row) {
 }
 
 function preloadArtwork(cid,id,options={}){
- const card=client.state.cards.find(c=>c.cid===String(cid));
- if(options.artworkKey && (!card||card.inventoryOnly)){
+ // 사진 등록의 이름 일괄 조회에는 원화 정보가 없다. 같은 카드의 상세 조회 요청을 공유한다.
+ if(options.photoRegistration || options.artworkKey){
+  if(!isCatalogCid(String(cid)))return Promise.resolve({status:'error',url:null});
   return client.ensureCard(cid).then(full=>preloadSource(full,id,options),()=>({status:'error',url:null}));
  }
+ const card=client.state.cards.find(c=>c.cid===String(cid));
  return preloadSource(card,id,options);
 }
 function preloadSource(card,id,options,previewImages){

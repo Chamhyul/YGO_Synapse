@@ -1049,7 +1049,8 @@
         });
         host.querySelectorAll('.photo-candidate-image[data-cid]').forEach(holder => {
             const { artworkKey } = visibleCandidates[Number(holder.closest('[data-candidate]').dataset.candidate)];
-            root.IllustrationImages?.preload(holder.dataset.cid, holder.dataset.ciid || 1, artworkKey ? { artworkKey } : {}).then(result => {
+            const options = { artworkKey, photoRegistration: !isSearch };
+            root.IllustrationImages?.preload(holder.dataset.cid, holder.dataset.ciid || 1, options).then(result => {
                 if (!result.url || !holder.isConnected) return;
                 const img = new Image();
                 if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(img, result.url);
