@@ -1,5 +1,5 @@
 /* 공지 미리보기 내부 배치. 색상·곡률·버튼 상태는 공통 조합에서 받는다. */
-html:not(.is-mobile-device) #noti-popup [data-notice-read-all] { display: none; }
+#noti-popup [data-notice-read-all] { margin-inline-end: auto; }
 #noti-popup.ui-overlay--sheet > .ui-overlay__footer > :last-child { margin-inline-end: 0; }
 
 .noti-list {

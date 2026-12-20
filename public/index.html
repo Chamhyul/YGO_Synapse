@@ -285,7 +285,7 @@
     <link rel="stylesheet" href="styles/card-info-sheet.css?v=20261220-sheet-buttons">
     <link rel="stylesheet" href="styles/quantity-sheet.css?v=20261215-qty-opacity">
     <link rel="stylesheet" href="styles/rarity-sheet.css?v=20261215-sheet-options">
-    <link rel="stylesheet" href="styles/notice-preview.css?v=20261220-notice-read">
+    <link rel="stylesheet" href="styles/notice-preview.css?v=20261221-preview-read-all">
     <link rel="stylesheet" href="styles/illustration-picker.css?v=20261216-location-csv">
     <link rel="stylesheet" href="styles/documents.css?v=20261220-notice-read">
     <link rel="stylesheet" href="styles/onboarding.css?v=20261220-help-shared">
@@ -2646,7 +2646,7 @@
     <section id="notice-modal" class="modal ui-overlay ui-overlay__panel ui-overlay--modal color-surface-001 color-text-001 shape-rounded-lg shadow-modal" data-overlay-size="large" role="dialog" aria-label="공지사항" hidden>
         <header class="ui-overlay__header">
             <h2 class="color-text-000">공지사항</h2>
-            <button type="button" class="ui-button ui-button--text color-text-001 ui-control--disabled color-disabled" data-notice-read-all onclick="markAllNoticesAsRead()" aria-label="전부 확인" title="전부 확인" disabled><i class="material-icons" aria-hidden="true">done_all</i></button>
+            <button type="button" class="ui-button ui-button--text color-text-001 ui-control--disabled color-disabled" data-notice-read-all onclick="markAllNoticesAsRead()" aria-label="전부 확인" title="전부 확인" disabled><i class="material-icons" aria-hidden="true">checklist</i></button>
             <button type="button" class="ui-button ui-button--text color-text-001 modal-close" aria-label="닫기"><i class="material-icons" aria-hidden="true">close</i></button>
         </header>
         <div class="ui-overlay__body document-view">
@@ -2662,7 +2662,7 @@
     <section id="notice-list-modal" class="modal ui-overlay ui-overlay__panel ui-overlay--modal color-surface-001 color-text-001 shape-rounded-lg shadow-modal" role="dialog" aria-label="공지 목록" hidden>
         <header class="ui-overlay__header">
             <h2 class="color-text-000">공지 목록</h2>
-            <button type="button" class="ui-button ui-button--text color-text-001 ui-control--disabled color-disabled" data-notice-read-all onclick="markAllNoticesAsRead()" aria-label="전부 확인" title="전부 확인" disabled><i class="material-icons" aria-hidden="true">done_all</i></button>
+            <button type="button" class="ui-button ui-button--text color-text-001 ui-control--disabled color-disabled" data-notice-read-all onclick="markAllNoticesAsRead()" aria-label="전부 확인" title="전부 확인" disabled><i class="material-icons" aria-hidden="true">checklist</i></button>
             <button type="button" class="ui-button ui-button--text color-text-001 modal-close" aria-label="닫기"><i class="material-icons" aria-hidden="true">close</i></button>
         </header>
         <div class="ui-overlay__body document-view"><nav id="mobile-notice-list-container" class="document-view__list color-surface-001" aria-label="공지 선택"></nav></div>

@@ -35,40 +35,46 @@ async function openPreview(browser, width, mobile) {
     return page;
 }
 
-test('모바일 미리보기 왼쪽 전부 확인은 보이지 않는 공지까지 처리하고 문의 배지를 유지한다', async browser => {
-    const page = await openPreview(browser, 390, true);
-    const all = page.locator('#noti-popup [data-notice-read-all]');
-    const more = page.getByRole('button', {name: '더 보기', exact: true}).and(page.locator('#noti-popup button'));
-    await more.waitFor();
-    const left = await all.boundingBox(), right = await more.boundingBox();
-    assert.ok(left.x < 32 && right.x + right.width > 358);
-    assert.equal(await page.locator('#noti-popup .is-new').count(), 5);
-    await all.tap();
-    assert.equal(await page.locator('#noti-popup .is-new').count(), 0);
-    assert.equal(await page.evaluate(() => getReadNoticeIds().length), 8);
-    assert.ok(await all.isDisabled());
-    assert.ok(await page.isHidden('#noti-badge'));
-    assert.ok(await page.isVisible('#inquiry-badge'));
-    await more.tap();
-    await page.waitForSelector('#notice-list-modal');
-    assert.ok(await page.isDisabled('#notice-list-modal [data-notice-read-all]'));
-    assert.equal(await page.locator('#notice-list-modal .notice-list-unread:visible').count(), 0);
-    await page.click('#notice-list-modal header .modal-close');
-    await page.waitForSelector('#notice-list-modal', {state: 'hidden'});
-    await page.evaluate(() => applyNotices([
-        {id: '2026.12.20T12:10', title: '새 공지', content: '새 본문'}, ...notices
-    ]));
-    assert.ok(await page.isVisible('#noti-badge'));
-    await page.click('#noti-btn');
-    await all.waitFor();
-    assert.ok(await all.isEnabled());
-    assert.equal(await page.locator('#noti-popup .is-new').count(), 1);
-});
+for (const [width, mobile] of [[390, true], [1280, false]]) {
+    test('미리보기 왼쪽 전부 확인은 보이지 않는 공지까지 처리하고 문의 배지를 유지한다 ' + width, async browser => {
+        const page = await openPreview(browser, width, mobile);
+        const all = page.locator('#noti-popup [data-notice-read-all]');
+        const more = page.getByRole('button', {name: '더 보기', exact: true}).and(page.locator('#noti-popup button'));
+        await more.waitFor();
+        const [footer, left, right] = await page.locator('#noti-popup footer').evaluate(el =>
+            [el, ...el.children].map(node => node.getBoundingClientRect().toJSON()));
+        assert.ok(Math.abs(left.x - footer.x) < 1);
+        assert.ok(Math.abs(right.x + right.width - footer.x - footer.width) < 1);
+        assert.ok(Math.abs(left.y - right.y) < 1);
+        assert.equal(await page.locator('#noti-popup .is-new').count(), 5);
+        if (mobile) await all.tap(); else await all.click();
+        assert.equal(await page.locator('#noti-popup .is-new').count(), 0);
+        assert.equal(await page.evaluate(() => getReadNoticeIds().length), 8);
+        assert.ok(await all.isDisabled());
+        assert.ok(await page.isHidden('#noti-badge'));
+        assert.ok(await page.isVisible('#inquiry-badge'));
+        if (mobile) await more.tap(); else await more.click();
+        const panel = page.locator(mobile ? '#notice-list-modal' : '#notice-modal');
+        await panel.waitFor();
+        assert.ok(await panel.locator('[data-notice-read-all]').isDisabled());
+        assert.equal(await panel.locator('.notice-list-unread:visible').count(), 0);
+        await panel.locator('header .modal-close').click();
+        await panel.waitFor({state: 'hidden'});
+        await page.evaluate(() => applyNotices([
+            {id: '2026.12.20T12:10', title: '새 공지', content: '새 본문'}, ...notices
+        ]));
+        assert.ok(await page.isVisible('#noti-badge'));
+        await page.click('#noti-btn');
+        await all.waitFor();
+        assert.ok(await all.isEnabled());
+        assert.equal(await page.locator('#noti-popup .is-new').count(), 1);
+    });
+}
 
 for (const [width, mobile] of [[390, true], [720, false], [1280, false]]) {
     test('공지 목록의 붉은 점과 전체 확인 버튼 ' + width, async browser => {
         const page = await openPreview(browser, width, mobile);
-        assert.equal(await page.isVisible('#noti-popup [data-notice-read-all]'), mobile);
+        assert.ok(await page.isVisible('#noti-popup [data-notice-read-all]'));
         await page.click('#noti-popup footer button:last-child');
         const panel = page.locator(mobile ? '#notice-list-modal' : '#notice-modal');
         if (!mobile && width <= 768) await panel.locator('[data-notice-more]').click();
