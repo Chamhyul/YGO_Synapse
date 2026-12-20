@@ -474,7 +474,7 @@ async function managementFixture(browser, mode) {
         ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort());
     await page.goto('https://management.test/');
     // 앱 시작과 인증은 건너뛰고 실제 행 생성, 자동완성, 선택창과 재고 캐시를 사용한다.
-    for (const file of ['auth-session.js', 'card-name-autocomplete.js', 'illustration-images.js', 'illustration-picker.js', 'script.js']) {
+    for (const file of ['auth-session.js', 'card-name-autocomplete.js', 'illustration-images.js', 'illustration-picker.js', 'help-button.js', 'script.js']) {
         await page.addScriptTag({ path: path.join(root, file) });
     }
     assert.deepEqual(errors, []);

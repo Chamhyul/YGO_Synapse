@@ -222,7 +222,7 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
                 '/_local-card-suggestions/manifest.json', '/_local-card-suggestions/priority-gzip.txt',
             ]);
             // 원본 HTML을 사용하고 자동 시작은 제외해 API 요청만 분리해서 검사한다.
-            for (const file of ['auth-session.js', 'script.js', 'backend/inventory-state.js', 'backend/supabase.js']) {
+            for (const file of ['auth-session.js', 'help-button.js', 'script.js', 'backend/inventory-state.js', 'backend/supabase.js']) {
                 await page.addScriptTag({ url: origin + '/' + file + '?endpoint-check' });
             }
             assert.deepEqual(errors, [], '제품 스크립트 로드 오류');
@@ -324,7 +324,7 @@ test('비로그인 첫 덱코드 조회가 App Check를 준비하고 덱 카드�
     });
     await page.goto(origin + '/#add');
     // 운영 HTML과 실제 등록·요청 코드를 연결하고 시작 시 자동 로그인은 실행하지 않는다.
-    for (const file of ['auth-session.js', 'overlays.js', 'script.js', 'backend/inventory-state.js', 'backend/supabase.js', 'registration-lookup.js']) {
+    for (const file of ['auth-session.js', 'overlays.js', 'help-button.js', 'script.js', 'backend/inventory-state.js', 'backend/supabase.js', 'registration-lookup.js']) {
         await page.addScriptTag({ content: readPublic(file) });
     }
     await page.evaluate(() => {
