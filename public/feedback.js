@@ -19,7 +19,7 @@
         return container;
     }
 
-    function showToast(message, classes = '') {
+    function showToast(message, classes = '', key) {
         if (currentToast?.message === message) return;
         currentToast?.dismiss();
 
@@ -28,7 +28,7 @@
         toast.className = `ui-toast ${classes}`.trim();
         toast.setAttribute('role', 'status');
         if (message instanceof Node) toast.append(message);
-        else toast.textContent = message;
+        else toast.textContent = (key && root.YgoI18n?.value(toast, key)) ?? root.YgoI18n?.label?.(message) ?? message;
         container.append(toast);
 
         const entrance = toast.animate([{ top: '35px', opacity: 0 }, { top: '0px', opacity: 1 }],

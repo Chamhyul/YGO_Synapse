@@ -4,6 +4,8 @@
     else root.IllustrationImages = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
     'use strict';
+    const msg = globalThis.YgoI18n?.text ?? String.raw;
+
 
     // Hosting rewrite를 통해 같은 출처의 getIllustration 함수를 호출합니다.
     // 5005는 구형 경로도 운영 서명 중계를 통해서만 표시한다.
@@ -24,21 +26,21 @@
     function label(value) {
         const id = Number(ciidValue(value));
         if (!id) return '';
-        if (id < 0) return '특별판 ' + Math.abs(id);
-        if (id === 1) return '기본';
+        if (id < 0) return msg`특별판` + ' ' + Math.abs(id);
+        if (id === 1) return msg`기본`;
         const suffix = id % 100 >= 11 && id % 100 <= 13 ? 'th'
             : ({ 1: 'st', 2: 'nd', 3: 'rd' }[id % 10] || 'th');
         return `${id}${suffix}`;
     }
 
-    const editions = {ko:'한글판', ja:'일본판', cn:'중국판', ae:'아시아산', en:'영미판',
+    const editions = {ko:'한글판', ja:'일본판', cn:'중국판', ae:'아시아', en:'영어',
         de:'독일판', fr:'프랑스판', it:'이탈리아판', es:'스페인판', pt:'포르투갈판'};
 
     function editionLabel(source, fallback) {
-        const edition = editions[source?.locale];
+        const edition = globalThis.YgoI18n?.label?.(editions[source?.locale]) ?? editions[source?.locale];
         const number = label(source?.ciid);
         if (edition && number) return `${edition} ${number}`;
-        return ['판본 미확인', number || label(fallback)].filter(Boolean).join(' ');
+        return [msg`판본 미확인`, number || label(fallback)].filter(Boolean).join(' ');
     }
 
     function normalizeKey(cid, ciid) {
@@ -141,7 +143,7 @@
             for (const url of [...new Set([resolved.primaryUrl, resolved.fallbackUrl].filter(Boolean))]) {
                 if (await request(url)) return { status: 'loaded', url };
             }
-            throw new Error('이미지 없음');
+            throw new Error(msg`이미지 없음`);
         }).catch(() => {
             entry.failedAt = Date.now();
             return { status: 'error', url: null };
@@ -209,7 +211,7 @@
         const chip = document.createElement('span');
         chip.className = 'artwork-overframe-chip ui-chip ui-chip--compact color-type003 shape-capsule';
         chip.textContent = 'OF';
-        chip.setAttribute('aria-label', '오버프레임');
+        chip.setAttribute('aria-label', msg`오버프레임`);
         return chip;
     }
 

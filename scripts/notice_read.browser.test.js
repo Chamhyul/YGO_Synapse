@@ -7,7 +7,7 @@ const test = isolatedBrowserTest({ headless: true, args: ['--no-sandbox'] });
 
 async function openPreview(browser, width, mobile) {
     const page = await browser.newPage({
-        viewport: { width, height: 844 }, isMobile: mobile, hasTouch: mobile,
+        locale: 'ko-KR', viewport: { width, height: 844 }, isMobile: mobile, hasTouch: mobile,
         ...(mobile ? { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1' } : {})
     });
     page.setDefaultTimeout(5000);

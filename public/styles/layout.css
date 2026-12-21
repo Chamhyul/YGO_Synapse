@@ -297,6 +297,11 @@ html:not(.is-mobile-device) body.mode-compact .synapse-text-logo {
   white-space: nowrap;
 }
 
+.app-navi-item--sidebar .app-navi-item__label[data-i18n] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* 광고가 숨겨지면 내비게이션 높이만 남는 공통 고정 영역. */
 .app-mobile-dock {
   display: none;
@@ -879,6 +884,10 @@ html.is-mobile-device #manage-top-segment {
   max-inline-size: calc(100% - var(--manage-top-icon-size) - var(--manage-top-gap));
 }
 
+html.is-mobile-device:lang(en) .ui-segment--compact:has(> #inv-mode-dashboard) {
+  --segment-option-width: 84px;
+}
+
 .manage-top-controls > .manage-top-action {
   flex-shrink: 0;
   margin-inline-start: auto;
@@ -1106,6 +1115,17 @@ html.is-mobile-device .manage-top-icon-button__surface {
 .manage-registration-options .material-symbols-registration--deck-code {
   font-size: 36px;
   font-weight: 600;
+}
+
+@media (max-width: 359px) {
+  html.is-mobile-device:lang(en) #manage-top-segment > .ui-segment__option {
+    font-size: 0.79rem;
+    letter-spacing: -0.015em;
+  }
+
+  html:is(:lang(ja), :lang(de)) .mobile-add-dashed-card .material-symbols-registration--deck-code {
+    font-size: 20px;
+  }
 }
 
 .manage-registration-options {

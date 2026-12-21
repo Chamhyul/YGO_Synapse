@@ -577,6 +577,12 @@ input[type="number"].ui-input--filled::placeholder {
   transition: var(--transition-colors);
 }
 
+.ui-disclosure__summary:where(:lang(ja), :lang(zh)) > span {
+  min-width: 0;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
 .ui-disclosure__summary::-webkit-details-marker {
   display: none;
 }
@@ -962,9 +968,10 @@ html.is-mobile-device .ui-segment--compact {
   z-index: 1002;
   --region-dropdown-height: 0px;
   --capsule-height: 30px;
-  min-width: 88px;
-  flex-shrink: 0;
-  /* 기존 너비 유지 */
+  container-type: inline-size;
+  width: max(88px, 7.2rem);
+  min-width: 44px;
+  flex-shrink: 1;
 }
 
 /* 지역 선택 배경 (물리적 확장) */
@@ -1021,6 +1028,32 @@ html.is-mobile-device .ui-segment--compact {
   margin-right: 3px;
 }
 
+/* 확대된 글자가 헤더를 밀어낼 때도 메뉴는 원어 전체를 표시한다. */
+@container (width < 7rem) {
+  .region-capsule .region-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+
+  .region-expansion-bg {
+    left: auto;
+    top: 100%;
+    width: min(8rem, 90vw);
+    height: 0;
+  }
+
+  .region-container.active .region-expansion-bg {
+    height: var(--region-dropdown-height);
+  }
+
+  .region-expansion-bg .region-dropdown-list {
+    margin-top: 0;
+  }
+}
+
 /* 드롭다운 리스트 (배경 내부) */
 .region-dropdown-list {
   /* position: absolute; 제거 -> 배경 내부 흐름 따름 */
@@ -1048,7 +1081,8 @@ html.is-mobile-device .ui-segment--compact {
 }
 
 .region-dropdown-list li {
-  padding: 8px 10px;
+  overflow-wrap: anywhere;
+  padding: 8px 6px;
   /* 좌우 패딩 줄임 (좁은 폭 고려) */
   cursor: pointer;
   transition: var(--transition-colors);

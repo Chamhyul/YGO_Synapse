@@ -1,3 +1,4 @@
+const catalogMsg = globalThis.YgoI18n?.text ?? String.raw;
 // 카탈로그 검색 결과와 로컬 자동완성 후보를 구성합니다.
 const catalogNumberIndexes = new WeakMap();
 
@@ -107,7 +108,7 @@ async function completeCatalogMetadata(links, sequence) {
             if (meta && received?.[cid] === meta && CatalogFilters.normalize(meta)) catalogCompleteMetadata.add(meta);
             else failed = true;
         }
-        if (failed) throw new Error('일부 카드의 세부 정보를 불러오지 못했습니다.');
+        if (failed) throw new Error(catalogMsg`일부 카드의 세부 정보를 불러오지 못했습니다.`);
     }
 }
 
@@ -142,7 +143,7 @@ async function resolveCatalogMatches(matches, sequence, onProgress = () => {}) {
         });
         if (sequence !== searchSequence) return null;
         if (!res.success || (chunk.some(item => item.type === 'number') && !res.numberResults)) {
-            throw new Error('검색 결과를 불러오지 못했습니다. 다시 시도해 주세요.');
+            throw new Error(catalogMsg`검색 결과를 불러오지 못했습니다. 다시 시도해 주세요.`);
         }
         for (const [cid, info] of Object.entries(res.metadata || {})) {
             mergeCardMetaToCache(cid, { rawSlot: info }, false);
@@ -232,7 +233,10 @@ async function loadCatalogSearchState(state, sequence, {
     onProgress = renderCatalogResults,
     onComplete = renderCatalogResults,
 } = {}) {
-    if (globalThis.AppBackend) return globalThis.AppBackend.loadCatalog(state, { isCurrent, onProgress, onComplete });
+    if (globalThis.AppBackend) {
+        state.catalogRegion = UIStore.currentRegion;
+        return globalThis.AppBackend.loadCatalog(state, { isCurrent, onProgress, onComplete });
+    }
     state.pending = true;
     state.error = '';
     try {
@@ -242,7 +246,7 @@ async function loadCatalogSearchState(state, sequence, {
             onProgress(state);
         });
     } catch (error) {
-        if (isCurrent()) state.error = '일부 카드 정보를 확인하지 못했습니다.';
+        if (isCurrent()) state.error = catalogMsg`일부 카드 정보를 확인하지 못했습니다.`;
     } finally {
         if (isCurrent()) {
             state.pending = false;
@@ -311,6 +315,10 @@ async function showCatalogSearch(query, filter, sequence, isInstant) {
 }
 
 function resumeCatalogSearch(state, sequence) {
+    if (state.catalogRegion && state.catalogRegion !== UIStore.currentRegion) {
+        // 중간 응답의 행 수로 현재 페이지가 초기화되지 않게 마지막 응답에서만 갱신한다.
+        return loadCatalogSearchState(state, sequence, { onProgress() {} });
+    }
     if (state.pending || state.error || state.items.some(card => !card.cid || !getCatalogNormalizedMeta(card))) {
         return loadCatalogSearchState(state, sequence);
     }
@@ -339,7 +347,7 @@ function commitCatalogState(state) {
 }
 
 function applyCatalogFilter(state, key, value, { add = true } = {}) {
-    if (state.pending) return '카드 정보를 확인한 뒤 필터를 적용해 주세요.';
+    if (state.pending) return catalogMsg`카드 정보를 확인한 뒤 필터를 적용해 주세요.`;
     const validated = CatalogFilters.validate(key, value);
     if (validated.error) return validated.error;
     state.filters[key] = validated.value;
@@ -364,10 +372,10 @@ const catalogTextButton = 'ui-button ui-button--text color-text-001 shape-capsul
 function buildCatalogView(state, mount) {
     const root = document.createElement('section');
     root.className = 'catalog-search-results';
-    root.setAttribute('aria-label', '검색 결과');
+    root.setAttribute('aria-label', catalogMsg`검색 결과`);
     const heading = document.createElement('h2');
     heading.className = 'visually-hidden';
-    heading.textContent = '검색 결과';
+    heading.textContent = catalogMsg`검색 결과`;
     root.appendChild(heading);
     const toolbar = document.createElement('div');
     toolbar.className = 'catalog-search-toolbar';
@@ -386,7 +394,7 @@ function buildCatalogView(state, mount) {
     const chips = document.createElement('div');
     chips.className = 'catalog-search-filters';
     chips.setAttribute('role', 'group');
-    chips.setAttribute('aria-label', '검색 결과 필터');
+    chips.setAttribute('aria-label', catalogMsg`검색 결과 필터`);
     filterArea.appendChild(chips);
     toolbar.appendChild(filterArea);
     const size = document.createElement('div');
@@ -398,7 +406,7 @@ function buildCatalogView(state, mount) {
     options.id = `catalog-page-size-options-${viewId}`;
     options.className = 'region-dropdown-list';
     options.setAttribute('role', 'listbox');
-    options.setAttribute('aria-label', '페이지당 표시 수량');
+    options.setAttribute('aria-label', catalogMsg`페이지당 표시 수량`);
     options.onkeydown = event => handleRegionOptionKeydown(event, size);
     const sizeOptions = new Map();
     for (const count of [20, 50, 100]) {
@@ -406,7 +414,7 @@ function buildCatalogView(state, mount) {
         option.className = 'color-type004';
         option.setAttribute('role', 'option');
         option.tabIndex = -1;
-        option.textContent = `${count}개씩 보기`;
+        option.textContent = catalogMsg`${count}개씩 보기`;
         option.onclick = () => {
             closeDropdowns();
             state.pageSize = count; catalogPageSize = count; state.page = 1;
@@ -436,7 +444,7 @@ function buildCatalogView(state, mount) {
     const mobileChips = document.createElement('div');
     mobileChips.className = 'catalog-search-filters catalog-search-filters--mobile';
     mobileChips.setAttribute('role', 'group');
-    mobileChips.setAttribute('aria-label', '검색 결과 필터');
+    mobileChips.setAttribute('aria-label', catalogMsg`검색 결과 필터`);
     filterArea.appendChild(mobileChips);
     const loading = document.createElement('p');
     loading.className = 'catalog-search-loading color-text-002';
@@ -452,23 +460,23 @@ function buildCatalogView(state, mount) {
     root.appendChild(status);
     const list = document.createElement('ul');
     list.className = 'catalog-search-list';
-    list.setAttribute('aria-label', '검색된 카드');
+    list.setAttribute('aria-label', catalogMsg`검색된 카드`);
     root.appendChild(list);
     const empty = document.createElement('p');
     empty.className = 'catalog-search-empty color-text-002';
     root.appendChild(empty);
     const pager = document.createElement('nav');
     pager.className = 'catalog-search-pager';
-    pager.setAttribute('aria-label', '검색 결과 페이지');
+    pager.setAttribute('aria-label', catalogMsg`검색 결과 페이지`);
     const changePage = delta => {
         state.page += delta;
         commitCatalogState(state);
     };
-    const previous = catalogButton('이전', 'ui-button color-type005 color-disabled shape-capsule ui-control--disabled', () => changePage(-1));
+    const previous = catalogButton(catalogMsg`이전`, 'ui-button color-type005 color-disabled shape-capsule ui-control--disabled', () => changePage(-1));
     const pageLabel = document.createElement('span');
     pageLabel.className = 'catalog-search-page color-text-001';
     pageLabel.setAttribute('aria-current', 'page');
-    const next = catalogButton('다음', 'ui-button color-type005 color-disabled shape-capsule ui-control--disabled', () => changePage(1));
+    const next = catalogButton(catalogMsg`다음`, 'ui-button color-type005 color-disabled shape-capsule ui-control--disabled', () => changePage(1));
     pager.append(previous, pageLabel, next);
     root.appendChild(pager);
     mount.replaceChildren(root);
@@ -483,12 +491,12 @@ function buildCatalogView(state, mount) {
     addIcon.appendChild(addPath);
     addIcon.setAttribute('aria-hidden', 'true');
     add.appendChild(addIcon);
-    add.setAttribute('aria-label', '검색 필터 추가');
+    add.setAttribute('aria-label', catalogMsg`검색 필터 추가`);
     add.setAttribute('aria-haspopup', 'dialog');
     add.setAttribute('aria-expanded', 'false');
     add.setAttribute('aria-controls', 'catalog-filter-editor');
     chips.appendChild(add);
-    const view = { root, mount, toolbar, total, filterArea, chips, mobileChips, loading, add, status, list, empty, pager, previous, next, pageLabel,
+    const view = { language: document.documentElement.lang, root, mount, toolbar, total, filterArea, chips, mobileChips, loading, add, status, list, empty, pager, previous, next, pageLabel,
         sizeButton, sizeLabel, sizeOptions, chipNodes: new Map(), mobileChipNodes: new Map(), rows: new Map() };
     catalogViews.set(state, view);
     return view;
@@ -527,7 +535,7 @@ function catalogFilterChip(state, key, mobile) {
         removeIcon.textContent = 'close';
         removeIcon.setAttribute('aria-hidden', 'true');
         remove.appendChild(removeIcon);
-        remove.setAttribute('aria-label', key === 'target' ? '검색 대상을 전체로 초기화' : `${CatalogFilters.definitions[key].label} 필터 제거`);
+        remove.setAttribute('aria-label', key === 'target' ? catalogMsg`검색 대상을 전체로 초기화` : catalogMsg`${CatalogFilters.definitions[key].label} 필터 제거`);
         wrapper.appendChild(remove);
     }
     return { wrapper, edit, label };
@@ -610,7 +618,7 @@ function updateCatalogRows(state, view, visible, inventory) {
         row.kind.hidden = !metadata;
         const qty = card.cid ? quantities.get(String(card.cid)) : card.number ? numberQuantities.get(normalizeStr(card.number)) : nameQuantities.get(normalizeStr(card.name));
         row.quantity.textContent = typeof UserStore !== 'undefined' && UserStore.user && UserStore.inventorySyncStatus !== 'ready'
-            ? (UserStore.inventorySyncStatus === 'error' ? '확인 실패' : '확인 중') : `${qty || 0}장`;
+            ? (UserStore.inventorySyncStatus === 'error' ? catalogMsg`확인 실패` : catalogMsg`확인 중`) : (globalThis.YgoI18n?.quantity?.(qty || 0) ?? `x${qty || 0}`);
         if (view.list.children[index] !== row.item) view.list.insertBefore(row.item, view.list.children[index] || null);
     });
     for (const [key, row] of view.rows) if (!liveKeys.has(key)) { row.item.remove(); view.rows.delete(key); }
@@ -622,7 +630,9 @@ function renderCatalogResults(state, mountContainer = null) {
     let view = catalogViews.get(state);
     const mount = mountContainer || view?.mount || document.getElementById('result-area');
     if (!mount) return;
-    if (!view || view.mount !== mount || view.root.parentNode !== mount) view = buildCatalogView(state, mount);
+    if (!view || view.mount !== mount || view.root.parentNode !== mount || view.language !== document.documentElement.lang) {
+        view = buildCatalogView(state, mount);
+    }
     const filtered = [];
     let unresolved = 0;
     for (const item of state.items) {
@@ -635,37 +645,37 @@ function renderCatalogResults(state, mountContainer = null) {
     view.list.setAttribute('aria-busy', String(!!state.pending));
     const unlinked = filtered.filter(item => !item.cid).length;
     const confirmedCount = filtered.length - unlinked;
-    view.total.textContent = unresolved || state.error || unlinked ? `확인된 ${confirmedCount}장` : `총 ${confirmedCount}장`;
+    view.total.textContent = unresolved || state.error || unlinked ? catalogMsg`확인된 ${confirmedCount}장` : catalogMsg`총 ${confirmedCount}장`;
     const messages = [];
-    if (unlinked) messages.push(`카드 식별자 미확인 후보 ${unlinked}개 · 중복 확인 전`);
-    if (state.error) messages.push(unresolved ? `${unresolved}장의 조건 확인 불가 · 확인된 결과만 표시합니다.` : '일부 카드 정보를 확인하지 못했습니다. 검색 결과는 그대로 표시합니다.');
-    if (!state.pending && !state.error && unresolved) messages.push(`${unresolved}장의 조건 확인 불가 · 확인된 결과만 표시합니다.`);
+    if (unlinked) messages.push(catalogMsg`카드 식별자 미확인 후보 ${unlinked}개 · 중복 확인 전`);
+    if (state.error) messages.push(unresolved ? catalogMsg`${unresolved}장의 조건 확인 불가 · 확인된 결과만 표시합니다.` : catalogMsg`일부 카드 정보를 확인하지 못했습니다. 검색 결과는 그대로 표시합니다.`);
+    if (!state.pending && !state.error && unresolved) messages.push(catalogMsg`${unresolved}장의 조건 확인 불가 · 확인된 결과만 표시합니다.`);
     const hasStatusNotice = messages.length > 0;
-    if (!hasStatusNotice) messages.push(`총 ${confirmedCount}장`);
+    if (!hasStatusNotice) messages.push(catalogMsg`총 ${confirmedCount}장`);
     view.status.classList.toggle('visually-hidden', !hasStatusNotice);
     view.status.textContent = messages.join(' · ');
     view.status.hidden = !!state.pending;
     view.chips.hidden = !!state.pending;
     view.mobileChips.hidden = !!state.pending;
     view.loading.hidden = !state.pending;
-    view.loading.textContent = state.pending ? (unresolved ? `조건 확인 중 · ${unresolved}장 대기` : '세부 정보 확인 중') : '';
+    view.loading.textContent = state.pending ? (unresolved ? catalogMsg`조건 확인 중 · ${unresolved}장 대기` : catalogMsg`세부 정보 확인 중`) : '';
     if (state.pending && catalogFilterEditor?.open && catalogFilterEditor.state === state) {
         closeCatalogFilterEditor({ restoreFocus: false });
     }
-    view.sizeLabel.textContent = `${state.pageSize}개씩 보기`;
-    view.sizeButton.setAttribute('aria-label', `페이지당 표시 수량: ${state.pageSize}개`);
+    view.sizeLabel.textContent = catalogMsg`${state.pageSize}개씩 보기`;
+    view.sizeButton.setAttribute('aria-label', catalogMsg`페이지당 표시 수량: ${state.pageSize}개`);
     for (const [count, option] of view.sizeOptions) option.setAttribute('aria-selected', String(count === state.pageSize));
     updateCatalogChips(state, view);
     const visible = filtered.slice((state.page - 1) * state.pageSize, state.page * state.pageSize);
     updateCatalogRows(state, view, visible);
     view.empty.hidden = visible.length > 0 || !!state.pending;
-    view.empty.textContent = state.pending && unresolved ? '필터 조건에 필요한 카드 정보를 확인하고 있습니다.'
-        : unresolved ? '확인된 일치 결과가 없습니다. 일부 카드 정보를 확인할 수 없습니다.' : '검색 결과가 없습니다.';
+    view.empty.textContent = state.pending && unresolved ? catalogMsg`필터 조건에 필요한 카드 정보를 확인하고 있습니다.`
+        : unresolved ? catalogMsg`확인된 일치 결과가 없습니다. 일부 카드 정보를 확인할 수 없습니다.` : catalogMsg`검색 결과가 없습니다.`;
     view.pager.hidden = filtered.length === 0;
     view.previous.disabled = state.page <= 1;
     view.next.disabled = state.page >= pages;
     view.pageLabel.textContent = `${state.page} / ${pages}`;
-    view.pageLabel.setAttribute('aria-label', `${pages}페이지 중 ${state.page}페이지`);
+    view.pageLabel.setAttribute('aria-label', catalogMsg`${pages}페이지 중 ${state.page}페이지`);
 }
 
 function ensureCatalogEditor() {
@@ -685,8 +695,8 @@ function ensureCatalogEditor() {
     root.setAttribute('aria-labelledby', 'catalog-filter-title');
     const header = document.createElement('header'); header.className = 'ui-overlay__header';
     const title = document.createElement('h2'); title.id = 'catalog-filter-title'; title.className = 'color-text-000';
-    const close = catalogButton('닫기', catalogTextButton, () => closeCatalogFilterEditor());
-    close.setAttribute('aria-label', '필터 편집 닫기');
+    const close = catalogButton(catalogMsg`닫기`, catalogTextButton, () => closeCatalogFilterEditor());
+    close.setAttribute('aria-label', catalogMsg`필터 편집 닫기`);
     close.textContent = '';
     const closeIcon = document.createElement('i'); closeIcon.className = 'material-icons'; closeIcon.textContent = 'close'; closeIcon.setAttribute('aria-hidden', 'true');
     close.appendChild(closeIcon);
@@ -696,13 +706,13 @@ function ensureCatalogEditor() {
     const error = document.createElement('p'); error.id = 'catalog-filter-error'; error.className = 'catalog-filter-editor__error color-text-red';
     error.setAttribute('role', 'alert');
     const actions = document.createElement('footer'); actions.className = 'ui-overlay__footer';
-    const reset = catalogButton('초기화', catalogFilledButton, () => {
+    const reset = catalogButton(catalogMsg`초기화`, catalogFilledButton, () => {
         const editor = catalogFilterEditor;
         const key = editor.editKey;
         editor.drafts[key] = CatalogFilters.emptyValue(key);
         renderCatalogEditorForm();
     });
-    const apply = catalogButton('적용', 'ui-button color-theme shape-capsule', () => {
+    const apply = catalogButton(catalogMsg`적용`, 'ui-button color-theme shape-capsule', () => {
         const editor = catalogFilterEditor;
         const key = editor.editKey;
         if (key === 'target' && !editor.drafts.target.length) return;
@@ -716,7 +726,7 @@ function ensureCatalogEditor() {
         closeCatalogFilterEditor();
     });
     reset.className = catalogTextButton;
-    reset.textContent = ''; reset.setAttribute('aria-label','초기화');
+    reset.textContent = ''; reset.setAttribute('aria-label',catalogMsg`초기화`);
     const resetIcon=document.createElement('i'); resetIcon.className='material-icons'; resetIcon.textContent='refresh'; resetIcon.setAttribute('aria-hidden','true'); reset.append(resetIcon);
     const tools=document.createElement('div'); tools.className='ui-overlay__header'; tools.append(reset,close); header.replaceChildren(title,tools);
     apply.classList.add('color-disabled','ui-control--disabled');
@@ -803,7 +813,7 @@ function renderCatalogEditorForm() {
     editor.error.textContent = '';
     editor.actions.hidden = key === 'add';
     editor.reset.hidden = key === 'add';
-    editor.title.textContent = key === 'add' ? '필터 추가' : CatalogFilters.definitions[key].label;
+    editor.title.textContent = key === 'add' ? catalogMsg`필터 추가` : CatalogFilters.definitions[key].label;
     if (key === 'add') {
         const available = CatalogFilters.keys.filter(item => !state.addedFilters.includes(item));
         const options = document.createElement('div');
@@ -827,7 +837,7 @@ function renderCatalogEditorForm() {
             options.appendChild(option);
         }
         body.appendChild(options);
-        if (!available.length) body.textContent = '추가할 수 있는 필터가 없습니다.';
+        if (!available.length) body.textContent = catalogMsg`추가할 수 있는 필터가 없습니다.`;
         return;
     }
     editor.reset.hidden = false;

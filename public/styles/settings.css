@@ -344,6 +344,10 @@ input.account-card__nickname-input.ui-input--filled {
     white-space: nowrap;
 }
 
+@media (min-width: 601px) {
+    html:lang(fr) .settings-data-actions__button { width: 132px; }
+}
+
 .settings-data-actions__button--danger { font-weight: 700; }
 
 @media (max-width: 600px) {

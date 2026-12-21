@@ -629,6 +629,44 @@ test('목록 복귀 후 미완료 조회를 재개해도 적용 필터·페이�
     assert.deepEqual(cursors, ['0', '40']); assert.deepEqual(renders, [40, 65, 65]);
 });
 
+test('발매 지역을 바꾸면 같은 검색어를 다시 조회하고 필터와 페이지를 유지한다', async () => {
+    const { c, area, state } = domFixture();
+    state.catalogRegion = 'en';
+    state.query = 'blue';
+    state.filters.target = ['name'];
+    c.lastSearchState = state;
+    const previousToolbar = area.querySelector('.catalog-search-toolbar');
+    const requests = [];
+    const render = c.renderCatalogResults;
+    useSupabaseSearch(c, async (query, { locale, after }) => {
+        requests.push([query, locale, after]);
+        const cards = Array.from({ length: 20 }, (_, i) => ({
+            cid: String(Number(after) + i + 1), name: '青眼' + (Number(after) + i + 1),
+            matchedNames: ['blue'], matchedNumbers: []
+        }));
+        return { cards, next: after === '0' ? '20' : null };
+    }, render);
+    c.UIStore.currentRegion = 'ja';
+    c.document.documentElement.lang = 'ja';
+    await c.resumeCatalogSearch(state, 1);
+    assert.deepEqual(requests, [['blue', 'ja', '0'], ['blue', 'ja', '20']]);
+    assert.notEqual(area.querySelector('.catalog-search-toolbar'), previousToolbar);
+    assert.deepEqual(state.filters.target, ['name']);
+    assert.equal(state.page, 2);
+    assert.equal(state.items[20].name, '青眼21');
+});
+
+test('카드 검색 보유 배지는 0부터 x수량으로 갱신하고 검색 총수와 구분한다', () => {
+    const { c } = domFixture();
+    const items = [{ cid: '7', name: '카드' }];
+    const view = { rows: new Map(), list: c.document.createElement('ul') };
+    for (const qty of [0, 1, 12, 0]) {
+        const inventory = qty ? [['카드', 'TEST', 'N', qty, 'A', '', '7']] : [];
+        c.updateCatalogRows({ items }, view, items, inventory);
+        assert.equal(view.list.querySelector('.catalog-search-quantity').textContent, 'x' + qty);
+    }
+});
+
 test('CID를 확인하지 못한 로컬 후보를 확정 카드 총수로 표시하지 않는다', () => {
     const { c, area, state } = domFixture();
     state.items = [{ cid: '7', name: '연결된 카드', nameMatch: true }, { cid: null, name: '미확인 이름', nameMatch: true }];
@@ -667,6 +705,9 @@ test('특성 OR/AND 스위치는 적용 전 초안에만 반영하고 기존 입
 
 function inventoryFixture(mobile=false) {
  const {c,body}=domFixture(mobile);
+ c.IllustrationImages=require('../public/illustration-images.js');
+ const illustrationStart=appSource.indexOf('function formatInventoryIllustration(');
+ vm.runInContext(appSource.slice(illustrationStart,appSource.indexOf('\n}',illustrationStart)+2),c);
  for (const id of ['inventory-filter-popup','mobile-grid-filter-sheet','grid-filter-sheet-overlay']) {const root=c.document.createElement('section');root.id=id;body.append(root);}
  c.inventoryGridState={allData:[['백룡','SDK-001','UR',1,'A','기본'],['흑룡','SDK-002','SR',10,'B','2nd'],['백룡','SDK-001','UR',2,'B','기본']],filters:{},sort:{colIndex:1,dir:'asc'}};
  c.getLocalizedRarity=value=>value;c.startGridRendering=()=>{c.renderCount=(c.renderCount||0)+1;};

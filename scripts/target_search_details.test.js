@@ -66,7 +66,7 @@ test('마법·함정은 능력치 표 없이 카드 텍스트 제목을 항상 �
 
 test('지역 변경의 속성·종족 갱신과 새 본문 렌더링은 능력치·줄바꿈·문자 안전성을 보존한다', async () => {
     const f = fixture();
-    const meta = metadata({ 11: [6], 17: '0', ko: ['한국 카드', [], {}, '<img src=x>\n둘째<br>셋째', '효과<br/>다음'],
+    const meta = metadata({ 11: [6], 13: 1, 17: '0', ko: ['한국 카드', [], {}, '<img src=x>\n둘째<br>셋째', '효과<br/>다음'],
         en: ['English card', [], {}, 'Text<br />next', 'Pendulum\nnext'] });
     await f.render(meta);
     const koBodies = f.area.querySelectorAll('.search-card__text-body');
@@ -82,6 +82,43 @@ test('지역 변경의 속성·종족 갱신과 새 본문 렌더링은 능력�
     await f.render(meta);
     assert.equal(f.area.querySelector('.search-card__title').textContent, 'English card');
     assert.deepEqual(f.area.querySelectorAll('.search-card__text-body').map(body => body.textContent), ['Pendulum\nnext', 'Text\nnext']);
+});
+
+test('상세 분류는 카드 본문이 영어로 대체되어도 선택한 화면 언어를 따른다', async () => {
+    const f = fixture();
+    const samples = {
+        ja: ['光属性', '魔法使い族', '効果'], cn: ['光属性', '魔法师族', '效果'],
+        ae: ['LIGHT', 'Spellcaster', 'Effect'], en: ['LIGHT', 'Spellcaster', 'Effect'],
+        de: ['LICHT', 'Hexer', 'Effekt'], fr: ['LUMIÈRE', 'Magicien', 'Effet'],
+        it: ['LUCE', 'Incantatore', 'Effetto'], es: ['LUZ', 'Lanzador de Conjuros', 'Efecto'],
+        pt: ['LUZ', 'Mago', 'Efeito']
+    };
+    for (const [region, expected] of Object.entries(samples)) {
+        f.context.region = region;
+        const data = metadata({ 11: [1], 13: 1, 14: 17, en: ['Sample', [], {}, 'Text'] });
+        delete data.info.ko;
+        await f.render(data);
+        assert.equal(f.area.querySelector('.search-card__title').textContent, 'Sample');
+        const values = f.area.querySelectorAll('td').slice(0, 2).map(cell => cell.textContent);
+        assert.deepEqual([...values, f.area.querySelector('.ui-chip').textContent], expected, region);
+        for (const [kind, code, key] of [[1, 17, '속공 마법'], [2, 23, '카운터 함정']]) {
+            await f.render(metadata({ 10: kind, 11: [code] }));
+            assert.equal(f.area.querySelector('.search-card__kind').textContent, f.context.YgoI18n.label(key), region);
+        }
+    }
+});
+
+test('열린 카드에서 일본어 전환 시 같은 카드의 이름과 본문을 바로 갱신한다', async () => {
+    const f = fixture();
+    const meta = metadata({ ja: ['青眼の白龍', [], {}, '日本語のテキスト'] });
+    await f.render(meta);
+    f.context.lastSearchState = { type: 'target', targetCid: '100', targetMeta: meta };
+    const article = f.area.querySelector('.search-card');
+    f.context.region = 'ja';
+    await f.context.renderTargetSearchResult('카드 이름', [], null, null, '100');
+    assert.equal(f.area.querySelector('.search-card'), article);
+    assert.equal(article.querySelector('.search-card__title').textContent, '青眼の白龍');
+    assert.equal(article.querySelector('.search-card__text-body').textContent, '日本語のテキスト');
 });
 
 test('카드 이름과 효과는 지정 언어, 검색 번호 언어, 영어, 첫 언어 순서로 함께 선택한다', async () => {

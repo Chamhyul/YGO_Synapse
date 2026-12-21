@@ -1,5 +1,7 @@
 (() => {
     'use strict';
+    const cardQty = globalThis.YgoI18n?.quantity ?? (value => 'x' + value);
+    const msg = globalThis.YgoI18n?.text ?? String.raw;
 
     const sheet = document.getElementById('registration-lookup-sheet');
     if (!sheet) return;
@@ -86,7 +88,7 @@
         inlineContainer.classList.toggle('is-expanded', expanded);
         inlineWorkspace.classList.toggle('color-surface-002', expanded);
         inlineViewport.classList.toggle('color-surface-001', expanded);
-        if (expanded) inlineAddButton.setAttribute('aria-label', '입력란 추가, 작업 영역 접기');
+        if (expanded) inlineAddButton.setAttribute('aria-label', msg`입력란 추가, 작업 영역 접기`);
         else inlineAddButton.removeAttribute('aria-label');
     }
 
@@ -116,7 +118,7 @@
     function getInlinePane(kind) {
         if (panes.has(kind)) return panes.get(kind);
         const panel = inlineTemplate.content.firstElementChild.cloneNode(true);
-        panel.setAttribute('aria-label', titles[kind]);
+        panel.setAttribute('aria-label', (globalThis.YgoI18n?.label?.(titles[kind]) ?? titles[kind]));
         panel.dataset.registrationPane = kind;
         const content = panel.querySelector('.manage-registration-inline__content');
         const pane = { kind, panel };
@@ -179,10 +181,11 @@
         }
     }
 
-    function setStatus(session, message, error = false) {
+    function setStatus(session, message, error = false, raw = false) {
+        session.statusKey = raw ? null : message;
         const { status } = session.view;
         status.classList.toggle('color-text-red', error);
-        status.textContent = message;
+        status.textContent = raw ? message : globalThis.YgoI18n?.label?.(message) ?? message;
     }
 
     function setPackEdition(session, edition) {
@@ -195,11 +198,17 @@
         addButton.disabled = !edition;
         setStatus(session, '');
         if (!edition) return;
-        packRegion.textContent = regionMap[edition.locale] || edition.locale;
+        packRegion.textContent = globalThis.YgoI18n?.label?.(regionMap[edition.locale]) || regionMap[edition.locale] || edition.locale;
         const hasCount = Number.isInteger(edition.totalCards) && edition.totalCards >= 0;
         packCount.hidden = !hasCount;
         packCount.previousElementSibling.hidden = !hasCount;
-        packCount.lastElementChild.textContent = hasCount ? `${edition.totalCards}장` : '';
+        packCount.lastElementChild.textContent = hasCount ? cardQty(edition.totalCards) : '';
+    }
+
+    function editionLabel(edition, editions) {
+        const region = globalThis.YgoI18n?.label?.(regionMap[edition.locale]) || regionMap[edition.locale] || edition.locale;
+        const sameRegion = editions.some(other => other !== edition && other.locale === edition.locale);
+        return sameRegion ? `${region} (${edition.targetUrl})` : region;
     }
 
     function showPackResult(session, name, editions) {
@@ -209,12 +218,10 @@
         const choices = sortedEditions.length > 1 ? sortedEditions : [];
         session.view.packEditions.replaceChildren(...choices.map((edition, index) => {
             const button = document.createElement('button');
-            const region = regionMap[edition.locale] || edition.locale;
-            const sameRegion = editions.some(other => other !== edition && other.locale === edition.locale);
             button.type = 'button';
             button.className = 'ui-button color-type004 shape-capsule';
             button.value = String(index);
-            button.textContent = sameRegion ? `${region} (${edition.targetUrl})` : region;
+            button.textContent = editionLabel(edition, editions);
             return button;
         }));
         setPackEdition(session, choices.length ? null : sortedEditions[0]);
@@ -239,6 +246,7 @@
 
     function mountLookup(host, kind) {
         const content = lookupTemplate.content.cloneNode(true);
+        // 한 번 만든 패널은 분리된 동안에도 언어 전환을 반영한다.
         const packDetail = content.querySelector('.registration-lookup__pack-detail');
         const [packRegion, packCount] = packDetail.querySelectorAll('dd');
         const view = {
@@ -257,6 +265,8 @@
             view.forms = [form];
             form.querySelector('input').id += '-inline';
         }
+        view.refreshLanguage = globalThis.YgoI18n?.bindMarkup?.(content);
+        view.refreshLanguage?.();
         for (const form of view.forms) {
             form.addEventListener('keydown', event => {
                 if (event.key === 'Enter' && event.isComposing) event.preventDefault();
@@ -341,7 +351,7 @@
         if (active.inline) {
             focusModalReturnTarget(input);
         } else {
-            title.textContent = titles[kind];
+            title.textContent = (globalThis.YgoI18n?.label?.(titles[kind]) ?? titles[kind]);
             openManagedSheet(sheet, { backdrop, trigger, initialFocus: isMobile() ? sheet : input, onDismiss: close });
             if (usePackOverlay) openMobilePackInput(active);
         }
@@ -395,7 +405,7 @@
             } else {
                 if (!result.detailUrl || !result.deckName) throw new Error('이 덱의 상세 정보를 찾을 수 없습니다.');
                 session.result = result;
-                setStatus(session, result.deckName);
+                setStatus(session, result.deckName, false, true);
                 addButton.disabled = false;
             }
         } catch (error) {
@@ -487,7 +497,7 @@
             if (active !== session || controller.signal.aborted) return;
             appendCards(cards);
             close();
-            showToast(`일반 등록 목록에 ${cards.length}장을 추가했습니다.`, 'rounded');
+            showToast(msg`일반 등록 목록에 ${cards.length}장을 추가했습니다.`, 'rounded');
         } catch (error) {
             if (active === session) setStatus(session, error.message || '카드 목록을 불러오지 못했습니다.', true);
         } finally {
@@ -517,5 +527,22 @@
     });
     backdrop.addEventListener('click', close);
     sheet.querySelector('.ui-overlay__header [data-lookup-close]').addEventListener('click', close);
-    window.RegistrationLookup = { open, close, openInline, closeInline };
+    function refreshLanguage() {
+        const label = globalThis.YgoI18n.label;
+        sheetLookup.refreshLanguage?.();
+        for (const pane of panes.values()) {
+            pane.panel.setAttribute('aria-label', label(titles[pane.kind]));
+            pane.lookup?.refreshLanguage?.();
+        }
+        if (!active) return;
+        if (!active.inline) title.textContent = label(titles[active.kind]);
+        if (active.packTrigger && !active.input.value) active.packTrigger.textContent = active.input.placeholder;
+        if (active.statusKey) active.view.status.textContent = label(active.statusKey);
+        if (active.edition) active.view.packRegion.textContent = label(regionMap[active.edition.locale]) || active.edition.locale;
+        for (const button of active.view.packEditions.children) {
+            const editions = active.result.editions;
+            button.textContent = editionLabel(editions[button.value], editions);
+        }
+    }
+    window.RegistrationLookup = { open, close, openInline, closeInline, refreshLanguage };
 })();

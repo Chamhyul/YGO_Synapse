@@ -1,5 +1,7 @@
 (function (root) {
     'use strict';
+    const msg = globalThis.YgoI18n?.text ?? String.raw;
+
 
     const MAX_REGIONS = 100;
     const ANALYSIS_BATCH_SIZE = 10;
@@ -438,7 +440,7 @@
         let overlays = '';
         if (editing && selected && state.editDraft) {
             const points = state.editDraft.map(point => `${point.x * 1000},${point.y * 1000}`).join(' ');
-            const handles = state.editDraft.map((point, index) => `<button type="button" class="photo-region-handle corner-${index}" data-handle="${index}" aria-label="${index + 1}번 꼭짓점" style="left:${point.x * 100}%;top:${point.y * 100}%"></button>`).join('');
+            const handles = state.editDraft.map((point, index) => `<button type="button" class="photo-region-handle corner-${index}" data-handle="${index}" aria-label="${msg`${index + 1}번 꼭짓점`}" style="left:${point.x * 100}%;top:${point.y * 100}%"></button>`).join('');
             overlays = `<svg class="photo-region-edit-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none"><polygon points="${points}"></polygon></svg>${handles}`;
         } else if (!reviewRegion) {
             overlays = state.regions.map((region, index) => {
@@ -447,7 +449,7 @@
                 return `<button type="button" class="photo-region-box${region.id === state.selectedId ? ' selected' : ''}${resolved ? ' resolved' : ''}" data-region-id="${region.id}" style="left:${region.x * 100}%;top:${region.y * 100}%;width:${region.width * 100}%;height:${region.height * 100}%;${clip}"><span>${index + 1}</span></button>`;
             }).join('');
         }
-        const label = reviewRegion ? `${state.regions.indexOf(reviewRegion) + 1}번 카드 사진` : '분석할 사진';
+        const label = reviewRegion ? msg`${state.regions.indexOf(reviewRegion) + 1}번 카드 사진` : msg`분석할 사진`;
         const frameStyle = reviewRegion ? ` style="aspect-ratio: ${REVIEW_PREVIEW_ASPECT}"` : '';
         return `<div class="photo-preview"${frameStyle}><div class="photo-image-layer" style="${layerStyle}"><img src="${state.objectUrl}" alt="${label}">${overlays}</div></div>`;
     }
@@ -493,8 +495,8 @@
 
     async function readFile(file) {
         if (!registrationActive(state)) return;
-        if (!file || !file.type.startsWith('image/')) throw new Error('이미지 파일을 선택해주세요.');
-        if (file.size > 12 * 1024 * 1024) throw new Error('사진은 12MB 이하여야 합니다.');
+        if (!file || !file.type.startsWith('image/')) throw new Error(msg`이미지 파일을 선택해주세요.`);
+        if (file.size > 12 * 1024 * 1024) throw new Error(msg`사진은 12MB 이하여야 합니다.`);
         const owner = state;
         owner.ocrController?.abort();
         owner.suggestionController?.abort();
@@ -508,7 +510,7 @@
         owner.objectUrl = URL.createObjectURL(file);
         const image = new Image();
         try {
-            await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = () => reject(new Error('사진을 열 수 없습니다.')); image.src = owner.objectUrl; });
+            await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = () => reject(new Error(msg`사진을 열 수 없습니다.`)); image.src = owner.objectUrl; });
         } catch (error) {
             if (!isCurrent()) return;
             owner.phase = 'upload';
@@ -653,7 +655,7 @@
         if (!registrationActive(state)) return;
         if (!state.image || state.busy) return;
         if (!state.regions.length) {
-            if (typeof showToast === 'function') showToast('분석할 영역을 하나 이상 추가해주세요.', 'toast-warn');
+            if (typeof showToast === 'function') showToast(msg`분석할 영역을 하나 이상 추가해주세요.`, 'toast-warn');
             return;
         }
         const owner = state;
@@ -678,8 +680,8 @@
                     maxResults: 5,
                 });
                 if (!isCurrent()) return;
-                if (!response?.success) throw new Error(response?.message || '사진 분석에 실패했습니다.');
-                if (!Array.isArray(response.regions)) throw new Error('사진 검색 서버 응답을 확인해주세요.');
+                if (!response?.success) throw new Error(response?.message || msg`사진 분석에 실패했습니다.`);
+                if (!Array.isArray(response.regions)) throw new Error(msg`사진 검색 서버 응답을 확인해주세요.`);
                 analyzedRegions.push(...response.regions);
             }
             const names = await root.AppBackend?.lookupPhotoCardNames?.(
@@ -775,7 +777,7 @@
         slot.setAttribute('aria-live','polite');
         if (review.match) {
             if (!region.selected?.printingNumber) return;
-            slot.textContent = '수록 번호 ' + region.selected.printingNumber;
+            slot.textContent = msg`수록 번호` + ' ' + region.selected.printingNumber;
             panel.append(slot);
             return;
         }
@@ -784,7 +786,7 @@
         if (review.suggestion === undefined) {
             const controller = new AbortController();
             owner.suggestionController = controller;
-            slot.textContent = '추천 번호 확인 중…';
+            slot.textContent = msg`추천 번호 확인 중…`;
             try {
                 const suggestion = await root.PhotoCardOCR.suggestNumber(owner.image,regionPolygon(region),review.options,controller.signal,
                     owner.diagnostics?.items[owner.regions.indexOf(region)],region.photoNumbers);
@@ -816,7 +818,7 @@
         button.setAttribute('aria-pressed',String(applied));
         const name = document.createElement('span');
         name.textContent = region.candidates[index].cardName;
-        button.append(name,document.createTextNode('추천 번호 ' + number + (applied ? ' 취소' : ' 적용')));
+        button.append(name,document.createTextNode(msg`추천 번호` + ' ' + number + ' ' + (applied ? msg`취소` : msg`적용`)));
         button.onclick = () => {
             if (applied) {
                 region.selected = review.previousSelection;
@@ -850,7 +852,7 @@
 
     function regionNavigation(className = '') {
         if (state.regions.length <= 1) return '';
-        return `<span class="photo-region-navigation ${className}"><button type="button" data-region-previous aria-label="이전 카드"><i class="material-icons">chevron_left</i></button><button type="button" data-region-next aria-label="다음 카드"><i class="material-icons">chevron_right</i></button></span>`;
+        return `<span class="photo-region-navigation ${className}"><button type="button" data-region-previous aria-label="${msg`이전 카드`}"><i class="material-icons">chevron_left</i></button><button type="button" data-region-next aria-label="${msg`다음 카드`}"><i class="material-icons">chevron_right</i></button></span>`;
     }
 
     function bindMobileScrollIndicator(element) {
@@ -922,9 +924,9 @@
             sheet.dataset.sheetDisplay = 'css';
             sheet.hidden = true;
             sheet.setAttribute('role', 'dialog');
-            sheet.setAttribute('aria-label', '카드 이름 직접 입력');
+            sheet.setAttribute('aria-label', msg`카드 이름 직접 입력`);
             sheet.tabIndex = -1;
-            sheet.innerHTML = '<div class="photo-manual-backdrop ui-overlay__backdrop color-surface-black" aria-hidden="true" hidden></div><section class="photo-manual-panel ui-overlay__panel ui-overlay--sheet color-surface-001 color-text-001 shape-rounded-lg shadow-mobile-sheet"><header class="ui-overlay__header"><h2 class="color-text-000">카드 이름 직접 입력</h2><button type="button" class="ui-button ui-button--text color-text-001" data-manual-close aria-label="닫기"><i class="material-icons" aria-hidden="true">close</i></button></header><div class="ui-overlay__body"><div class="photo-manual-illustration"><i class="material-icons" aria-hidden="true">edit</i></div><input class="photo-manual-input" type="text" aria-label="카드 이름" placeholder="카드 이름 직접 입력"></div><footer class="ui-overlay__footer"><button type="button" class="ui-button ui-button--text color-text-001" data-manual-cancel>취소</button><button type="button" class="ui-button color-theme shape-capsule" data-manual-confirm>확인</button></footer></section>';
+            sheet.innerHTML = '<div class="photo-manual-backdrop ui-overlay__backdrop color-surface-black" aria-hidden="true" hidden></div><section class="photo-manual-panel ui-overlay__panel ui-overlay--sheet color-surface-001 color-text-001 shape-rounded-lg shadow-mobile-sheet"><header class="ui-overlay__header"><h2 class="color-text-000">' + msg`카드 이름 직접 입력` + '</h2><button type="button" class="ui-button ui-button--text color-text-001" data-manual-close aria-label="' + msg`닫기` + '"><i class="material-icons" aria-hidden="true">close</i></button></header><div class="ui-overlay__body"><div class="photo-manual-illustration"><i class="material-icons" aria-hidden="true">edit</i></div><input class="photo-manual-input" type="text" aria-label="' + msg`카드 이름` + '" placeholder="' + msg`카드 이름 직접 입력` + '"></div><footer class="ui-overlay__footer"><button type="button" class="ui-button ui-button--text color-text-001" data-manual-cancel>' + msg`취소` + '</button><button type="button" class="ui-button color-theme shape-capsule" data-manual-confirm>' + msg`확인` + '</button></footer></section>';
             document.body.append(sheet);
             sheet.querySelector('.photo-manual-backdrop').onclick = closeManualNameSheet;
             sheet.querySelector('[data-manual-cancel]').onclick = closeManualNameSheet;
@@ -962,7 +964,7 @@
     function searchSelectedCandidate() {
         const region = state.regions.find(item => item.id === state.selectedId) || state.regions[0];
         if (!region?.selected?.cid) {
-            if (typeof showToast === 'function') showToast('검색할 카드 후보를 선택해주세요.', 'toast-warn');
+            if (typeof showToast === 'function') showToast(msg`검색할 카드 후보를 선택해주세요.`, 'toast-warn');
             return;
         }
         const cid = region.selected.cid;
@@ -1044,7 +1046,7 @@
         if (state.purpose === 'register' && !registrationActive(state)) return;
         const accountChanged = () => accountId && accountId !== UserStore.user?.uid;
         const resolved = state.regions.map(region => region.selected || (region.manualName.trim() ? { cardName: region.manualName.trim(), ciid: 1 } : null));
-        if (resolved.some(item => !item)) { showToast('모든 영역의 카드 이름을 확정해주세요.', 'toast-warn'); return; }
+        if (resolved.some(item => !item)) { showToast(msg`모든 영역의 카드 이름을 확정해주세요.`, 'toast-warn'); return; }
         const mobile = document.documentElement.classList.contains('is-mobile-device');
         const list = document.getElementById(`${mobile ? 'mobile' : 'desktop'}-cards-list-general`);
         if (!list) return;
@@ -1108,7 +1110,7 @@
         };
         host.classList.toggle('photo-card-ui', Boolean(ui));
         if (state.phase === 'detecting' || state.busy) {
-            host.innerHTML = `<div class="photo-detection-loading" role="status" aria-live="polite"><div class="photo-detection-spinner"></div><strong>${state.busy ? (state.purpose === 'register' ? '카드와 수록 번호를 확인하고 있습니다' : '일러스트를 비교하고 있습니다') : '사진에서 카드 영역을 찾고 있습니다'}</strong><span>분석이 완료되면 카드 후보를 표시합니다.</span></div>`;
+            host.innerHTML = `<div class="photo-detection-loading" role="status" aria-live="polite"><div class="photo-detection-spinner"></div><strong>${state.busy ? (state.purpose === 'register' ? msg`카드와 수록 번호를 확인하고 있습니다` : msg`일러스트를 비교하고 있습니다`) : msg`사진에서 카드 영역을 찾고 있습니다`}</strong><span>${msg`분석이 완료되면 카드 후보를 표시합니다.`}</span></div>`;
             if (ui) ui.arrangeRegionEditor(host, mobileLayout);
             applyPresentation();
             return;
@@ -1117,9 +1119,9 @@
             host.innerHTML = `
                 <div class="photo-upload-panel">
                     <i class="material-icons" aria-hidden="true">add_photo_alternate</i>
-                    <strong>카드가 보이는 사진을 추가하세요</strong>
-                    <span>한 장에서 여러 카드를 인식할 수 있습니다.</span>
-                    <button type="button" class="ui-button color-theme shape-capsule">이미지 업로드</button>
+                    <strong>${msg`카드가 보이는 사진을 추가하세요`}</strong>
+                    <span>${msg`한 장에서 여러 카드를 인식할 수 있습니다.`}</span>
+                    <button type="button" class="ui-button color-theme shape-capsule">${msg`이미지 업로드`}</button>
                     <input type="file" accept="image/*" data-photo-file hidden>
                 </div>`;
             const input = host.querySelector('[data-photo-file]');
@@ -1136,12 +1138,12 @@
         const regionSetupPhase = !state.regions.some(region => region.searchCrops?.length);
         if (regionSetupPhase) {
             const editing = state.viewMode === 'edit' && Boolean(state.regions.find(region => region.id === state.selectedId));
-            const thumbnails = state.regions.map((region, index) => `<div class="photo-region-thumb-item${region.id === state.selectedId ? ' selected' : ''}"><button type="button" class="photo-region-thumb" data-edit-region="${region.id}" aria-label="${index + 1}번 영역 편집"><img src="${regionThumbnail(region)}" alt=""></button><button type="button" class="photo-region-thumb-remove" data-remove-region-id="${region.id}" aria-label="${index + 1}번 영역 제거"><i class="material-icons">close</i></button></div>`).join('');
+            const thumbnails = state.regions.map((region, index) => `<div class="photo-region-thumb-item${region.id === state.selectedId ? ' selected' : ''}"><button type="button" class="photo-region-thumb" data-edit-region="${region.id}" aria-label="${msg`${index + 1}번 영역 편집`}"><img src="${regionThumbnail(region)}" alt=""></button><button type="button" class="photo-region-thumb-remove" data-remove-region-id="${region.id}" aria-label="${msg`${index + 1}번 영역 제거`}"><i class="material-icons">close</i></button></div>`).join('');
             const preview = renderPreview(editing);
-            const editOverlayActions = editing ? `<div class="photo-region-edit-overlay-actions"><button type="button" data-show-all aria-label="전체 보기"><i class="material-icons">fullscreen</i></button><button type="button" data-cancel-edit aria-label="되돌리기" ${state.editDirty ? '' : 'disabled'}><i class="material-icons">undo</i></button><button type="button" data-confirm-edit aria-label="저장" ${state.editDirty ? '' : 'disabled'}><i class="material-icons">check</i></button></div>` : '';
-            const addRegionButton = `<button type="button" class="photo-region-add" data-add-region ${state.regions.length >= MAX_REGIONS ? 'disabled' : ''}><i class="material-icons">add</i><span>추가하기</span></button>`;
+            const editOverlayActions = editing ? `<div class="photo-region-edit-overlay-actions"><button type="button" data-show-all aria-label="${msg`전체 보기`}"><i class="material-icons">fullscreen</i></button><button type="button" data-cancel-edit aria-label="${msg`되돌리기`}" ${state.editDirty ? '' : 'disabled'}><i class="material-icons">undo</i></button><button type="button" data-confirm-edit aria-label="${msg`저장`}" ${state.editDirty ? '' : 'disabled'}><i class="material-icons">check</i></button></div>` : '';
+            const addRegionButton = `<button type="button" class="photo-region-add" data-add-region ${state.regions.length >= MAX_REGIONS ? 'disabled' : ''}><i class="material-icons">add</i><span>${msg`추가하기`}</span></button>`;
             const regionSetup = `<div class="photo-region-setup"><div class="photo-region-grid-scroll"><div class="photo-region-grid">${addRegionButton}${thumbnails}</div></div></div>`;
-            const setupActions = `<div class="photo-analysis-actions"><button type="button" class="btn-flat photo-image-select" data-replace>이미지 변경</button><button type="button" class="photo-analysis-action-button" data-analyze ${state.regions.length && !state.editDirty ? '' : 'disabled'}>분석 시작</button></div>`;
+            const setupActions = `<div class="photo-analysis-actions"><button type="button" class="btn-flat photo-image-select" data-replace>${msg`이미지 변경`}</button><button type="button" class="photo-analysis-action-button" data-analyze ${state.regions.length && !state.editDirty ? '' : 'disabled'}>${msg`분석 시작`}</button></div>`;
             const desktopSetupMarkup = `<div class="photo-analysis-layout photo-region-setup-layout desktop-photo-full-footer"><div class="photo-analysis-left">${preview}${editOverlayActions}</div><section class="photo-candidate-panel">${regionSetup}</section>${setupActions}</div>`;
             const mobileSetupMarkup = `<div class="photo-analysis-layout photo-region-setup-layout mobile-photo-region-setup"><div class="photo-analysis-left">${preview}${editOverlayActions}</div><section class="photo-candidate-panel">${regionSetup}${setupActions}</section></div>`;
             host.innerHTML = mobileLayout ? mobileSetupMarkup : desktopSetupMarkup;
@@ -1174,7 +1176,7 @@
         const isSearch = state.purpose === 'search';
         const visibleCandidates = selected.candidates.slice(0, isSearch ? 4 : 3);
         const noSearchCandidates = isSearch && !visibleCandidates.length
-            ? '<p class="photo-candidate-empty color-text-001" role="status">카드 후보를 찾지 못했습니다.</p>' : '';
+            ? '<p class="photo-candidate-empty color-text-001" role="status">' + msg`카드 후보를 찾지 못했습니다.` + '</p>' : '';
         // 화면 순서만 변경하고 번호 대조와 일러스트에 쓰는 Draw2 인덱스는 보존한다.
         const priority = isSearch ? undefined : selected.numberReview?.match?.index ?? selected.numberReview?.suggestion?.index;
         const order = visibleCandidates.map((_,index) => index);
@@ -1188,13 +1190,13 @@
             return `<div class="photo-candidate-row"><button type="button" class="photo-candidate${candidateSelected ? ' selected' : ''}" data-candidate="${index}"${candidateSelected ? ' tabindex="-1"' : ''}><span class="photo-candidate-image" ${candidate.cid ? `data-cid="${candidate.cid}" data-ciid="${candidate.ciid}"` : ''}></span><strong class="photo-ui-candidate-name">${escapeHTML(candidate.cardName)}</strong></button>${!mobileLayout && candidateSelected ? regionNavigation('photo-candidate-navigation') : ''}</div>`;
         }).join('');
         const manualSelected = selected.status === 'manual';
-        const manualCandidate = `<div class="photo-candidate-row"><div class="photo-candidate photo-manual-candidate${manualSelected ? ' selected' : ''}" data-manual-option role="button" tabindex="${manualSelected ? -1 : 0}"><span class="photo-candidate-image"><i class="material-icons">edit</i></span><span><input type="text" class="photo-manual-name browser-default" data-manual-name placeholder="직접 입력" value="${escapeHTML(selected.manualName)}" ${manualSelected ? '' : 'readonly aria-disabled="true"'}><small>선택지에 없는 경우 사용하세요.</small></span></div>${manualSelected ? regionNavigation('photo-candidate-navigation') : ''}</div>`;
-        const candidateTitle = `${state.regions.indexOf(selected) + 1}번 카드`;
+        const manualCandidate = `<div class="photo-candidate-row"><div class="photo-candidate photo-manual-candidate${manualSelected ? ' selected' : ''}" data-manual-option role="button" tabindex="${manualSelected ? -1 : 0}"><span class="photo-candidate-image"><i class="material-icons">edit</i></span><span><input type="text" class="photo-manual-name browser-default" data-manual-name placeholder="${msg`직접 입력`}" value="${escapeHTML(selected.manualName)}" ${manualSelected ? '' : 'readonly aria-disabled="true"'}><small>${msg`선택지에 없는 경우 사용하세요.`}</small></span></div>${manualSelected ? regionNavigation('photo-candidate-navigation') : ''}</div>`;
+        const candidateTitle = msg`${state.regions.indexOf(selected) + 1}번 카드`;
         const headingNavigation = state.regions.length > 1
-            ? `<button type="button" class="photo-region-heading-nav" data-region-previous aria-label="이전 카드"><i class="material-icons">chevron_left</i></button><h6>${candidateTitle}</h6><button type="button" class="photo-region-heading-nav" data-region-next aria-label="다음 카드"><i class="material-icons">chevron_right</i></button>`
+            ? `<button type="button" class="photo-region-heading-nav" data-region-previous aria-label="${msg`이전 카드`}"><i class="material-icons">chevron_left</i></button><h6>${candidateTitle}</h6><button type="button" class="photo-region-heading-nav" data-region-next aria-label="${msg`다음 카드`}"><i class="material-icons">chevron_right</i></button>`
             : `<h6>${candidateTitle}</h6>`;
         const desktopCandidateList = `<div class="photo-candidate-content"><div class="photo-candidate-heading">${headingNavigation}</div><div class="photo-editor-content">${candidates}${isSearch ? noSearchCandidates : manualCandidate}</div></div>`;
-        const mobileManualCandidate = `<div class="photo-candidate-row"><button type="button" class="photo-candidate photo-manual-candidate${manualSelected ? ' selected' : ''}" data-mobile-manual-option><span class="photo-candidate-image"><i class="material-icons">edit</i></span><span class="photo-candidate-score">직접 입력</span></button></div>`;
+        const mobileManualCandidate = `<div class="photo-candidate-row"><button type="button" class="photo-candidate photo-manual-candidate${manualSelected ? ' selected' : ''}" data-mobile-manual-option><span class="photo-candidate-image"><i class="material-icons">edit</i></span><span class="photo-candidate-score">${msg`직접 입력`}</span></button></div>`;
         const mobileCandidateList = `<div class="photo-candidate-content mobile-photo-candidate-content"><div class="photo-editor-content">${candidates}${isSearch ? noSearchCandidates : mobileManualCandidate}</div></div>`;
         const editor = mobileLayout
             ? mobileCandidateList
@@ -1202,12 +1204,12 @@
         const leftContent = renderPreview(false, selected);
         const allRegionsResolved = state.regions.every(region => region.selected || region.manualName.trim());
         const selectionPrimary = isSearch
-            ? `<button type="button" class="photo-analysis-action-button" data-search-selected ${selected.selected?.cid ? '' : 'disabled'}>검색</button>`
-            : `<button type="button" class="photo-analysis-action-button" data-finish ${allRegionsResolved ? '' : 'disabled'}>등록 정보 작성</button>`;
-        const desktopSelectionActions = `<button type="button" class="btn-flat" data-previous>이전</button>${selectionPrimary}`;
+            ? `<button type="button" class="photo-analysis-action-button" data-search-selected ${selected.selected?.cid ? '' : 'disabled'}>${msg`검색`}</button>`
+            : `<button type="button" class="photo-analysis-action-button" data-finish ${allRegionsResolved ? '' : 'disabled'}>${msg`등록 정보 작성`}</button>`;
+        const desktopSelectionActions = `<button type="button" class="btn-flat" data-previous>${msg`이전`}</button>${selectionPrimary}`;
         const selectedRegionNumber = state.regions.indexOf(selected) + 1;
-        const mobileRegionNavigation = `<div class="mobile-photo-footer-navigation"><button type="button" data-region-previous aria-label="이전 카드" ${state.regions.length > 1 ? '' : 'disabled'}><i class="material-icons">chevron_left</i></button><span>${selectedRegionNumber} / ${state.regions.length}</span><button type="button" data-region-next aria-label="다음 카드" ${state.regions.length > 1 ? '' : 'disabled'}><i class="material-icons">chevron_right</i></button></div>`;
-        const mobileSelectionActions = `<button type="button" class="btn-flat mobile-photo-previous" data-previous>이전</button>${mobileRegionNavigation}<div class="mobile-photo-primary-action">${selectionPrimary}</div>`;
+        const mobileRegionNavigation = `<div class="mobile-photo-footer-navigation"><button type="button" data-region-previous aria-label="${msg`이전 카드`}" ${state.regions.length > 1 ? '' : 'disabled'}><i class="material-icons">chevron_left</i></button><span>${selectedRegionNumber} / ${state.regions.length}</span><button type="button" data-region-next aria-label="${msg`다음 카드`}" ${state.regions.length > 1 ? '' : 'disabled'}><i class="material-icons">chevron_right</i></button></div>`;
+        const mobileSelectionActions = `<button type="button" class="btn-flat mobile-photo-previous" data-previous>${msg`이전`}</button>${mobileRegionNavigation}<div class="mobile-photo-primary-action">${selectionPrimary}</div>`;
         const selectionActions = mobileLayout ? mobileSelectionActions : desktopSelectionActions;
         const desktopSelectionMarkup = `<div class="photo-analysis-layout photo-candidate-layout desktop-photo-full-footer"><div class="photo-analysis-left">${leftContent}</div><section class="photo-candidate-panel">${editor}</section><div class="photo-analysis-actions">${selectionActions}</div></div>`;
         const mobileSelectionMarkup = `<div class="photo-analysis-layout photo-candidate-layout mobile-photo-candidate-layout"><div class="photo-analysis-left">${leftContent}</div><section class="photo-candidate-panel">${editor}<div class="photo-analysis-actions">${selectionActions}</div></section></div>`;
@@ -1238,7 +1240,7 @@
         }
         host.querySelector('[data-mobile-manual-option]')?.addEventListener('click', event => {
             if (ui && typeof openSheetInputOverlay === 'function') {
-                openSheetInputOverlay('photo-name', event.currentTarget, '카드 이름 직접 입력', selected.manualName,
+                openSheetInputOverlay('photo-name', event.currentTarget, msg`카드 이름 직접 입력`, selected.manualName,
                     (value, candidate) => void confirmManualSelection(selected, candidate ?? { value }));
             } else {
                 openManualNameSheet(selected);
@@ -1280,12 +1282,12 @@
 
     function requireRegistrationLogin() {
         if (root.AppBackend?.restoringSession || root.AppBackend?.initialAuthPending) {
-            root.showToast?.('로그인 상태를 확인하고 있습니다.', 'toast-warn');
+            root.showToast?.(msg`로그인 상태를 확인하고 있습니다.`, 'toast-warn');
             return false;
         }
         if (root.checkAuthBeforeAction?.() !== true) return false;
         if (!root.AppBackend?.capabilities?.photoRegistration) {
-            root.showToast?.('사진 등록은 로그인 후 이용할 수 있습니다.', 'toast-warn');
+            root.showToast?.(msg`사진 등록은 로그인 후 이용할 수 있습니다.`, 'toast-warn');
             return false;
         }
         return Boolean(UserStore.user?.uid);
@@ -1343,7 +1345,7 @@
             if (!button) continue;
             const icon = button.querySelector('.material-icons');
             if (icon) icon.textContent = button === mobileButton ? 'photo_camera' : (active ? 'cancel' : 'photo_camera');
-            button.setAttribute('aria-label', active ? '사진 검색 닫기' : '사진으로 카드 검색');
+            button.setAttribute('aria-label', active ? msg`사진 검색 닫기` : msg`사진으로 카드 검색`);
         }
         if (desktopButton) {
             const focused = document.activeElement;
@@ -1419,11 +1421,11 @@
         if (!sheet) {
             sheet = document.createElement('div'); sheet.id = 'photo-search-sheet'; sheet.className = 'photo-search-sheet ui-overlay';
             sheet.setAttribute('role', 'dialog');
-            sheet.setAttribute('aria-label', '사진 검색');
+            sheet.setAttribute('aria-label', msg`사진 검색`);
             sheet.tabIndex = -1;
             sheet.dataset.sheetDisplay = 'css';
             sheet.hidden = true;
-            sheet.innerHTML = '<div class="photo-search-sheet-backdrop ui-overlay__backdrop color-surface-black" aria-hidden="true" hidden></div><div class="photo-search-sheet-panel ui-overlay__panel ui-overlay--sheet color-surface-001 color-text-001 shape-rounded-lg shadow-mobile-sheet"><div class="ui-overlay__header"><h2 class="color-text-000">사진 검색</h2><button type="button" class="photo-sheet-close ui-button ui-button--text color-text-001" aria-label="닫기"><i class="material-icons" aria-hidden="true">close</i></button></div><div class="photo-search-sheet-content ui-overlay__body"></div></div>';
+            sheet.innerHTML = '<div class="photo-search-sheet-backdrop ui-overlay__backdrop color-surface-black" aria-hidden="true" hidden></div><div class="photo-search-sheet-panel ui-overlay__panel ui-overlay--sheet color-surface-001 color-text-001 shape-rounded-lg shadow-mobile-sheet"><div class="ui-overlay__header"><h2 class="color-text-000">' + msg`사진 검색` + '</h2><button type="button" class="photo-sheet-close ui-button ui-button--text color-text-001" aria-label="' + msg`닫기` + '"><i class="material-icons" aria-hidden="true">close</i></button></div><div class="photo-search-sheet-content ui-overlay__body"></div></div>';
             document.body.append(sheet);
             sheet.querySelector('.photo-search-sheet-backdrop').onclick = closePhotoSearch;
             sheet.querySelector('.photo-sheet-close').onclick = closePhotoSearch;
@@ -1476,11 +1478,11 @@
             sheet.id = 'photo-registration-sheet';
             sheet.className = 'photo-search-sheet photo-registration-sheet ui-overlay';
             sheet.setAttribute('role', 'dialog');
-            sheet.setAttribute('aria-label', '사진 등록');
+            sheet.setAttribute('aria-label', msg`사진 등록`);
             sheet.tabIndex = -1;
             sheet.dataset.sheetDisplay = 'css';
             sheet.hidden = true;
-            sheet.innerHTML = '<div class="photo-search-sheet-backdrop ui-overlay__backdrop color-surface-black" aria-hidden="true" hidden></div><div class="photo-search-sheet-panel ui-overlay__panel ui-overlay--sheet color-surface-001 color-text-001 shape-rounded-lg shadow-mobile-sheet"><div class="ui-overlay__header"><h2 class="color-text-000">사진 등록</h2><button type="button" class="photo-sheet-close ui-button ui-button--text color-text-001" aria-label="닫기"><i class="material-icons" aria-hidden="true">close</i></button></div><div class="photo-search-sheet-content ui-overlay__body"></div></div>';
+            sheet.innerHTML = '<div class="photo-search-sheet-backdrop ui-overlay__backdrop color-surface-black" aria-hidden="true" hidden></div><div class="photo-search-sheet-panel ui-overlay__panel ui-overlay--sheet color-surface-001 color-text-001 shape-rounded-lg shadow-mobile-sheet"><div class="ui-overlay__header"><h2 class="color-text-000">' + msg`사진 등록` + '</h2><button type="button" class="photo-sheet-close ui-button ui-button--text color-text-001" aria-label="' + msg`닫기` + '"><i class="material-icons" aria-hidden="true">close</i></button></div><div class="photo-search-sheet-content ui-overlay__body"></div></div>';
             document.body.append(sheet);
             sheet.querySelector('.photo-search-sheet-backdrop').onclick = () => closeRegistrationSheet();
             sheet.querySelector('.photo-sheet-close').onclick = () => closeRegistrationSheet();

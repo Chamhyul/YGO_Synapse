@@ -1,6 +1,9 @@
 /* Shared image selector. Values belong to the caller; labels never replace them. */
 (function () {
     'use strict';
+    const cardQty = globalThis.YgoI18n?.quantity ?? (value => 'x' + value);
+    const msg = globalThis.YgoI18n?.text ?? String.raw;
+
     let active = null;
     let returningHistory = false;
 
@@ -39,7 +42,7 @@
         if (qty != null) {
             const count = document.createElement('span');
             count.className = 'illustration-picker-count';
-            count.textContent = qty + '장';
+            count.textContent = cardQty(qty);
             caption.append(count);
         }
         return caption;
@@ -49,11 +52,11 @@
         if (result.status === 'loaded' && result.url) {
             const image = document.createElement('img');
             image.alt = '';
-            image.onerror = () => image.replaceWith(document.createTextNode('이미지 없음'));
+            image.onerror = () => image.replaceWith(document.createTextNode(msg`이미지 없음`));
             if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(image, result.url);
             else image.src = result.url;
             preview.replaceChildren(image);
-        } else preview.textContent = '이미지 없음';
+        } else preview.textContent = msg`이미지 없음`;
         if (result.overframe) preview.append(IllustrationImages.createOverframeChip(document));
     }
 
@@ -61,7 +64,7 @@
         const preview = document.createElement('span');
         preview.className = 'illustration-picker-preview shape-rounded002 color-text-001';
         if (result) showPreview(preview, result);
-        else preview.textContent = '불러오는 중…';
+        else preview.textContent = msg`불러오는 중…`;
         container.append(preview, createCaption(label, qty));
         return preview;
     }
@@ -74,7 +77,7 @@
         root.className = mobile ? 'illustration-picker-root is-sheet ui-overlay' : 'illustration-picker-root';
         root.tabIndex = -1;
         root.setAttribute('role', 'dialog');
-        root.setAttribute('aria-label', '일러스트 선택');
+        root.setAttribute('aria-label', msg`일러스트 선택`);
         if (mobile) {
             root.dataset.sheetDisplay = 'css';
             root.hidden = true;
@@ -82,17 +85,17 @@
         const panel = document.createElement('section');
         panel.className = 'illustration-picker-panel ui-overlay__panel color-surface-001 color-text-001 ' + (mobile ? 'ui-overlay--sheet shape-rounded-lg shadow-mobile-sheet' : 'ui-overlay--popup shape-rounded003 shadow-large');
         panel.setAttribute('role', 'dialog');
-        panel.setAttribute('aria-label', '일러스트 선택');
+        panel.setAttribute('aria-label', msg`일러스트 선택`);
         if (mobile) panel.setAttribute('aria-modal', 'true');
         const header = document.createElement('div');
         header.className = 'ui-overlay__header';
         const title = document.createElement('h2');
         title.className = 'color-text-000';
-        title.textContent = '일러스트 선택';
+        title.textContent = msg`일러스트 선택`;
         const dismiss = document.createElement('button');
         dismiss.type = 'button';
         dismiss.className = 'ui-button ui-button--text color-text-001';
-        dismiss.setAttribute('aria-label', '닫기');
+        dismiss.setAttribute('aria-label', msg`닫기`);
         dismiss.innerHTML = '<i class="material-icons" aria-hidden="true">close</i>';
         dismiss.onclick = () => close();
         header.append(title, dismiss);
@@ -117,7 +120,7 @@
             const selected = opt.selected ?? (IllustrationImages.ciidValue(opt.val) === IllustrationImages.ciidValue(value));
             button.className = 'illustration-picker-option ui-button shape-rounded003 ' + (selected ? 'color-tint-theme' : 'color-type001');
             const label = opt.editionLabel || IllustrationImages.label(opt.val) || opt.text;
-            const accessibleLabel = opt.qty == null ? label : label + ' · ' + opt.qty + '장';
+            const accessibleLabel = opt.qty == null ? label : label + ' · ' + cardQty(opt.qty);
             button.setAttribute('aria-label', accessibleLabel);
             button.setAttribute('aria-pressed', String(selected));
             const preview = appendArtwork(button, label, opt.qty);
@@ -130,7 +133,7 @@
                 if (active !== state) return;
                 showPreview(preview, result);
                 if (result.overframe) {
-                    button.setAttribute('aria-label', `${accessibleLabel} 오버프레임`);
+                    button.setAttribute('aria-label', msg`${accessibleLabel} 오버프레임`);
                 }
             });
             return button;

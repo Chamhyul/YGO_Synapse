@@ -1,0 +1,29 @@
+{
+  "home.title": "YGO Synapse – Colección de Yu-Gi-Oh!",
+  "home.intro": "Acerca de YGO Synapse",
+  "home.about": "Organiza tu colección de Yu-Gi-Oh! {game}.",
+  "home.description": "Consulta qué cartas tienes, cuántas y dónde las guardas.",
+  "home.landing": "Cómo funciona",
+  "home.data": "Solo usamos tus datos para prestar el servicio y no los compartimos con terceros.",
+  "home.policyBefore": "Consulta nuestra ",
+  "home.policyAfter": ".",
+  "home.signIn": "Gestiona tu colección",
+  "home.add": "Añade cartas por nombre o número.",
+  "home.pack": "Añade expansiones completas.",
+  "home.deck": "Importa mazos desde NEURON.",
+  "home.storage": "Mueve cartas entre cajas y mazos.",
+  "home.dashboard": "Consulta las estadísticas.",
+  "home.export": "Exporta en CSV.",
+  "home.login": "Entrar",
+  "home.summary": "Tu colección",
+  "home.total": "Cartas en total",
+  "home.kinds": "Cartas distintas",
+  "home.resources": "Preguntas frecuentes y consejos de almacenamiento",
+  "home.resourceType": "Temas de ayuda",
+  "home.faq": "Preguntas frecuentes",
+  "home.tips": "Conservación",
+  "home.cardCount": {
+    "one": "{count} carta",
+    "other": "{count} cartas"
+  }
+}

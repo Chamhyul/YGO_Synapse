@@ -61,16 +61,18 @@ document.documentElement.classList.toggle('dark-mode', dark);
 if (!noticePage) return;
 const content = document.querySelector('.document-view__content');
 (async () => {
+    const msg = root.YgoI18n?.text ?? String.raw;
+    await root.YgoI18n?.standalone;
     try {
         const response = await fetch('https://storage.googleapis.com/ygo-synapse.firebasestorage.app/public/notices.json', {cache:'no-cache'});
         if (!response.ok) throw new Error('문서 조회 실패');
         const data = await response.json(); const id = new URLSearchParams(location.search).get('id');
         const notice = (data.notices || []).find(n => String(n.id).replace(/^(\d{4})-(\d{2})-(\d{2})T/, '$1.$2.$3T') === id);
-        if (!notice) { content.textContent = '해당 공지사항을 찾을 수 없습니다.'; return; }
+        if (!notice) { content.textContent = msg`해당 공지사항을 찾을 수 없습니다.`; return; }
         document.title = notice.title + ' | YGO Synapse';
         const title = document.createElement('h1'); title.className = 'color-text-000'; title.textContent = notice.title;
         const date = document.createElement('p'); date.className = 'color-text-002'; date.textContent = String(notice.id).slice(0,10);
         const body = document.createElement('div'); body.innerHTML = sanitizeNoticeHtml(notice.content); content.replaceChildren(title,date,body);
-    } catch (error) { content.textContent = '공지사항을 불러오지 못했습니다. 잠시 후 다시 확인해 주세요.'; }
+    } catch (error) { content.textContent = msg`공지사항을 불러오지 못했습니다. 잠시 후 다시 확인해 주세요.`; }
 })();
 })(globalThis);

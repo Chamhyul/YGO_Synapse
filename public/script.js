@@ -154,7 +154,7 @@ function waitForAuthInit(timeoutMs = 3000) {
 const AutoLogoutManager = (function () {
     const session = window.createAuthSession({
         onExpire() {
-            showToast('일정 시간 동안 활동이 없어 자동 로그아웃되었습니다.', 'toast-warn');
+            showToast('일정 시간 동안 활동이 없어 자동 로그아웃되었습니다.', 'toast-warn', 'errors.timeout');
             signOutCurrentUser();
         }
     });
@@ -907,6 +907,7 @@ const UIStore = {
     dropdownFocus: -1,
     activeDropdownInput: null,
     lastHashBeforeModal: "",
+    uiLanguage: 'ko',
     currentRegion: 'ko'
 };
 
@@ -1345,7 +1346,7 @@ async function initApp() {
     observeDesktopCardAlignment();
     if (document.documentElement?.dataset?.backend === 'supabase' && !globalThis.AppBackend) {
         showLoading(false);
-        showToast('데이터 연결 모듈을 불러오지 못했습니다. 새로고침해 주세요.', 'toast-error');
+        showToast('데이터 연결 모듈을 불러오지 못했습니다. 새로고침해 주세요.', 'toast-error', 'errors.backend');
         return;
     }
     window.YgoLoginTiming?.mark('ui_init_start');
@@ -1708,9 +1709,8 @@ function syncMembershipHeader(shouldShowVerify = null) {
     }
     authBtn.classList.toggle('has-noti', eligible && mobile && overflow);
     if (authBtn.classList.contains('is-logged-in')) {
-        authBtn.setAttribute('aria-label', overflow
-            ? '내 계정: 멤버십 인증 필요, 환경설정으로 이동'
-            : '내 계정: 환경설정으로 이동');
+        authBtn.setAttribute('aria-label', globalThis.YgoI18n?.value(authBtn, overflow ? 'auth.accountVerify' : 'auth.accountLabel', 'aria-label')
+            ?? (overflow ? '내 계정: 멤버십 인증 필요, 환경설정으로 이동' : '내 계정: 환경설정으로 이동'));
     }
     if (typeof renderDiscordMembershipHeader === 'function') renderDiscordMembershipHeader();
     // 크기 변경으로 현재 조작 중인 버튼이 숨겨지면 계정 진입으로 초점을 보존한다.
@@ -1738,6 +1738,9 @@ function initFluidControlSizing() {
                 document.documentElement.style.setProperty('--search-controls-height', `${height}px`);
             } else if (target === manageSegment) {
                 target.parentElement.style.setProperty('--manage-segment-height', `${height}px`);
+            } else if (target.id === 'region-dropdown') {
+                const wrapper = target.closest('.region-container.active');
+                if (wrapper) wrapper.style.setProperty('--region-dropdown-height', target.scrollHeight + 'px');
             } else if (target.id === 'region-wrapper' || target.id === 'search-wrapper') {
                 target.style.setProperty('--measured-capsule-height', `${height}px`);
                 // 사용법 행이 사라져도 로고의 정렬 기준은 검색 입력 행 높이로 유지한다.
@@ -1748,7 +1751,7 @@ function initFluidControlSizing() {
         }
         syncMembershipHeader();
     });
-    for (const element of [header, searchBox, manageSegment, document.getElementById('region-wrapper'), document.getElementById('search-wrapper')]) {
+    for (const element of [header, searchBox, manageSegment, document.getElementById('region-dropdown'), document.getElementById('region-wrapper'), document.getElementById('search-wrapper')]) {
         if (element) observer.observe(element);
     }
     if (header) [...header.children].forEach(element => observer.observe(element));
@@ -2050,6 +2053,7 @@ let inventoryGridState = {
  * @param {boolean} forceSync 강제 동기화 여부
  */
 async function renderInventoryGrid(forceSync = false) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const container = document.getElementById('inventory-grid-container');
     if (!container) return;
 
@@ -2066,7 +2070,7 @@ async function renderInventoryGrid(forceSync = false) {
     if (UserStore.inventorySyncStatus === 'loading' || UserStore.inventorySyncStatus === 'error') {
         const area = document.getElementById('grid-status-area');
         if (area) {
-            area.textContent = UserStore.inventorySyncStatus === 'error' ? '보유 정보 동기화에 실패했습니다. 위의 다시 시도를 눌러주세요.' : '보유 정보를 동기화하는 중입니다.';
+            area.textContent = UserStore.inventorySyncStatus === 'error' ? appMsg`보유 정보 동기화에 실패했습니다. 위의 다시 시도를 눌러주세요.` : appMsg`보유 정보를 동기화하는 중입니다.`;
             area.hidden = false;
         }
         return;
@@ -2112,9 +2116,9 @@ async function renderInventoryGrid(forceSync = false) {
         } else {
             // 동기화는 끝났는데 데이터가 없는 경우와 초기 상태 구분
             if (UserStore.isInitialSyncDone && UserStore.isUserDataSyncDone && data.length === 0) {
-                renderInventoryReadyState("등록된 카드가 없습니다.");
+                renderInventoryReadyState(appMsg`등록된 카드가 없습니다.`);
             } else {
-                renderInventoryReadyState("데이터를 불러옵니다.");
+                renderInventoryReadyState(appMsg`데이터를 불러옵니다.`);
             }
         }
     } else {
@@ -2123,12 +2127,13 @@ async function renderInventoryGrid(forceSync = false) {
 }
 
 function renderInventoryLoadingState(statusArea) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!statusArea) return;
 
     statusArea.innerHTML = `
         <div class="grid-loader-overlay">
             <div class="loading-spinner-small color-theme-002" aria-hidden="true"></div>
-            <div class="grid-loader-text">정보 가져오는 중</div>
+            <div class="grid-loader-text">${appMsg`정보 가져오는 중`}</div>
         </div>
     `;
     statusArea.hidden = false;
@@ -2138,6 +2143,7 @@ function renderInventoryLoadingState(statusArea) {
  * 사용자 데이터 동기화 확인 및 진행
  */
 async function checkAndSyncInventoryData(force = false) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const statusArea = document.getElementById('grid-status-area');
     const tbody = document.getElementById('inventory-grid-body');
     if (tbody) tbody.innerHTML = '';
@@ -2152,7 +2158,7 @@ async function checkAndSyncInventoryData(force = false) {
         inventoryGridState.lastSyncTime = Date.now();
 
         const loaderText = statusArea ? statusArea.querySelector('.grid-loader-text') : null;
-        if (loaderText) loaderText.textContent = "리스트 생성 중";
+        if (loaderText) loaderText.textContent = appMsg`리스트 생성 중`;
 
         setTimeout(startGridRendering, 300);
 
@@ -2161,9 +2167,9 @@ async function checkAndSyncInventoryData(force = false) {
         // [지시] 실패 토스트 메시지 제거
         const data = cardCacheInstance.getInventory();
         if (data.length === 0) {
-            renderInventoryReadyState("등록된 카드가 없습니다.");
+            renderInventoryReadyState(appMsg`등록된 카드가 없습니다.`);
         } else {
-            renderInventoryReadyState("데이터를 불러옵니다.");
+            renderInventoryReadyState(appMsg`데이터를 불러옵니다.`);
         }
     }
 }
@@ -2172,11 +2178,12 @@ async function checkAndSyncInventoryData(force = false) {
  * 그리드 렌더링 준비 (데이터 가공 및 테이블 생성)
  */
 function startGridRendering() {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     inventoryGridState.allData = cardCacheInstance.getInventory();
     inventoryGridState.displayLimit = 50;
 
     if (inventoryGridState.allData.length === 0) {
-        renderInventoryReadyState("등록된 카드가 없습니다.");
+        renderInventoryReadyState(appMsg`등록된 카드가 없습니다.`);
         return;
     }
 
@@ -2190,7 +2197,9 @@ function startGridRendering() {
 /**
  * "데이터를 불러옵니다." 초기 상태 혹은 데이터 없음 상태 표시
  */
-function renderInventoryReadyState(message = "데이터를 불러옵니다.") {
+function renderInventoryReadyState(message) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
+    if (message === undefined) message = appMsg`데이터를 불러옵니다.`;
     const tbody = document.getElementById('inventory-grid-body');
     if (tbody) tbody.innerHTML = '';
 
@@ -2200,13 +2209,14 @@ function renderInventoryReadyState(message = "데이터를 불러옵니다.") {
     statusArea.innerHTML = `
         <div class="grid-ready-view">
             <div class="grid-ready-text">${message}</div>
-            <button type="button" class="ui-button grid-ready-action color-theme shape-capsule" onclick="manualSyncInventory()">불러오기</button>
+            <button type="button" class="ui-button grid-ready-action color-theme shape-capsule" onclick="manualSyncInventory()">${appMsg`불러오기`}</button>
         </div>
     `;
     statusArea.hidden = false;
 }
 
 function renderInventoryLoginRequiredState() {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const tbody = document.getElementById('inventory-grid-body');
     if (tbody) tbody.innerHTML = '';
 
@@ -2215,8 +2225,8 @@ function renderInventoryLoginRequiredState() {
 
     statusArea.innerHTML = `
         <div class="grid-ready-view">
-            <div class="grid-ready-text">로그인 후 보유 현황을 확인하고 관리할 수 있습니다.</div>
-            <button type="button" class="ui-button ui-button--sign-in color-theme shape-capsule" onclick="toggleAuthModal()">로그인하기</button>
+            <div class="grid-ready-text">${appMsg`로그인 후 보유 현황을 확인하고 관리할 수 있습니다.`}</div>
+            <button type="button" class="ui-button ui-button--sign-in color-theme shape-capsule" onclick="toggleAuthModal()">${appMsg`로그인하기`}</button>
         </div>
     `;
     statusArea.hidden = false;
@@ -2405,13 +2415,13 @@ function formatInventoryIllustration(value) {
         activeCell = cell;
         controller = new AbortController();
         cell.setAttribute('aria-describedby', panel.id);
-        panel.textContent = '일러스트 불러오는 중';
+        panel.textContent = appMsg`일러스트 불러오는 중`;
         panel.hidden = false;
         AppOverlays.placePopup(panel, cell);
 
         const image = new Image();
         pendingImage = image;
-        image.alt = `${cell.parentElement.cells[0].textContent} ${cell.textContent} 일러스트`;
+        image.alt = appMsg`${cell.parentElement.cells[0].textContent} ${cell.textContent} 일러스트`;
         image.onload = () => {
             if (pendingImage !== image || !cell.isConnected) return;
             panel.replaceChildren(image);
@@ -2419,7 +2429,7 @@ function formatInventoryIllustration(value) {
         };
         image.onerror = () => {
             if (pendingImage !== image || !cell.isConnected) return;
-            panel.textContent = '일러스트를 불러올 수 없습니다.';
+            panel.textContent = appMsg`일러스트를 불러올 수 없습니다.`;
             AppOverlays.placePopup(panel, cell);
         };
         if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(image, cell.dataset.artworkUrl, controller.signal);
@@ -2490,11 +2500,11 @@ function renderInventoryBatch(isInitial = false, grid = inventoryGridState) {
         const row = grid.filteredData[i];
         const tr = document.createElement('tr');
         tr.innerHTML = `
-            <td>${escapeHTML(row[0])}</td>
+            <td>${escapeHTML(globalThis.AppBackend?.inventoryCardLabel?.(row) ?? row[0])}</td>
             <td>${escapeHTML(row[1])}</td>
             <td>${escapeHTML(getLocalizedRarity(row[2]))}</td>
-            <td>${escapeHTML(row[3])}</td>
-            <td>${escapeHTML(row[4])}</td>
+            <td>${escapeHTML(globalThis.YgoI18n?.quantity(row[3]) ?? 'x' + row[3])}</td>
+            <td>${escapeHTML(globalThis.AppBackend?.demoLabel?.(row[4]) ?? row[4])}</td>
             <td>${escapeHTML(formatInventoryIllustration(row[5]))}</td>
         `;
         const artworkUrl = grid === inventoryGridState && globalThis.AppBackend?.inventoryArtworkUrl?.(row[6], row[7]);
@@ -2568,13 +2578,24 @@ function openGridFilter(event, colIdx) {
 }
 function openGridFilterMobile(colIdx, trigger = document.activeElement) { openInventoryFilter(colIdx, trigger); }
 function openInventoryFilter(colIdx, trigger) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (inventoryFilterEditor) closeInventoryFilter({restoreFocus:false});
     const mobile = document.documentElement.classList.contains('is-mobile-device');
     const root = document.getElementById(mobile ? 'mobile-grid-filter-sheet' : 'inventory-filter-popup');
     const backdrop = document.getElementById('grid-filter-sheet-overlay');
-    const label = ['카드 이름','카드 번호','레어도','수량','보관 위치','일러스트'][colIdx];
+    const label = [appMsg`카드 이름`,appMsg`카드 번호`,appMsg`레어도`,appMsg`수량`,appMsg`보관 위치`,appMsg`일러스트`][colIdx];
     const key = ['name','number','rarity','quantity','location','illustration'][colIdx];
-    const options = [...new Set(inventoryGridState.allData.map(row=>String(row[colIdx] ?? '')))].map(value=>({value,label:colIdx === 2 ? getLocalizedRarity(value) : value}));
+    const labels = new Map();
+    for (const row of inventoryGridState.allData) {
+        const value = String(row[colIdx] ?? '');
+        if (labels.has(value)) continue;
+        const display = colIdx === 0 ? globalThis.AppBackend?.inventoryCardLabel?.(row)
+            : colIdx === 2 ? getLocalizedRarity(value)
+            : colIdx === 4 ? globalThis.AppBackend?.demoLabel?.(value)
+            : colIdx === 5 ? formatInventoryIllustration(value) : value;
+        labels.set(value, display ?? value);
+    }
+    const options = Array.from(labels, ([value, label]) => ({value, label}));
     const current=inventoryGridState.filters[colIdx];
     const values = current instanceof Set ? [...current] : typeof current === 'string' && current ? options.filter(option=>matchKorean(option.label,current)).map(option=>option.value) : options.map(option=>option.value);
     const editor={ root,backdrop,mobile,trigger,colIdx,key,options,drafts:{[key]:values},sort:inventoryGridState.sort.colIndex === colIdx ? inventoryGridState.sort.dir || '' : '' };
@@ -2590,11 +2611,11 @@ function openInventoryFilter(colIdx, trigger) {
         if (!(mobile && colIdx === 3)) editor.view=FilterEditor.render({form:body,key,definition:{label,options},drafts:editor.drafts,mobile,scope:'inventory',sort:editor.sort,errorId:root.id,changed:()=>{}});
         tools.replaceChildren();
         if (colIdx !== 5) tools.append(FilterEditor.sortButton(editor.sort, direction=>{editor.sort=direction;editor.view?.sort(direction);}));
-        tools.append(makeButton('refresh','초기화',()=>{editor.drafts[key]=options.map(option=>option.value);editor.sort='';render();}),makeButton('close','닫기',closeInventoryFilter));
+        tools.append(makeButton('refresh',appMsg`초기화`,()=>{editor.drafts[key]=options.map(option=>option.value);editor.sort='';render();}),makeButton('close',appMsg`닫기`,closeInventoryFilter));
     }
     header.append(title,tools);
     const footer=document.createElement('footer');footer.className='ui-overlay__footer';
-    const apply=document.createElement('button');apply.type='button';apply.className='ui-button color-theme shape-capsule';apply.textContent='적용';apply.id=mobile ? 'grid-filter-sheet-apply-btn' : 'inventory-filter-apply';
+    const apply=document.createElement('button');apply.type='button';apply.className='ui-button color-theme shape-capsule';apply.textContent=appMsg`적용`;apply.id=mobile ? 'grid-filter-sheet-apply-btn' : 'inventory-filter-apply';
     apply.onclick=()=>{
         if (!(mobile && colIdx === 3)) {
             const selected=new Set(editor.drafts[key]);
@@ -2731,7 +2752,7 @@ function switchToMode(mode, isInstant = false, subMode = null, transitionDuratio
     } else if (mode === 'search') { searchInput.placeholder = ""; }
     else {
         searchInput.value = ''; document.getElementById('clear-btn').hidden = true;
-        toggleSearchWrapper(false); searchInput.placeholder = "카드 검색";
+        toggleSearchWrapper(false); searchInput.placeholder = globalThis.YgoI18n?.t('common.search') ?? "카드 검색";
     }
 
     if (mode === 'home') { body.classList.remove('mode-compact'); } else { body.classList.add('mode-compact'); }
@@ -2919,9 +2940,10 @@ function initPageAdd() {
 }
 
 function adjustAddCount(delta) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     FormRowStore.addCount = Math.max(1, FormRowStore.addCount + delta);
     const count = document.getElementById('add-count-desktop');
-    if (count) count.innerText = FormRowStore.addCount + '장';
+    if (count) count.innerText = YgoI18n.quantity(FormRowStore.addCount);
 }
 
 function addMultipleRows(e) {
@@ -2971,9 +2993,10 @@ function initPageDiscard(firstRowOptions) {
 }
 
 function adjustDiscardCount(delta) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     FormRowStore.discardCount = Math.max(1, FormRowStore.discardCount + delta);
     const count = document.getElementById('add-discard-count-desktop');
-    if (count) count.innerText = FormRowStore.discardCount + '장';
+    if (count) count.innerText = YgoI18n.quantity(FormRowStore.discardCount);
 }
 
 function addMultipleDiscardRows(e) {
@@ -3335,6 +3358,7 @@ function getManagementLocation(input) {
 }
 
 function updateDiscardLocations(row, matches) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const target = getQueryTarget(row);
     const locInp = target.querySelector('.discard-card-loc, [data-field="loc"]');
     const locWrap = locInp ? locInp.closest('.custom-select-wrapper') : null;
@@ -3352,7 +3376,7 @@ function updateDiscardLocations(row, matches) {
     const globalUsage = getGlobalUsageMap(row);
     const usedLocs = globalUsage[cardNo]?.[illust]?.[rare];
     const validLocs = managementLocationOptions(matches,
-        (loc, rows) => usedLocs?.has(loc) ? 0 : rows.reduce((total, row) => total + Number(row[3]), 0), '보유');
+        (loc, rows) => usedLocs?.has(loc) ? 0 : rows.reduce((total, row) => total + Number(row[3]), 0), appMsg`보유`);
     locWrap.dataset.options = JSON.stringify(validLocs);
 
     const currentVal = locInp.value; const validOption = validLocs.find(o => o.val === currentVal);
@@ -3368,6 +3392,7 @@ function updateDiscardLocations(row, matches) {
 }
 
 function updateDiscardLocationsDynamic(wrap) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const row = getRowFromInput(wrap);
     const target = getQueryTarget(row);
     const cardNoInp = target.querySelector('.discard-card-no, [data-field="no"]');
@@ -3383,7 +3408,7 @@ function updateDiscardLocationsDynamic(wrap) {
     const globalUsage = getGlobalUsageMap(row);
     const usedLocs = globalUsage[cardNo]?.[illust]?.[rare];
     const validLocs = managementLocationOptions(matches,
-        (loc, rows) => usedLocs?.has(loc) ? 0 : rows.reduce((total, row) => total + Number(row[3]), 0), '보유');
+        (loc, rows) => usedLocs?.has(loc) ? 0 : rows.reduce((total, row) => total + Number(row[3]), 0), appMsg`보유`);
     wrap.dataset.options = JSON.stringify(validLocs);
 
     if (validLocs.length <= 1) wrap.classList.add('single-option');
@@ -3395,6 +3420,7 @@ function handleDiscardLocChange(input) {
 }
 
 function updateLocationQuantity(input, mode) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     rememberManagementLocation(input);
     const target = getQueryTarget(getRowFromInput(input));
     if (mode === 'move') {
@@ -3408,11 +3434,11 @@ function updateLocationQuantity(input, mode) {
     if (qty && input.value && max > 0 && rare && (rare.dataset.raw || rare.value.trim())) {
         qty.removeAttribute('readonly');
         qty.max = max;
-        qty.placeholder = `최대 ${max}`;
+        qty.placeholder = appMsg`최대 ${max}`;
         if (parseInt(qty.value) > max) qty.value = max;
     } else if (qty) {
         qty.value = '';
-        if (input.value) qty.placeholder = '재고 없음';
+        if (input.value) qty.placeholder = appMsg`재고 없음`;
         qty.setAttribute('readonly', true);
     }
     if (document.documentElement.classList.contains('is-mobile-device')) renderMobileCards();
@@ -3583,6 +3609,7 @@ function handleCardQtyInput(input) {
 }
 
 function clearPageNameAndNo(btn_or_input) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     IllustrationPicker.close(false, false);
     const container = getActiveContainer(btn_or_input);
     if (!container) return;
@@ -3614,7 +3641,8 @@ function clearPageNameAndNo(btn_or_input) {
             nameInput.classList.remove('is-card-retry');
 
         }
-        nameInput.placeholder = "카드 이름";
+        delete nameInput.dataset.lookupState;
+        nameInput.placeholder = appMsg`카드 이름`;
         nameInput.onclick = null;
         nameInput.dataset.prevName = "";
         delete nameInput.dataset.programmatic;
@@ -3626,7 +3654,7 @@ function clearPageNameAndNo(btn_or_input) {
         noInput.value = "";
         delete noInput.dataset.raw;
         noInput.removeAttribute('readonly');
-        noInput.placeholder = "카드 번호";
+        noInput.placeholder = appMsg`카드 번호`;
         noInput.onclick = null;
         delete noInput.dataset.lockedForName;
         delete noInput.dataset.errorRetry;
@@ -3659,6 +3687,7 @@ function clearPageNameAndNo(btn_or_input) {
 }
 
 async function fetchCardByName(input, force = false, confirmedCid = null, unresolvedDeckName = false, matchedNumber = null) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!input) return;
     if (!force && input.hasAttribute('readonly')) return;
 
@@ -3691,7 +3720,7 @@ async function fetchCardByName(input, force = false, confirmedCid = null, unreso
 
     if (noInput) {
         noInput.setAttribute('readonly', true);
-        noInput.placeholder = "검색 중...";
+        noInput.placeholder = appMsg`검색 중...`;
         noInput.value = "";
         delete noInput.dataset.raw;
         noInput.dataset.lockedForName = "true";
@@ -3775,9 +3804,9 @@ async function fetchCardByName(input, force = false, confirmedCid = null, unreso
         if (input.value.trim() !== nameVal) return;
 
         if (res.isError || res.status === 'error') {
-            let errorMsg = "카드 이름 확인";
-            if (res.isDepleted) errorMsg = "모두 선택됨";
-            else if (res.isNetworkError) errorMsg = "검색 오류";
+            let errorMsg = appMsg`카드 이름 확인`;
+            if (res.isDepleted) errorMsg = appMsg`모두 선택됨`;
+            else if (res.isNetworkError) errorMsg = appMsg`검색 오류`;
 
             // 에러 시 lockedForName 잔류 방지 (미해제 시 이후 번호 입력 차단 버그)
             if (noInput) delete noInput.dataset.lockedForName;
@@ -3920,7 +3949,7 @@ async function fetchCardByName(input, force = false, confirmedCid = null, unreso
         if (input.value.trim() !== nameVal) return;
         // 예외 발생 시 lockedForName 잔류 방지
         if (noInput) delete noInput.dataset.lockedForName;
-        noInput.placeholder = "검색 오류 (클릭재시도)";
+        noInput.placeholder = appMsg`검색 오류 (클릭재시도)`;
         noInput.dataset.errorRetry = "true";
         noInput.onclick = () => {
             if (noInput.dataset.errorRetry) {
@@ -4011,12 +4040,13 @@ function lockNameInputAndSetLink(nameInput, name, container, linkData = null) {
 }
 
 function setupNumberDropdownAndUnlock(noInput, numbers, container, onSelectCallback) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!noInput) return;
     noInput.removeAttribute('readonly');
     delete noInput.dataset.lockedForName;
     delete noInput.dataset.errorRetry;
     noInput.onclick = null;
-    noInput.placeholder = "카드 번호";
+    noInput.placeholder = appMsg`카드 번호`;
 
     const noWrap = noInput.closest('.custom-select-wrapper');
     if (noWrap) {
@@ -4046,10 +4076,12 @@ function setupNumberDropdownAndUnlock(noInput, numbers, container, onSelectCallb
 }
 
 function resetNameInputForSearchFunc(nameInput, container) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!nameInput) return;
     nameInput.dataset.programmatic = "true";
     nameInput.value = "";
-    nameInput.placeholder = "카드 이름";
+    delete nameInput.dataset.lookupState;
+    nameInput.placeholder = appMsg`카드 이름`;
     nameInput.removeAttribute('readonly');
     nameInput.classList.remove('hyperlink-style', 'error-placeholder');
     if (!nameInput.closest('.desktop-info-card--editable')) {
@@ -4063,6 +4095,7 @@ function resetNameInputForSearchFunc(nameInput, container) {
 }
 
 async function fetchCardByNumber(input, force = false, printingSelection) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!input) return;
     if (!force && input.hasAttribute('readonly')) return;
     if (input.dataset.lockedForName === "true") return;
@@ -4125,10 +4158,10 @@ async function fetchCardByNumber(input, force = false, printingSelection) {
     if (mode !== 'add') {
         if (!cardCacheInstance.getManagementNumbers().includes(cardNo)) {
             input.value = ""; 
-            input.placeholder = "번호 확인!"; 
+            input.placeholder = appMsg`번호 확인!`;
             input.classList.add('error-placeholder');
             setTimeout(() => { 
-                input.placeholder = "카드 번호"; 
+                input.placeholder = appMsg`카드 번호`;
                 input.classList.remove('error-placeholder'); 
             }, 5000);
             if (isMove) resetMoveRow(row || container, 'no');
@@ -4138,10 +4171,10 @@ async function fetchCardByNumber(input, force = false, printingSelection) {
 
         if (isMove ? isMoveCardDepleted(cardNo, row || container) : isCardDepleted(cardNo, row || container)) {
             input.value = ""; 
-            input.placeholder = "모두 선택됨"; 
+            input.placeholder = appMsg`모두 선택됨`;
             input.classList.add('error-placeholder');
             setTimeout(() => { 
-                input.placeholder = "카드 번호"; 
+                input.placeholder = appMsg`카드 번호`;
                 input.classList.remove('error-placeholder'); 
             }, 5000);
             if (isMove) resetMoveRow(row || container, 'no');
@@ -4183,7 +4216,8 @@ async function fetchCardByNumber(input, force = false, printingSelection) {
     resetNameInputForSearchFunc(nameInput, container);
     if (nameInput) {
         nameInput.dataset.programmatic = "true";
-        nameInput.placeholder = "조회 중...";
+        nameInput.dataset.lookupState = "loading";
+        nameInput.placeholder = appMsg`조회 중...`;
         nameInput.setAttribute('readonly', true);
         delete nameInput.dataset.programmatic;
     }
@@ -4196,16 +4230,17 @@ async function fetchCardByNumber(input, force = false, printingSelection) {
 
         if (res.isError) {
             resetNameInputForSearchFunc(nameInput, container);
-            const errorMsg = "카드 번호 확인 (클릭하여 재시도)";
+            const errorMsg = appMsg`카드 번호 확인 (클릭하여 재시도)`;
 
             if (nameInput) {
                 nameInput.dataset.programmatic = "true";
+                nameInput.dataset.lookupState = "error";
                 nameInput.placeholder = errorMsg;
                 nameInput.classList.add('error-placeholder');
                 nameInput.setAttribute('readonly', true);
 
-                if (res.name.includes("서버가 바쁩니다")) {
-                    nameInput.placeholder = "과부하: 3초후 재시도...";
+                if (res.code === "SERVER_BUSY" || res.status === 503) {
+                    nameInput.placeholder = appMsg`과부하: 3초후 재시도...`;
                     input.dataset.prevCardNo = "";
                     setTimeout(() => {
                         fetchCardByNumber(input);
@@ -4222,12 +4257,13 @@ async function fetchCardByNumber(input, force = false, printingSelection) {
             return;
         }
 
-        if (res.name.includes("오류") || res.name.includes("확인하세요")) {
+        if (res.success === false || !res.name) {
             resetNameInputForSearchFunc(nameInput, container);
-            const errorMsg = "카드 번호 확인 (클릭하여 재시도)";
+            const errorMsg = appMsg`카드 번호 확인 (클릭하여 재시도)`;
 
             if (nameInput) {
                 nameInput.dataset.programmatic = "true";
+                nameInput.dataset.lookupState = "error";
                 nameInput.placeholder = errorMsg;
                 nameInput.classList.add('error-placeholder');
                 nameInput.setAttribute('readonly', true);
@@ -4251,7 +4287,7 @@ async function fetchCardByNumber(input, force = false, printingSelection) {
                 if (input.dataset.errorRetry) {
                     input.dataset.prevCardNo = "";
                     input.dataset.programmatic = "true";
-                    input.placeholder = "카드 번호";
+                    input.placeholder = appMsg`카드 번호`;
                     input.classList.remove('error-placeholder');
                     if (!input.closest('.desktop-info-card--editable')) input.classList.remove('is-card-retry');
                     delete input.dataset.programmatic;
@@ -4354,7 +4390,8 @@ async function fetchCardByNumber(input, force = false, printingSelection) {
         resetNameInputForSearchFunc(nameInput, container);
         if (nameInput) {
             nameInput.dataset.programmatic = "true";
-            nameInput.placeholder = "접속 오류(클릭재시도)";
+            nameInput.dataset.lookupState = "error";
+            nameInput.placeholder = appMsg`접속 오류(클릭재시도)`;
             nameInput.classList.add('error-placeholder');
             nameInput.setAttribute('readonly', true);
             if (!nameInput.closest('.desktop-info-card--editable')) nameInput.classList.add('is-card-retry');
@@ -4696,6 +4733,7 @@ function requestManagementOperation(endpoint, payload, rows, loadingText) {
 }
 
 async function saveManagementRows(endpoint, payload, rows, loadingText, ids) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const user = UserStore.user;
     let response;
     try {
@@ -4707,7 +4745,7 @@ async function saveManagementRows(endpoint, payload, rows, loadingText, ids) {
                     for (const row of payload.rows) {
                         if (!ids.has(row[4])) continue;
                         const name = names.get(ids.get(row[4]));
-                        if (!name) throw Error('등록할 위치가 사라졌습니다.');
+                        if (!name) throw Error(appMsg`등록할 위치가 사라졌습니다.`);
                         row[4] = name;
                     }
                 }
@@ -4720,12 +4758,12 @@ async function saveManagementRows(endpoint, payload, rows, loadingText, ids) {
         catch (error) {
             if (UserStore.user !== user) return null;
             settleManagementRows(rows, null, String(error));
-            return { success: false, message: '처리 결과를 확인할 수 없습니다. 보유 현황을 확인한 뒤 다시 시도해주세요.' };
+            return { success: false, message: appMsg`처리 결과를 확인할 수 없습니다. 보유 현황을 확인한 뒤 다시 시도해주세요.` };
         }
         if (UserStore.user !== user) return null;
         if (!response || typeof response !== 'object') {
-            settleManagementRows(rows, null, '응답 양식 오류');
-            return { success: false, message: '처리 결과를 확인할 수 없습니다. 보유 현황을 확인한 뒤 다시 시도해주세요.' };
+            settleManagementRows(rows, null, appMsg`응답 양식 오류`);
+            return { success: false, message: appMsg`처리 결과를 확인할 수 없습니다. 보유 현황을 확인한 뒤 다시 시도해주세요.` };
         }
         settleManagementRows(rows, response);
         if (response.success) {
@@ -4738,11 +4776,11 @@ async function saveManagementRows(endpoint, payload, rows, loadingText, ids) {
                 }
                 syncCounter++;
             } catch (_) {
-                showToast('저장 응답을 받았지만 보유 정보 갱신에 실패했습니다. 새로고침 후 확인해주세요.', 'toast-warn');
+                showToast(appMsg`저장 응답을 받았지만 보유 정보 갱신에 실패했습니다. 새로고침 후 확인해주세요.`, 'toast-warn');
             }
         }
         if (rows.some(row => row.log.failReason === 'unconfirmed_result')) {
-            return { ...response, resultUnconfirmed: true, message: '처리 결과를 확인할 수 없습니다. 보유 현황을 확인한 뒤 다시 시도해주세요.' };
+            return { ...response, resultUnconfirmed: true, message: appMsg`처리 결과를 확인할 수 없습니다. 보유 현황을 확인한 뒤 다시 시도해주세요.` };
         }
         return response;
     } finally {
@@ -4822,6 +4860,7 @@ async function handleContinueDiscard() {
 }
 
 async function submitPageEntries() {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!requireInventoryReady()) return;
     if (typeof managementSaves !== 'undefined' && managementSaves.has('addCards')) return;
 
@@ -4842,7 +4881,7 @@ async function submitPageEntries() {
                     no: idx + 1,
                     cardNo: data.cardNo,
                     nameText: data.name,
-                    namePlaceholder: nameInp ? nameInp.placeholder : "",
+                    lookupState: nameInp?.dataset?.lookupState,
                     illustrationRaw: data.illustration,
                     procRaw: data.rarity,
                     loc: data.loc,
@@ -4865,7 +4904,7 @@ async function submitPageEntries() {
                     no: idx + 1,
                     cardNo: data.cardNo,
                     nameText: data.name,
-                    namePlaceholder: nameInp ? nameInp.placeholder : "",
+                    lookupState: nameInp?.dataset?.lookupState,
                     illustrationRaw: data.illustration,
                     procRaw: data.rarity,
                     loc: data.loc,
@@ -4878,7 +4917,7 @@ async function submitPageEntries() {
 
     let hasInput = entries.some(item => item.cardNo !== "");
     if (!hasInput) {
-        showToast('등록할 카드가 없습니다.', 'toast-warn');
+        showToast(appMsg`등록할 카드가 없습니다.`, 'toast-warn');
         return;
     }
 
@@ -4896,7 +4935,6 @@ async function submitPageEntries() {
         const no = item.no;
         const cardNo = item.cardNo;
         let nameText = item.nameText;
-        const namePlaceholder = item.namePlaceholder;
         const el = item.el;
 
         if (!cardNo) {
@@ -4905,35 +4943,26 @@ async function submitPageEntries() {
         }
 
         let illustrationRaw = item.illustrationRaw;
-        let procRaw = item.procRaw;
+        const procRaw = item.procRaw;
         let loc = item.loc;
         const qty = item.qty;
 
         let failReason = null;
-        if (namePlaceholder.includes("검색 중") || namePlaceholder.includes("조회 중")) {
+        if (item.lookupState === "loading") {
             failReason = "loading";
-            nameText = "조회 중...";
-        } else if (namePlaceholder.includes("입력") || namePlaceholder.includes("오류") || namePlaceholder.includes("확인") || !nameText) {
-            failReason = "invalid_no"; nameText = "유효하지 않은 카드";
+            nameText = appMsg`조회 중...`;
+        } else if (item.lookupState === "error" || !nameText) {
+            failReason = "invalid_no"; nameText = appMsg`유효하지 않은 카드`;
         } else if (!illustrationRaw) {
-            failReason = "no_illustration"; illustrationRaw = "미선택";
+            failReason = "no_illustration"; illustrationRaw = appMsg`미선택`;
         } else if (!procRaw) {
-            const procDisp = item.rawRarityVal;
-            if (procDisp && el) {
-                const wrap = el.querySelector('[data-field="rare"], .page-card-rarity')?.closest('.custom-select-wrapper');
-                if (wrap) {
-                    const options = JSON.parse(wrap.dataset.options || "[]");
-                    const matched = options.find(o => o.text === procDisp);
-                    if (matched) procRaw = matched.val;
-                }
-            }
-            if (!procRaw) failReason = "no_rarity";
+            failReason = "no_rarity";
         }
         if (!failReason && !loc) failReason = "no_loc";
         if (!failReason && (!Number.isSafeInteger(Number(qty)) || Number(qty) < 1)) failReason = "invalid_qty";
 
         if (failReason) {
-            detailLog.push({ no, name: nameText, cardNo, illustration: illustrationRaw, rarity: item.rawRarityVal || "미선택", loc: loc || "미선택", qty: qty || 0, status: 'fail', failReason });
+            detailLog.push({ no, name: nameText, cardNo, illustration: illustrationRaw, rarity: item.rawRarityVal || appMsg`미선택`, loc: loc || appMsg`미선택`, qty: qty || 0, status: 'fail', failReason });
             el.dataset.status = 'fail';
         } else {
             let cid = findCidByNameOrNo(nameText, cardNo);
@@ -4958,7 +4987,7 @@ async function submitPageEntries() {
     });
 
     if (validRows.length > 0) {
-        const response = await requestManagementOperation('addCards', { rows: validRows }, submittedRows, '등록 중...');
+        const response = await requestManagementOperation('addCards', { rows: validRows }, submittedRows, appMsg`등록 중...`);
         if (!response) return;
         showManagementResult('add', detailLog, (response.resultUnconfirmed || !response.success) ? response.message : null);
     } else if (detailLog.length > 0) {
@@ -4967,6 +4996,7 @@ async function submitPageEntries() {
 }
 
 async function submitDiscardEntries() {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!requireInventoryReady()) return;
     if (typeof managementSaves !== 'undefined' && managementSaves.has('discardCards')) return;
 
@@ -5060,7 +5090,7 @@ async function submitDiscardEntries() {
     });
 
     if (validRows.length === 0 && !hasFail) {
-        showToast('제거할 카드가 없습니다.', 'toast-warn');
+        showToast(appMsg`제거할 카드가 없습니다.`, 'toast-warn');
         return;
     }
 
@@ -5075,7 +5105,7 @@ async function submitDiscardEntries() {
         return;
     }
 
-    const response = await requestManagementOperation('discardCards', { discards: validRows }, submittedRows, '카드 제거 중...');
+    const response = await requestManagementOperation('discardCards', { discards: validRows }, submittedRows, appMsg`카드 제거 중...`);
     if (!response) return;
     showManagementResult('discard', detailLog, (response.resultUnconfirmed || !response.success) ? response.message : null);
 
@@ -5127,6 +5157,7 @@ function matchKorean(item, query) {
 }
 
 function showRecentInDropdown() {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const currentValue = document.getElementById('card-search').value;
     if (currentValue.trim()) {
         filterAndShowDropdown(currentValue);
@@ -5140,7 +5171,7 @@ function showRecentInDropdown() {
     if (recent.length === 0) {
         const noResultLi = document.createElement('li');
         noResultLi.className = 'no-result-item color-text-002';
-        noResultLi.innerText = '검색 기록이 없습니다.';
+        noResultLi.innerText = appMsg`검색 기록이 없습니다.`;
         list.appendChild(noResultLi);
     } else {
         const ownedNames = cardCacheInstance.getOwnedNamesSet();
@@ -5170,10 +5201,11 @@ function showRecentInDropdown() {
 }
 
 function createRecentDeleteButton() {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'ui-button ui-button--text color-text-002 item-delete-btn';
-    button.setAttribute('aria-label', '검색 기록 삭제');
+    button.setAttribute('aria-label', appMsg`검색 기록 삭제`);
     button.innerHTML = '<i class="material-icons" aria-hidden="true">close</i>';
     return button;
 }
@@ -5202,6 +5234,7 @@ function loadRecentCardPresentation(record) {
 }
 
 function appendRecentCardLabel(container, record, keyword, isOwned, setCid) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const label = document.createElement('span');
     container.appendChild(label);
     const isTarget = Boolean(record?.isTarget);
@@ -5210,7 +5243,7 @@ function appendRecentCardLabel(container, record, keyword, isOwned, setCid) {
     let tag;
     const update = data => {
         label.textContent = data?.displayName || keyword;
-        const kind = isTarget ? getSearchCardKindLabel(data?.cardType) : '검색어';
+        const kind = isTarget ? getSearchCardKindLabel(data?.cardType) : appMsg`검색어`;
         if (kind) {
             if (!tag) {
                 tag = document.createElement('span');
@@ -5273,6 +5306,7 @@ function renderCachedCatalogDropdown(list, val, isMobile, resetSelection = false
 }
 
 function filterAndShowDropdown(val, isMobile = false, { cacheChecked = false } = {}) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!val.trim()) {
         if (isMobile) showMobileRecentInDropdown(); else showRecentInDropdown();
         return;
@@ -5294,13 +5328,13 @@ function filterAndShowDropdown(val, isMobile = false, { cacheChecked = false } =
         if (UIStore.currentRegion !== locale || !input || document.activeElement !== input
             || (isMobile ? input.value.trim() : input.value) !== val) return;
         if (!list.querySelector('.text-suggest')) {
-            renderCatalogDropdown(list, val, isMobile, [], { emptyMessage: '카드 추천을 불러오는 중…' });
+            renderCatalogDropdown(list, val, isMobile, [], { emptyMessage: appMsg`카드 추천을 불러오는 중…` });
         }
     });
     return globalThis.AppBackend.prepareSuggestions(val, isMobile, request.signal).then(current => {
         if (current && !request.signal.aborted) render(current);
     }, () => {
-        if (!request.signal.aborted) render([], '카드 추천을 불러오지 못했습니다.');
+        if (!request.signal.aborted) render([], appMsg`카드 추천을 불러오지 못했습니다.`);
     }).finally(cancelStatus);
 }
 
@@ -5367,8 +5401,10 @@ function createSuggestionStatus(message) {
 }
 
 function renderCatalogDropdown(list, val, isMobile, combinedMatches, {
-    pending = false, emptyMessage = '일치하는 카드가 없습니다.'
+    pending = false, emptyMessage
 } = {}) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
+    if (emptyMessage === undefined) emptyMessage = appMsg`일치하는 카드가 없습니다.`;
     list._catalogIndexPending = undefined;
     const active = !isMobile && !pending && UIStore.dropdownFocus >= 0
         ? list.querySelector(':scope > .text-suggest.selected') : null;
@@ -5519,7 +5555,8 @@ function applyTheme(mode) {
     if (toggle) {
         const dark = mode === 'dark';
         toggle.setAttribute('aria-pressed', String(dark));
-        toggle.setAttribute('aria-label', dark ? '라이트 모드로 전환' : '다크 모드로 전환');
+        toggle.setAttribute('aria-label', globalThis.YgoI18n?.value(toggle, dark ? 'common.light' : 'common.dark', 'aria-label')
+            ?? (dark ? '라이트 모드로 전환' : '다크 모드로 전환'));
         const icon = toggle.querySelector('.material-icons');
         if (icon) icon.textContent = dark ? 'light_mode' : 'dark_mode';
     }
@@ -5619,20 +5656,26 @@ function toggleTheme() {
     saveUserSetting('theme', mode);
 }
 
-const regionMap = { 'ko': '한국', 'ja': '일본', 'ae': '아시아', 'cn': '중국', 'en': '영미', 'de': '독일', 'fr': '프랑스', 'it': '이탈리아', 'es': '스페인', 'pt': '포르투갈' };
+const regionMap = { 'ko': '한국', 'ja': '일본', 'ae': '아시아', 'cn': '중국', 'en': '영어', 'de': '독일', 'fr': '프랑스', 'it': '이탈리아', 'es': '스페인', 'pt': '포르투갈' };
 function syncRegionOptionSelection(code) {
     document.querySelectorAll('#region-dropdown [role="option"]').forEach(option => {
         option.setAttribute('aria-selected', String(option.dataset.region === code));
     });
 }
 function loadRegion() {
-    const savedRegion = localStorage.getItem(REGION_KEY) || 'ko';
-    UIStore.currentRegion = savedRegion;
-    document.getElementById('region-text').innerText = regionMap[savedRegion];
-    document.documentElement.setAttribute('data-region', savedRegion);
-    updateFaqLanguage(savedRegion);
-    syncRegionOptionSelection(savedRegion);
+    let saved;
+    try { saved = localStorage.getItem(REGION_KEY); } catch { /* 저장소 차단 시 브라우저 설정 사용 */ }
+    const code = YgoLocales.resolve(saved, navigator.languages);
+    UIStore.currentRegion = code;
+    document.documentElement.dataset.region = code;
+    syncRegionOptionSelection(code);
+    initFaqResources();
+    const label = document.getElementById('region-text');
+    [label.lang, label.textContent] = YgoLocales.regions[code];
+    // 카드 조회와 로그인 준비는 번역 다운로드를 기다리지 않는다.
+    void selectRegion(code, true);
 }
+
 // 모든 드롭다운 닫기 (현재는 지역 설정만 및 검색바 등)
 function closeDropdowns() {
     // 지역 설정 닫기
@@ -5758,16 +5801,87 @@ function updateSearchHash(type, params = {}, force = false) {
     isInternalHashChange = false;
 }
 
-// 지역 선택 처리 (0.001초 프론트 메모리 속성/종족 변경 & URL 해시 기반 실시간 갱신)
-function selectRegion(code, text) {
-    UIStore.currentRegion = code;
-    localStorage.setItem(REGION_KEY, code);
-    document.getElementById('region-text').innerText = text;
-    document.documentElement.setAttribute('data-region', code);
-    updateFaqLanguage(code);
-    syncRegionOptionSelection(code);
+// 다시 그리면 입력, 선택과 초점이 사라지는 관리 행은 표시 문구만 바꾼다.
+function refreshScreenLanguage() {
+    const { label, text } = YgoI18n;
+    globalThis.YgoInquiries?.refreshLanguage?.();
+    globalThis.RegistrationLookup?.refreshLanguage?.();
+    // 수량 휠은 닫았다 다시 열어도 기존 행을 재사용한다.
+    for (const item of document.querySelectorAll('#qty-picker-scroll-area .qty-picker-item')) {
+        item.setAttribute('aria-label', text`${item.dataset.val}장`);
+    }
+    const auto = document.getElementById('auto-location-input');
+    const trigger = document.getElementById('auto-location-trigger');
+    if (auto && trigger) updateMobileAutoLocationButton(auto, trigger);
+    const fields = { name: '카드 이름', no: '카드 번호', loc: '보관 위치', to: '이동 위치', qty: '수량', illust: '일러스트', rare: '레어도' };
+    const manage = document.getElementById('app-page-manage');
+    if (manage) {
+        for (const input of manage.querySelectorAll('input[data-field][placeholder]')) {
+            const source = fields[input.dataset.field];
+            if (source && input.placeholder && !input.dataset.lookupState && !input.classList.contains('error-placeholder')) {
+                input.placeholder = label(source);
+                if (!input.value && (input.dataset.field === 'loc' || input.dataset.field === 'to')) {
+                    updateInputAutoWidth(input);
+                }
+            }
+        }
+        for (const button of manage.querySelectorAll('.desktop-card-choice')) {
+            button.dispatchEvent(new Event('ui-language-change'));
+        }
+        for (const button of manage.querySelectorAll('.btn-card-action')) {
+            button.title = button.classList.contains('copy') ? text`복제` : text`제거`;
+            button.setAttribute('aria-label', button.title);
+        }
+        for (const row of manage.querySelectorAll('.mobile-info-card')) updateMobileCardDisplay(row);
+        for (const [id, count] of [['add', FormRowStore.addCount], ['add-move', FormRowStore.moveCount], ['add-discard', FormRowStore.discardCount]]) {
+            const node = document.getElementById(id + '-count-desktop');
+            if (node) node.textContent = YgoI18n.quantity(count);
+        }
+        const primary = document.querySelector('#manage-primary-btn span');
+        const action = { add: '등록', move: '이동', discard: '제거' }[UIStore.mode];
+        if (primary && action) primary.textContent = label(action);
+    }
+    if (UserStore.user) {
+        getAccountCardElement('joined')?.onLanguageChange?.();
+        const nickname = getAccountCardElement('nickname');
+        if (nickname && globalThis.AppBackend?.demoNickname) {
+            nickname.textContent = AppBackend.demoNickname;
+        }
+        renderMembershipSettings(UserStore.settings?.membership);
+        renderLinkedAccounts(UserStore.user);
+        if (UserStore.inventorySyncStatus === 'ready') updateDashboardStats();
+    }
+    if (UIStore.mode === 'location') globalThis.ManagementLocations?.render();
+    // 주소로 바로 열린 검색 화면은 번역 사전보다 먼저 만들어질 수 있다.
+    if (UIStore.mode === 'search' && lastSearchState) {
+        if (lastSearchState.type === 'broad' && lastSearchState.catalogRegion && lastSearchState.catalogRegion !== UIStore.currentRegion) {
+            void resumeCatalogSearch(lastSearchState, ++searchSequence);
+        }
+        refreshCurrentSearchResult();
+    }
+}
 
-    closeDropdowns();
+// 모든 파일이 준비된 마지막 요청만 UI, 저장값과 카드 지역에 반영한다.
+async function selectRegion(code, initial = false) {
+    if (!Object.hasOwn(YgoLocales.regions, code)) return;
+    if (!initial) closeDropdowns();
+    const messages = await YgoI18n.prepare(code);
+    if (!messages) return;
+    const changed = UIStore.currentRegion !== code;
+    UIStore.currentRegion = code;
+    UIStore.uiLanguage = messages.translator.locale;
+    document.documentElement.dataset.region = code;
+    YgoI18n.apply(messages);
+    if (typeof syncMembershipHeader === 'function') syncMembershipHeader();
+    const search = document.getElementById('card-search');
+    if (search?.placeholder) search.placeholder = YgoI18n.t('common.search');
+    if (document.getElementById('noti-popup')?.hidden === false) renderNotiPopup();
+    updateFaqLanguage(messages.locale, messages.faq, code);
+    syncRegionOptionSelection(code);
+    if (YgoI18n.label && (changed || initial)) refreshScreenLanguage();
+    if (initial) return;
+    try { localStorage.setItem(REGION_KEY, code); } catch { /* 현재 탭에는 적용 */ }
+    if (!changed) return;
 
     updateTooltipsOnly();
     updateRarityInputs();
@@ -5784,16 +5898,11 @@ function selectRegion(code, text) {
     // 0.001초 메모리 상에서 속성, 종족, 분류 뱃지 즉시 변경
     updateMemoryDecodedElements();
 
-    // URL 해시 기반 실시간 갱신
-    if (typeof handleHashChange === 'function') {
-        handleHashChange(true);
-    } else {
-        refreshCurrentSearchResult();
-    }
+    // 현재 화면을 다시 진입하면 관리 입력, 열린 시트와 검색어가 초기화된다.
+    if (UIStore.mode === 'inventory' && UIStore.inventoryMode === 'list') renderInventoryGrid();
 }
 
 function updateMemoryDecodedElements() {
-    const locIdx = getRegionLocIdx();
     const resultArea = document.getElementById('result-area');
     if (!resultArea) return;
 
@@ -5806,12 +5915,10 @@ function updateMemoryDecodedElements() {
 
         const cells = monsterTable.querySelectorAll('td');
         if (cells.length >= 2) {
-            if (attrVal !== null && attrVal !== undefined && DECODE_ATTR[locIdx] && DECODE_ATTR[locIdx][attrVal]) {
-                cells[0].textContent = DECODE_ATTR[locIdx][attrVal];
-            }
-            if (speciesVal !== null && speciesVal !== undefined && DECODE_SPECIES[locIdx] && DECODE_SPECIES[locIdx][speciesVal]) {
-                cells[1].textContent = DECODE_SPECIES[locIdx][speciesVal];
-            }
+            const attr = cardDetailLabel(DECODE_ATTR, attrVal);
+            const species = cardDetailLabel(DECODE_SPECIES, speciesVal);
+            if (attr) cells[0].textContent = attr;
+            if (species) cells[1].textContent = species;
         }
     }
 }
@@ -5966,7 +6073,8 @@ let cardCacheRevision = 0;
 async function callApi(action, params = {}, postData = null) {
     const cacheable = !postData && ['searchCardByName', 'searchCardByNo', 'getCardMetadata', 'searchCard'].includes(action)
         && !params.warmup;
-    const key = `${action}:${JSON.stringify(Object.fromEntries(Object.entries(params).sort()))}`;
+    const region = typeof UIStore === 'undefined' ? 'ko' : UIStore.currentRegion;
+    const key = `${action}:${region}:${JSON.stringify(Object.fromEntries(Object.entries(params).sort()))}`;
     if (cacheable) {
         const cached = cardResponseCache.get(key);
         if (cached && cached.expires > Date.now()) return structuredClone(cached.data);
@@ -6198,7 +6306,7 @@ document.addEventListener('visibilitychange', () => {
 
 async function refreshInitialData(forceSync = false) {
     if (globalThis.AppBackend) return globalThis.AppBackend.refreshInitialData();
-    showLoading(true, "공통 데이터 동기화 중...");
+    showLoading(true, "공통 데이터 동기화 중...", 'common.syncData');
     try {
         const lastSync = parseInt(localStorage.getItem('masterSyncUpdatedAt')) || 0;
         const now = Date.now();
@@ -6339,40 +6447,19 @@ async function startSearch(isInstant = false, searchType = 'auto', forcedIsTarge
     showLoading(false);
 }
 
-const DECODE_ATTR = [
-    ["어둠", "빛", "땅", "물", "화염", "바람", "신"],
-    ["闇属性", "光属性", "地属性", "水属性", "炎属性", "風属性", "神属性"],
-    ["DARK", "LIGHT", "EARTH", "WATER", "FIRE", "WIND", "DIVINE"],
-    ["暗属性", "光属性", "地属性", "水属性", "炎属性", "风属性", "神属性"],
-    ["DARK", "LIGHT", "EARTH", "WATER", "FIRE", "WIND", "DIVINE"]
-];
+const DECODE_ATTR = ["어둠", "빛", "땅", "물", "화염", "바람", "신"];
+const DECODE_SPECIES = ["드래곤족", "언데드족", "악마족", "화염족", "해룡족", "암석족", "기계족", "어류족", "공룡족", "곤충족", "야수족", "야수전사족", "식물족", "물족", "전사족", "비행야수족", "천사족", "마법사족", "번개족", "파충류족", "창조신족", "환신야수족", "사이킥족", "환룡족", "사이버스족", "환상마족"];
+const DECODE_ETC = ["일반", "효과", "의식", "융합", "싱크로", "엑시즈", "펜듈럼", "스피릿", "툰", "튜너", "유니온", "듀얼", "리버스", "링크", "특수 소환", "일반 마법", "지속 마법", "속공 마법", "필드 마법", "장착 마법", "의식 마법", "일반 함정", "지속 함정", "카운터 함정"];
 
-const DECODE_SPECIES = [
-    ["드래곤족", "언데드족", "악마족", "화염족", "해룡족", "암석족", "기계족", "어류족", "공룡족", "곤충족", "야수족", "야수전사족", "식물족", "물족", "전사족", "비행야수족", "천사족", "마법사족", "번개족", "파충류족", "창조신족", "환신야수족", "사이킥족", "환룡족", "사이버스족", "환상마족"],
-    ["ドラゴン族", "アンデット族", "悪魔族", "炎族", "海竜族", "岩石族", "機械族", "魚族", "恐竜族", "昆虫族", "獣族", "獣戦士族", "植物族", "水族", "戦士族", "鳥獣族", "天使族", "魔法使い族", "雷族", "爬虫類族", "創造神族", "幻神獣族", "サイキック族", "幻竜族", "サイバース族", "幻想魔族"],
-    ["Dragon", "Zombie", "Fiend", "Pyro", "Sea Serpent", "Rock", "Machine", "Fish", "Dinosaur", "Insect", "Beast", "Beast-Warrior", "Plant", "Aqua", "Warrior", "Winged Beast", "Fairy", "Spellcaster", "Thunder", "Reptile", "Creator God", "Divine-Beast", "Psychic", "Wyrm", "Cyberse", "Illusion"],
-    ["龙族", "不死族", "恶魔族", "炎族", "海龙族", "岩石族", "机械族", "鱼族", "恐龙族", "昆虫族", "兽族", "兽战士族", "植物族", "水族", "战士族", "鸟兽族", "天使族", "魔法师族", "雷族", "爬虫类族", "创造神族", "幻神兽族", "念动力族", "幻龙族", "电子界族", "幻想魔族"],
-    ["Dragon", "Zombie", "Fiend", "Pyro", "Sea Serpent", "Rock", "Machine", "Fish", "Dinosaur", "Insect", "Beast", "Beast-Warrior", "Plant", "Aqua", "Warrior", "Winged Beast", "Fairy", "Spellcaster", "Thunder", "Reptile", "Creator God", "Divine-Beast", "Psychic", "Wyrm", "Cyberse", "Illusion"]
-];
-
-const DECODE_ETC = [
-    ["일반", "효과", "의식", "융합", "싱크로", "엑시즈", "펜듈럼", "스피릿", "툰", "튜너", "유니온", "듀얼", "리버스", "링크", "특수 소환", "일반 마법", "지속 마법", "속공 마법", "필드 마법", "장착 마법", "의식 마법", "일반 함정", "지속 함정", "카운터 함정"],
-    ["通常", "効果", "儀式", "融合", "シンクロ", "エクシーズ", "ペンデュラム", "スピリット", "トゥーン", "チューナー", "ユニオン", "デュアル", "リバース", "リンク", "特殊召喚", "通常魔法", "永続魔法", "速攻魔法", "フィールド魔法", "装備魔法", "儀式魔法", "通常罠", "永続罠", "カウンター罠"],
-    ["Normal", "Effect", "Ritual", "Fusion", "Synchro", "Xyz", "Pendulum", "Spirit", "Toon", "Tuner", "Union", "Gemini", "Flip", "Link", "Special Summon", "Normal Spell", "Continuous Spell", "Quick-Play Spell", "Field Spell", "Equip Spell", "Ritual Spell", "Normal Trap", "Continuous Trap", "Counter Trap"],
-    ["通常", "效果", "仪式", "融合", "同调", "超量", "灵摆", "灵魂", "卡通", "调整", "同盟", "二重", "反转", "连接", "特殊召唤", "通常魔法", "永续魔法", "速攻魔法", "场地魔法", "装备魔法", "仪式魔法", "通常陷阱", "永续陷阱", "反击陷阱"],
-    ["Normal", "Effect", "Ritual", "Fusion", "Synchro", "Xyz", "Pendulum", "Spirit", "Toon", "Tuner", "Union", "Gemini", "Flip", "Link", "Special Summon", "Normal Spell", "Continuous Spell", "Quick-Play Spell", "Field Spell", "Equip Spell", "Ritual Spell", "Normal Trap", "Continuous Trap", "Counter Trap"]
-];
-
-function getRegionLocIdx() {
-    const raw = (typeof UIStore.currentRegion !== 'undefined' ? UIStore.currentRegion : 'ko').toString().toLowerCase();
-    const map = {
-        'ko': 0, 'kr': 0,
-        'ja': 1, 'jp': 1,
-        'ae': 2,
-        'cn': 3, 'zh': 3, 'sc': 3,
-        'en': 4, 'de': 4, 'fr': 4, 'it': 4, 'es': 4, 'pt': 4
-    };
-    return map[raw] !== undefined ? map[raw] : 0;
+// 카드 데이터의 숫자 코드는 고정하고, 표시할 때만 필터와 같은 사전으로 번역한다.
+function cardDetailLabel(labels, code) {
+    const source = labels[code];
+    if (!source) return '';
+    const label = globalThis.YgoI18n?.label;
+    if (!label) return source;
+    const value = label(source);
+    return labels === DECODE_ATTR && ['ja', 'zh-Hans'].includes(UIStore.uiLanguage)
+        ? value + label('속성') : value;
 }
 
 function getCardLanguageKeys(locale) {
@@ -6508,6 +6595,7 @@ async function renderTargetByCid(cid, code = null, isInstant = false, navigation
 }
 
 async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNumber = null, mountContainer = null, forcedCid = null, preFetchedMetaPromise = null) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     let targetCid = forcedCid || findCidByNameOrNo(targetCardName, prioritizeNumber);
     if (targetCid) targetRows = getInventoryRowsByCidOrName(targetCid, targetCardName, prioritizeNumber);
 
@@ -6526,6 +6614,8 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
         : previousCardName && targetCardName && previousCardName === targetCardName;
 
     if (existingTempBox && existingBottomSec && !mountContainer && isSameCard) {
+        existingTempBox.refreshLanguage?.();
+        existingBottomSec.setAttribute('aria-label', appMsg`보유 정보`);
         lastSearchState = { ...lastSearchState, targetRows, targetCid };
         if (typeof SearchNavigation !== 'undefined') SearchNavigation.updateTarget(lastSearchState, targetArea);
         renderOwnedCardsToContainer(targetRows, existingBottomSec);
@@ -6546,7 +6636,7 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
     // 언어 변경으로 상단 설명을 다시 그려도 보유 상세의 펼침 상태는 유지합니다.
     const bottomSec = isSameCard && existingBottomSec ? existingBottomSec : document.createElement('section');
     bottomSec.className = 'target-inventory-section';
-    bottomSec.setAttribute('aria-label', '보유 정보');
+    bottomSec.setAttribute('aria-label', appMsg`보유 정보`);
     renderOwnedCardsToContainer(targetRows, bottomSec);
     targetArea.appendChild(bottomSec);
 
@@ -6563,7 +6653,6 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
             else if (previousFocus.classList.contains('search-art-thumb')) focusArtwork = previousFocus.dataset.artworkId;
             else if (previousFocus === tempBox.querySelector('.search-art-region > button')) focusSelector = '.search-art-region > button';
         }
-        const locIdx = getRegionLocIdx();
         const langArr = extractDetailLangData(cardMeta, targetCid, prioritizeNumber);
 
         // 메타 데이터 디코딩
@@ -6600,11 +6689,16 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
         nameTitle.textContent = nameVal;
         sec1.appendChild(nameTitle);
         const backLink = tempBox.querySelector('.search-results__back');
-        if (backLink) sec1.prepend(backLink);
+        if (backLink) {
+            backLink.setAttribute('aria-label', appMsg`검색 결과로 돌아가기`);
+            const backLabel = backLink.querySelector('.search-results__back-label');
+            if (backLabel) backLabel.textContent = appMsg`뒤로 가기`;
+            sec1.prepend(backLink);
+        }
         if (prioritizeNumber) {
             const nameSub = document.createElement('p');
             nameSub.className = 'search-card__number color-text-002';
-            nameSub.textContent = `(검색 번호: ${prioritizeNumber})`;
+            nameSub.textContent = appMsg`(검색 번호: ${prioritizeNumber})`;
             sec1.appendChild(nameSub);
         }
         fragment.appendChild(sec1);
@@ -6615,16 +6709,12 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
 
         if (kind === 1 || kind === 2 || etcList.some(e => e >= 15 && e <= 23)) {
             // 마법 / 함정 ➔ 1행 1열 단일 셀 구도
-            let spellTrapText = (kind === 2 || etcList.some(e => e >= 21 && e <= 23)) ? "함정" : "마법";
             const matchedEtc = etcList.find(e => e >= 15 && e <= 23);
-            if (matchedEtc !== undefined && DECODE_ETC[locIdx] && DECODE_ETC[locIdx][matchedEtc]) {
-                spellTrapText = DECODE_ETC[locIdx][matchedEtc];
-            } else {
-                spellTrapText = (kind === 2 ? "일반 함정" : "일반 마법");
-            }
+            const spellTrapText = cardDetailLabel(DECODE_ETC, matchedEtc)
+                || (kind === 2 ? appMsg`일반 함정` : appMsg`일반 마법`);
             const stTable = document.createElement('table');
             stTable.className = 'search-card__table color-text-000';
-            stTable.setAttribute('aria-label', '카드 정보');
+            stTable.setAttribute('aria-label', appMsg`카드 정보`);
             const stTbody = document.createElement('tbody');
             const stTr = document.createElement('tr');
             const stTd = document.createElement('td');
@@ -6634,10 +6724,10 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
             sec2.appendChild(stTable);
         } else {
             // 몬스터 ➔ 기본 정보 2행과 조건부 분류 1행
-            const attrText = (attrVal !== null && attrVal !== undefined && DECODE_ATTR[locIdx]?.[attrVal]) ? DECODE_ATTR[locIdx][attrVal] : "-";
-            const speciesText = (speciesVal !== null && speciesVal !== undefined && DECODE_SPECIES[locIdx]?.[speciesVal]) ? DECODE_SPECIES[locIdx][speciesVal] : "-";
-            let levelLabel = "레벨";
-            if (etcList.includes(5)) levelLabel = "랭크";
+            const attrText = cardDetailLabel(DECODE_ATTR, attrVal) || '-';
+            const speciesText = cardDetailLabel(DECODE_SPECIES, speciesVal) || '-';
+            let levelLabel = appMsg`레벨`;
+            if (etcList.includes(5)) levelLabel = appMsg`랭크`;
             else if (etcList.includes(13)) levelLabel = "LINK";
             const levelDisplay = levelVal !== null && levelVal !== undefined ? (levelLabel === "LINK" ? `LINK-${levelVal}` : `★ ${levelVal}`) : "-";
             const atkDisplay = atkVal !== null && atkVal !== undefined ? (atkVal === -1 ? "?" : String(atkVal)) : "-";
@@ -6646,7 +6736,7 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
 
             const mTable = document.createElement('table');
             mTable.className = 'search-card__table search-card__table--monster color-text-000';
-            mTable.setAttribute('aria-label', '카드 정보');
+            mTable.setAttribute('aria-label', appMsg`카드 정보`);
             const mTbody = document.createElement('tbody');
 
             // 행 1: 속성 / 종족 / 레벨
@@ -6660,7 +6750,7 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
                     fullLabel.textContent = label;
                     const shortLabel = document.createElement('span');
                     shortLabel.className = 'search-card__label-mobile';
-                    shortLabel.textContent = '펜듈럼';
+                    shortLabel.textContent = appMsg`펜듈럼`;
                     th.append(fullLabel, shortLabel);
                 } else {
                     th.textContent = label;
@@ -6672,12 +6762,12 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
                 return [th, td];
             };
             const tr1 = document.createElement('tr');
-            tr1.append(...mkThTd('attribute', '속성', attrText), ...mkThTd('race', '종족', speciesText), ...mkThTd('level', levelLabel, levelDisplay));
+            tr1.append(...mkThTd('attribute', appMsg`속성`, attrText), ...mkThTd('race', appMsg`종족`, speciesText), ...mkThTd('level', levelLabel, levelDisplay));
             mTbody.appendChild(tr1);
 
             // 행 2: 공격력 / 수비력 / 펜듈럼 스케일
             const tr2 = document.createElement('tr');
-            tr2.append(...mkThTd('attack', '공격력', atkDisplay), ...mkThTd('defense', '수비력', defDisplay), ...mkThTd('pendulum', '펜듈럼 스케일', scaleDisplay));
+            tr2.append(...mkThTd('attack', appMsg`공격력`, atkDisplay), ...mkThTd('defense', appMsg`수비력`, defDisplay), ...mkThTd('pendulum', appMsg`펜듈럼 스케일`, scaleDisplay));
             mTbody.appendChild(tr2);
 
             // 행 3: 분류 배지 (조건부)
@@ -6689,11 +6779,11 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
                 tdBadge.className = 'search-card__classifications color-surface-001 color-text-001 border-basic';
                 const accessibleLabel = document.createElement('span');
                 accessibleLabel.className = 'visually-hidden';
-                accessibleLabel.textContent = '분류: ';
+                accessibleLabel.textContent = appMsg`분류:` + ' ';
                 const badges = document.createElement('div');
                 badges.className = 'ui-chip-list';
                 monsterEtcList.forEach(e => {
-                    const label = DECODE_ETC[locIdx]?.[e] || "";
+                    const label = cardDetailLabel(DECODE_ETC, e);
                     if (label) {
                         const span = document.createElement('span');
                         span.className = 'ui-chip ui-chip--compact color-tint-theme shape-capsule';
@@ -6727,8 +6817,8 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
             section.append(heading, body);
             textSection.appendChild(section);
         };
-        if (etcList.includes(6)) appendTextSection('[펜듈럼 효과]', penTextVal || '-');
-        appendTextSection('[카드 텍스트]', cardTextVal || '카드 텍스트 정보가 없습니다.');
+        if (etcList.includes(6)) appendTextSection(appMsg`[펜듈럼 효과]`, penTextVal || '-');
+        appendTextSection(appMsg`[카드 텍스트]`, cardTextVal || appMsg`카드 텍스트 정보가 없습니다.`);
         fragment.appendChild(textSection);
 
         // tempBox 초기화 후 Fragment를 한 번에 삽입 (Reflow 1회)
@@ -6764,6 +6854,15 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
         targetMeta = cidMetaMemoryCache.get(String(targetCid));
     }
 
+    // 보유량만 바뀌면 상세 DOM을 유지하고, 언어·발매 지역이 바뀌면 기존 메타데이터를 다시 표시한다.
+    let renderedRegion = UIStore.currentRegion;
+    let renderedLanguage = UIStore.uiLanguage;
+    tempBox.refreshLanguage = () => {
+        if (renderedRegion === UIStore.currentRegion && renderedLanguage === UIStore.uiLanguage) return;
+        renderedRegion = UIStore.currentRegion;
+        renderedLanguage = UIStore.uiLanguage;
+        renderCardDetails(targetMeta);
+    };
     // [방안 B - 1차 렌더링] 로컬 캐시(또는 카드명만)으로 즉시 렌더링 — API 대기 없음
     // 수평 전환 시 애니메이션 진행 중에 카드명이 즉시 표시되는 효과
     renderCardDetails(targetMeta);
@@ -6807,8 +6906,9 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
 }
 
 function renderOwnedCardsToContainer(rows, container) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (UserStore.user && UserStore.inventorySyncStatus !== 'ready') {
-        container.textContent = UserStore.inventorySyncStatus === 'error' ? '보유 정보 동기화 실패' : '보유 정보 동기화 중';
+        container.textContent = UserStore.inventorySyncStatus === 'error' ? appMsg`보유 정보 동기화 실패` : appMsg`보유 정보 동기화 중`;
         return;
     }
     return OwnedCards.render(rows, container, {
@@ -6939,7 +7039,7 @@ async function loadUserData(initialData, options = {}) {
     UserStore.isUserDataSyncDone = false;
     UserStore.claimsSyncStatus = 'loading';
     setInventorySyncStatus('loading');
-    showLoading(true, '내 인벤토리 로딩 중...');
+    showLoading(true, '내 인벤토리 로딩 중...', 'common.loadingInventory');
     task.promise = Promise.resolve().then(() => performUserDataSync(initialData, options, task))
         .finally(() => { if (userDataSyncTask === task) userDataSyncTask = null; });
     return task.promise;
@@ -6956,24 +7056,31 @@ function retryUserDataSync() {
 
 function requireInventoryReady() {
     if (globalThis.AppBackend?.restoringSession) {
-        showToast('보유 정보를 불러온 뒤 다시 시도해 주세요.', 'toast-warn');
+        showToast('보유 정보를 불러온 뒤 다시 시도해 주세요.', 'toast-warn', 'errors.wait');
         return false;
     }
     if (!UserStore.user) return true; // 기존 로그인 유도 분기를 유지한다.
     if (UserStore.inventorySyncStatus === 'ready') return true;
     showToast(UserStore.inventorySyncStatus === 'error'
         ? '보유 정보를 불러오지 못했습니다. 동기화를 다시 시도해 주세요.'
-        : '보유 정보를 동기화하는 중입니다. 완료 후 다시 시도해 주세요.', 'toast-warn');
+        : '보유 정보를 동기화하는 중입니다. 완료 후 다시 시도해 주세요.', 'toast-warn',
+        UserStore.inventorySyncStatus === 'error' ? 'errors.sync' : 'errors.syncing');
     return false;
 }
 
 function setInventorySyncStatus(status) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     UserStore.inventorySyncStatus = status;
     const area = document.getElementById('user-sync-status');
     if (area) {
         area.hidden = !UserStore.user || status === 'idle' || status === 'ready' && UserStore.claimsSyncStatus !== 'pending';
         const label = area.querySelector('[data-sync-message]');
-        if (label) label.textContent = status === 'ready' && UserStore.claimsSyncStatus === 'pending' ? '보유 정보는 준비되었습니다. 멤버십 권한 동기화 확인이 필요합니다.' : status === 'error' ? '보유 정보 동기화에 실패했습니다.' : '보유 정보를 동기화하고 있습니다.';
+        if (label) {
+            const pending = status === 'ready' && UserStore.claimsSyncStatus === 'pending';
+            const key = pending ? 'common.syncPending' : status === 'error' ? 'common.syncFailed' : 'common.inventorySync';
+            label.textContent = globalThis.YgoI18n?.value(label, key) ?? (pending
+                ? appMsg`보유 정보는 준비되었습니다. 멤버십 권한 동기화 확인이 필요합니다.` : status === 'error' ? appMsg`보유 정보 동기화에 실패했습니다.` : appMsg`보유 정보를 동기화하고 있습니다.`);
+        }
         const retry = area.querySelector('button');
         if (retry) retry.hidden = status !== 'error' && UserStore.claimsSyncStatus !== 'pending';
     }
@@ -6985,9 +7092,9 @@ function setInventorySyncStatus(status) {
         }
     });
     if (status !== 'ready' && UserStore.user) {
-        const pendingText = status === 'error' ? '확인 실패' : '확인 중';
+        const pendingText = status === 'error' ? appMsg`확인 실패` : appMsg`확인 중`;
         document.querySelectorAll('.catalog-search-quantity').forEach(node => { node.textContent = pendingText; });
-        document.querySelectorAll('.target-inventory-section').forEach(node => { node.textContent = status === 'error' ? '보유 정보 동기화 실패' : '보유 정보 동기화 중'; });
+        document.querySelectorAll('.target-inventory-section').forEach(node => { node.textContent = status === 'error' ? appMsg`보유 정보 동기화 실패` : appMsg`보유 정보 동기화 중`; });
         for (const id of ['total-cards', 'kind-cards', 'inv-total-cards', 'inv-kind-cards']) {
             const node = document.getElementById(id); if (node) node.textContent = '—';
         }
@@ -7000,7 +7107,7 @@ function setInventorySyncStatus(status) {
             content.hidden = !failed;
             content.classList.toggle('ui-stat-empty', failed);
             content.classList.toggle('color-text-002', failed);
-            content.textContent = failed ? '동기화 실패' : '';
+            content.textContent = failed ? appMsg`동기화 실패` : '';
         }
     }
     globalThis.ManagementLocations?.render();
@@ -7034,6 +7141,7 @@ function applyAccountData(res) {
 }
 
 async function performUserDataSync(initialData, options, task) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (UserStore.user !== task.owner || authStateRevision !== task.revision || task.serial !== userDataSyncSerial) return false;
     if (!UserStore.user) {
         UserStore.isUserDataSyncDone = true;
@@ -7060,7 +7168,7 @@ async function performUserDataSync(initialData, options, task) {
             res = await callApi('getUserData', {}, { ...requestBody, inventoryToken: undefined });
             if (res?.inventorySync?.status === 'unchanged') throw new Error('인벤토리 전체 응답을 확인하지 못했습니다.');
         }
-        if (res?.success === false) throw Object.assign(new Error('회원 정보 조회 실패'), { code: res.code });
+        if (res?.success === false) throw Object.assign(new Error(appMsg`회원 정보 조회 실패`), { code: res.code });
         if (!current()) return;
         const applyClaimsResult = async value => {
         if (value?.membershipClaims) {
@@ -7126,10 +7234,10 @@ async function performUserDataSync(initialData, options, task) {
         if (!options.background || e.code === 'ACCOUNT_ROLE_UNAVAILABLE') {
         // 현재 권한을 확인하지 못했을 때 과거 관리자 표시를 계속 인정하지 않는다.
         if (!UserStore.settings) UserStore.settings = {};
-        UserStore.settings.membership = { status: 'unknown', type: 'none', levelName: '확인 필요' };
+        UserStore.settings.membership = { status: 'unknown', type: 'none', levelName: appMsg`확인 필요` };
         UserStore.sourceMembership = null;
         applyMembershipStatus(UserStore.settings.membership);
-        showToast('회원 상태를 확인하지 못했습니다. 새로고침 후 다시 확인해 주세요.', 'toast-warn');
+        showToast('회원 상태를 확인하지 못했습니다. 새로고침 후 다시 확인해 주세요.', 'toast-warn', 'errors.membership');
         // 서버 조회 실패는 설정 없음과 다르므로 계정 기록을 임의로 만들지 않는다.
         loadUserTheme(undefined, true);
         }
@@ -7212,15 +7320,17 @@ function getAccountCardElement(role) {
  * 서버에서 확정한 멤버십 결과를 계정 카드에 표시한다.
  */
 function renderMembershipSettings(membership) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const card = getAccountCardElement();
     const label = getAccountCardElement('membership');
     if (!card || !label) return;
 
     const isPremium = membership?.status === 'active';
-    let levelName = membership?.status === 'unknown' ? '확인 필요' : '일반';
+    let levelName = membership?.status === 'unknown' ? appMsg`확인 필요` : (globalThis.YgoI18n?.t('auth.standard') || '일반');
     if (isPremium) {
-        levelName = membership.levelName || '유튜브 멤버십';
-        if (levelName === '디스코드 멤버십 회원') levelName = '유튜브 멤버십';
+        // 기존 서버의 기본 등급명만 호환한다. 사용자별 등급명은 그대로 표시한다.
+        levelName = !membership.levelName || ['디스코드 멤버십 회원', '유튜브 멤버십'].includes(membership.levelName)
+            ? appMsg`유튜브 멤버십` : membership.levelName;
     }
     label.textContent = levelName;
     card.classList.toggle('border-theme', isPremium);
@@ -7231,7 +7341,7 @@ function renderMembershipSettings(membership) {
  */
 async function syncYoutubeMembership(source = 'header') {
     if (!UserStore.user) {
-        showToast('로그인이 필요합니다.', 'toast-warn');
+        showToast('로그인이 필요합니다.', 'toast-warn', 'errors.required');
         return;
     }
     const backend = globalThis.AppBackend;
@@ -7492,7 +7602,7 @@ function checkAndHideInitialLoading() {
 
     if (!window.isAuthInitialized) {
         if (globalThis.AppBackend) return;
-        showLoading(true, "로그인 상태 확인 중...");
+        showLoading(true, "로그인 상태 확인 중...", 'common.checkLogin');
     } else {
         // Firebase Auth 검증까지 완전히 종료된 경우
         if (!UserStore.user) {
@@ -7550,22 +7660,29 @@ function renderSessionLoading(pending) {
     globalThis.ManagementLocations?.render();
 }
 
-function showLoading(show, html) {
+function showLoading(show, html, messageKey) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     // 인증 팝업 완료와 서비스 로그인 완료는 다르다. 확인 중에는 다른 작업도 로딩을 닫지 못한다.
     if (typeof serviceLoginPending !== 'undefined' && serviceLoginPending) {
         show = !globalThis.AppBackend?.restoringSession;
         // Firebase 인증 후 통합 계정·보유 조회 대기를 실제 로그인과 구분한다.
+        messageKey = typeof registrationCheckPending !== 'undefined' && registrationCheckPending ? 'common.loadingInventory' : 'common.signingIn';
         html = typeof registrationCheckPending !== 'undefined' && registrationCheckPending
-            ? '내 인벤토리 로딩 중...' : '로그인 중...';
+            ? appMsg`내 인벤토리 로딩 중...` : '로그인 중...';
     } else if (typeof UserStore !== 'undefined' && UserStore.user && UserStore.inventorySyncStatus === 'loading') {
         // 공통 데이터 등 다른 작업의 종료가 사용자 데이터 동기화 화면을 닫지 못한다.
         show = true;
-        html = '내 인벤토리 로딩 중...';
+        messageKey = 'common.loadingInventory';
+        html = appMsg`내 인벤토리 로딩 중...`;
     }
     const overlay = document.getElementById('loading-overlay');
     const loadingText = document.getElementById('loading-text');
     if (overlay && loadingText) {
-        if (show) loadingText.innerHTML = html;
+        if (show && messageKey) loadingText.textContent = globalThis.YgoI18n?.value(loadingText, messageKey) ?? html;
+        else if (show) {
+            loadingText.removeAttribute?.('data-i18n');
+            loadingText.innerHTML = html;
+        }
         overlay.hidden = !show;
         document.body.classList.toggle('is-loading', Boolean(show));
     }
@@ -7588,9 +7705,10 @@ function initPageMove(firstRowOptions) {
     }
 }
 function adjustMoveCount(delta) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     FormRowStore.moveCount = Math.max(1, FormRowStore.moveCount + delta);
     const count = document.getElementById('add-move-count-desktop');
-    if (count) count.innerText = FormRowStore.moveCount + '장';
+    if (count) count.innerText = YgoI18n.quantity(FormRowStore.moveCount);
 }
 
 
@@ -7684,6 +7802,7 @@ function filterRegistrationCatalogSuggestions(candidates, field, value) {
 }
 
 async function confirmRegistrationNumber(input, value, candidate) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const container = getActiveContainer(input);
     const nameInput = container?.querySelector('[data-field="name"]');
     const row = getRowFromInput(input);
@@ -7706,7 +7825,7 @@ async function confirmRegistrationNumber(input, value, candidate) {
             input.value = value;
             selection.choices = cards.map(card => ({ ...card, number: value }));
             registrationNumberSelections.set(input, selection);
-            nameInput.placeholder = '카드 이름 선택';
+            nameInput.placeholder = appMsg`카드 이름 선택`;
             if (input.id === 'sheet-card-no') {
                 updateBottomSheetClearButtons();
                 updateSheetDropdownState();
@@ -7734,11 +7853,12 @@ async function confirmRegistrationNumber(input, value, candidate) {
             await fetchCardByNumber(input, true, match.printingId ? { cid, printingId: match.printingId } : undefined);
         }
     } catch {
-        if (isCurrent()) showToast('카드 번호를 확인하지 못했습니다.', 'toast-warn');
+        if (isCurrent()) showToast(appMsg`카드 번호를 확인하지 못했습니다.`, 'toast-warn');
     }
 }
 
 function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationField) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const input = wrapper.querySelector('input');
     if (input._cardSearchController) return;
     const { field } = input.dataset;
@@ -7848,7 +7968,7 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
         if (!values.length) {
             const li = emptyMessage ? createSuggestionStatus(emptyMessage) : document.createElement('li');
             li.classList.add('custom-option', 'item-no-match');
-            if (!emptyMessage) li.innerText = input.dataset.field === 'no' ? '번호 확인' : '카드 이름 확인';
+            if (!emptyMessage) li.innerText = input.dataset.field === 'no' ? appMsg`번호 확인` : appMsg`카드 이름 확인`;
             dropdown.appendChild(li);
             resetSuggestionWidth();
             if (isDesktopCardSearch) getDesktopCardGeometry(dropdown).removeProperty('--card-suggestion-height');
@@ -7894,7 +8014,7 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
         lastCatalogCandidates = candidates.slice(0, 8);
         lastCatalogRegion = UIStore.currentRegion;
         suggestionsPending = false;
-        renderValues(lastCatalogCandidates, '일치하는 카드가 없습니다.');
+        renderValues(lastCatalogCandidates, appMsg`일치하는 카드가 없습니다.`);
     };
     const renderImmediateCatalogValues = query => {
         const candidates = getImmediateRegistrationSuggestions(query, registrationField, 8);
@@ -7936,7 +8056,7 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
             && input.value === query && UIStore.currentRegion === region && usesRegistrationCatalog(registrationField, input)
             && !(registrationField === 'name' && registrationNameChoices(input));
         const cancelStatus = scheduleSuggestionStatus(controller.signal, () => {
-            if (isCurrent() && !renderedCandidates.length) renderValues([], '카드 추천을 불러오는 중…');
+            if (isCurrent() && !renderedCandidates.length) renderValues([], appMsg`카드 추천을 불러오는 중…`);
         });
         loadRegistrationCatalogSuggestions(trimmedQuery, registrationField, controller.signal, 8).then(candidates => {
             cancelStatus();
@@ -7947,7 +8067,7 @@ function setupCardSearchDropdown(wrapper, getSuggestions, lookup, registrationFi
             if (!isCurrent()) return;
             lastCatalogCandidates = [];
             suggestionsPending = false;
-            renderValues([], '카드 추천을 불러오지 못했습니다.');
+            renderValues([], appMsg`카드 추천을 불러오지 못했습니다.`);
         });
     };
     const scheduled = debounce(() => render(), usesCatalog => usesCatalog ? CARD_SUGGESTION_DEBOUNCE_MS : 100);
@@ -8236,22 +8356,26 @@ function onInputValueAssigned(input, callback) {
 
 // 조회, 복제, 탭 복원에서 대입한 표시값과 저장용 data-raw를 구분한다.
 function bindDesktopCardChoice(button) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const text = button.querySelector('span');
-    const label = button.dataset.field === 'rare' ? '레어도' : '일러스트';
     const sync = () => {
+        const label = button.dataset.field === 'rare' ? appMsg`레어도` : appMsg`일러스트`;
         if (!button.value) delete button.dataset.raw;
         text.textContent = button.value || label;
-        button.setAttribute('aria-label', button.value ? `${label} 선택, ${button.value}` : `${label} 선택`);
+        button.setAttribute('aria-label', button.value ? appMsg`${label} 선택, ${button.value}` : appMsg`${label} 선택`);
     };
+    button.addEventListener('ui-language-change', sync);
     onInputValueAssigned(button, sync);
     sync();
 }
 
 // 표시할 때만 글꼴 여백을 자른다. 편집·선택·IME·키보드 조작은 원래 input이 맡는다.
 function bindDesktopFieldDisplay(input) {
+    const quantity = input.classList.contains('desktop-card-qty');
     if (document.documentElement.classList.contains('is-mobile-device') ||
-        !globalThis.CSS?.supports?.('text-box-trim', 'trim-both') ||
-        !CSS.supports('text-box-edge', 'text') || input.parentElement.querySelector(':scope > .desktop-field-display')) return;
+        input.parentElement.querySelector(':scope > .desktop-field-display')) return;
+    if (!quantity && (!globalThis.CSS?.supports?.('text-box-trim', 'trim-both') ||
+        !CSS.supports('text-box-edge', 'text'))) return;
     const display = document.createElement('div');
     display.className = 'desktop-field-display';
     if (input.classList.contains('desktop-card-input')) display.classList.add('shape-capsule');
@@ -8260,7 +8384,7 @@ function bindDesktopFieldDisplay(input) {
     display.append(text);
     input.parentElement.append(display);
     const sync = () => {
-        const value = input.value || input.placeholder;
+        const value = input.value && quantity ? 'x' + input.value : input.value || input.placeholder;
         if (text.textContent !== value) text.textContent = value;
     };
     onInputValueAssigned(input, sync);
@@ -8411,6 +8535,7 @@ function getQueryTarget(row) {
 }
 
 function validateDiscardNoInput(input, force = false) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const doValidate = () => {
         const val = input.value.trim().toUpperCase();
         const row = getRowFromInput(input);
@@ -8423,13 +8548,13 @@ function validateDiscardNoInput(input, force = false) {
         const nameInput = target.querySelector('.card-name-input, [data-field="name"]');
         if (!val) { resetDiscardRow(row, 'no'); return; }
         if (!cardCacheInstance.getManagementNumbers().includes(val)) {
-            input.value = ""; input.placeholder = "번호 확인!"; input.classList.add('error-placeholder');
-            setTimeout(() => { input.placeholder = "카드 번호"; input.classList.remove('error-placeholder'); }, 5000);
+            input.value = ""; input.placeholder = (globalThis.YgoI18n?.text ?? String.raw)`번호 확인!`; input.classList.add('error-placeholder');
+            setTimeout(() => { input.placeholder = appMsg`카드 번호`;input.classList.remove('error-placeholder'); }, 5000);
             resetDiscardRow(row, 'no');
         } else {
             if (isCardDepleted(val, row)) {
-                input.value = ""; input.placeholder = "모두 선택됨"; input.classList.add('error-placeholder');
-                setTimeout(() => { input.placeholder = "카드 번호"; input.classList.remove('error-placeholder'); }, 5000);
+                input.value = ""; input.placeholder = (globalThis.YgoI18n?.text ?? String.raw)`모두 선택됨`; input.classList.add('error-placeholder');
+                setTimeout(() => { input.placeholder = appMsg`카드 번호`;input.classList.remove('error-placeholder'); }, 5000);
                 resetDiscardRow(row, 'no');
                 return;
             }
@@ -8457,6 +8582,7 @@ function validateDiscardNoInput(input, force = false) {
 }
 
 function validateMoveNoInput(input, force = false) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const doValidate = () => {
         const val = input.value.trim().toUpperCase();
         const row = getRowFromInput(input);
@@ -8469,8 +8595,8 @@ function validateMoveNoInput(input, force = false) {
         const nameInput = target.querySelector('.card-name-input, [data-field="name"]');
         if (!val) { resetMoveRow(row, 'no'); return; }
         if (!cardCacheInstance.getManagementNumbers().includes(val)) {
-            input.value = ""; input.placeholder = "번호 확인!"; input.classList.add('error-placeholder');
-            setTimeout(() => { input.placeholder = "카드 번호"; input.classList.remove('error-placeholder'); }, 5000);
+            input.value = ""; input.placeholder = (globalThis.YgoI18n?.text ?? String.raw)`번호 확인!`; input.classList.add('error-placeholder');
+            setTimeout(() => { input.placeholder = appMsg`카드 번호`;input.classList.remove('error-placeholder'); }, 5000);
             resetMoveRow(row, 'no');
         } else {
             const matches = cardCacheInstance.getManagementInventory().filter(r => String(r[1]).trim().toUpperCase() === val);
@@ -8705,14 +8831,15 @@ function openIllustrationPicker(input, wrapper) {
 }
 
 function setupIllustrationField(wrapper, changeCallback) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const input = wrapper.querySelector('[data-field="illust"]');
     wrapper._changeCallback = changeCallback;
     if (input.tagName !== 'BUTTON') {
         input.readOnly = true;
         input.inputMode = 'none';
         input.setAttribute('role', 'button');
-        input.setAttribute('aria-label', '일러스트 선택');
-        input.placeholder = '일러스트';
+        input.setAttribute('aria-label', appMsg`일러스트 선택`);
+        input.placeholder = appMsg`일러스트`;
     }
     input.setAttribute('aria-haspopup', 'dialog');
     if (!input.hasAttribute('aria-expanded')) input.setAttribute('aria-expanded', 'false');
@@ -8816,9 +8943,10 @@ function getMobileAutoLocationOptions(query) {
 let desktopRarityListId = 0;
 
 function bindDesktopRarityButton(button, wrapper, list, render, close, select) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     list.id = `desktop-rarities-${++desktopRarityListId}`;
     list.setAttribute('role', 'listbox');
-    list.setAttribute('aria-label', '레어도');
+    list.setAttribute('aria-label', appMsg`레어도`);
     button.setAttribute('aria-controls', list.id);
     const options = () => JSON.parse(wrapper.dataset.options || '[]');
     const isOpen = () => list.classList.contains('active');
@@ -8881,6 +9009,7 @@ function bindDesktopRarityButton(button, wrapper, list, render, close, select) {
 }
 
 function setupCustomDropdown(wrapper, changeCallback) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (wrapper.id === 'wrap-auto-loc' && document.documentElement.classList.contains('is-mobile-device')) {
         setupMobileAutoLocation(wrapper);
         return;
@@ -9068,13 +9197,13 @@ function setupCustomDropdown(wrapper, changeCallback) {
             const li = document.createElement('li');
             li.className = isAutoLocation ? 'auto-location__option item-no-match color-text-002' : 'custom-option item-no-match';
 
-            let noResultText = '존재하지 않는 데이터';
+            let noResultText = appMsg`존재하지 않는 데이터`;
             if (isAutoLocation ||
                 input.classList.contains('page-card-loc') ||
                 input.classList.contains('desktop-card-loc') ||
                 input.classList.contains('move-card-to') ||
                 input.classList.contains('desktop-card-to')) {
-                noResultText = '새로운 보관 위치 추가';
+                noResultText = appMsg`새로운 보관 위치 추가`;
             }
             li.innerText = noResultText;
             localDropdown.appendChild(li);
@@ -9090,7 +9219,7 @@ function setupCustomDropdown(wrapper, changeCallback) {
                 }
                 // 현재 값은 배경으로만 표시한다. selected는 방향키로 이동한 후보에만 붙인다.
                 if (opt === selected) li.classList.add('is-current');
-                li.innerText = opt.suggested ? opt.text + ' · 새 이름 추천' : opt.text;
+                li.innerText = opt.suggested ? opt.text + ' · ' + appMsg`새 이름 추천` : opt.text;
                 li.dataset.val = opt.val;
                 if (opt.max) li.dataset.max = opt.max;
                 li.onmousedown = (e) => e.preventDefault();
@@ -9213,11 +9342,11 @@ function setupCustomDropdown(wrapper, changeCallback) {
                 const isRare = input.classList.contains('page-card-rarity') || input.classList.contains('desktop-card-rare') || input.dataset.field === 'rare';
                 const isIllust = input.classList.contains('page-card-illustration') || input.classList.contains('desktop-card-illust') || input.dataset.field === 'illust';
                 if (isRare) {
-                    input.placeholder = "레어도 선택";
+                    input.placeholder = appMsg`레어도 선택`;
                 } else if (isIllust) {
-                    input.placeholder = "일러스트";
+                    input.placeholder = appMsg`일러스트`;
                 } else {
-                    input.placeholder = "번호 재선택";
+                    input.placeholder = appMsg`번호 재선택`;
                 }
 
                 if (wrapper._changeCallback) {
@@ -9302,11 +9431,11 @@ function setupCustomDropdown(wrapper, changeCallback) {
                     const isRare = input.classList.contains('page-card-rarity') || input.classList.contains('desktop-card-rare') || input.dataset.field === 'rare';
                     const isIllust = input.classList.contains('page-card-illustration') || input.classList.contains('desktop-card-illust') || input.dataset.field === 'illust';
                     if (isRare) {
-                        input.placeholder = "레어도 선택";
+                        input.placeholder = appMsg`레어도 선택`;
                     } else if (isIllust) {
-                        input.placeholder = "일러스트";
+                        input.placeholder = appMsg`일러스트`;
                     } else {
-                        input.placeholder = "번호 재선택";
+                        input.placeholder = appMsg`번호 재선택`;
                     }
                     if (wrapper._changeCallback) wrapper._changeCallback(input);
                 }
@@ -9458,8 +9587,9 @@ function moveAvailability(cardNo, illust, rare, currentRow, matches) {
 }
 
 function moveLocationOptions(matches, cardNo, illust, rare, row) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const remaining = moveAvailability(cardNo, illust, rare, row, matches);
-    return managementLocationOptions(matches, loc => remaining.get(loc), '잔여');
+    return managementLocationOptions(matches, loc => remaining.get(loc), appMsg`잔여`);
 }
 
 function checkMoveRareAvailability(cardNo, illust, rare, currentRow) {
@@ -9480,6 +9610,7 @@ function isMoveCardDepleted(cardNo, excludeRow) {
     return !uniqueIllusts.some(illust => checkMoveIllustAvailability(cardNo, illust, excludeRow));
 }
 function updateMoveRowMaxQty(qtyInput) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (UIStore.mode !== 'move') return;
     const row = getRowFromInput(qtyInput);
     if (!row) return;
@@ -9499,7 +9630,7 @@ function updateMoveRowMaxQty(qtyInput) {
     const avail = Math.max(0, moveAvailability(no, illust, rare, row).get(loc) || 0);
     
     qtyInput.max = avail;
-    qtyInput.placeholder = `최대 ${avail}`;
+    qtyInput.placeholder = appMsg`최대 ${avail}`;
     
     const val = parseInt(qtyInput.value) || 0;
     if (val > avail) {
@@ -9585,6 +9716,7 @@ async function finishMoveProcess() {
 }
 
 async function submitMoveEntries() {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!requireInventoryReady()) return;
     if (typeof managementSaves !== 'undefined' && managementSaves.has('moveCards')) return;
 
@@ -9670,7 +9802,7 @@ async function submitMoveEntries() {
         if (isValid) submittedRows.push({ log: moves[moves.length - 1], el, statusKey: 'moveStatus' });
     });
 
-    if (moves.length === 0) { showToast('이동할 카드가 없습니다.', 'toast-warn'); return; }
+    if (moves.length === 0) { showToast(appMsg`이동할 카드가 없습니다.`, 'toast-warn'); return; }
 
     if (!UserStore.user) {
         savePendingFormData();
@@ -9680,12 +9812,13 @@ async function submitMoveEntries() {
     if (failCount === moves.length) { showManagementResult('move', moves); return; }
 
     const pendingMoves = moves.filter(move => move.status === 'pending');
-    const response = await requestManagementOperation('moveCards', { moves: pendingMoves }, submittedRows, '카드 이동 중...');
+    const response = await requestManagementOperation('moveCards', { moves: pendingMoves }, submittedRows, appMsg`카드 이동 중...`);
     if (response) showManagementResult('move', moves);
 
 }
 
-function renderDashboardStatList(panelId, entries, unit) {
+function renderDashboardStatList(panelId, entries) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const panel = document.getElementById(panelId);
     if (!panel) return;
 
@@ -9696,7 +9829,7 @@ function renderDashboardStatList(panelId, entries, unit) {
     content.classList.toggle('ui-stat-empty', empty);
     content.classList.toggle('color-text-002', empty);
     if (empty) {
-        content.textContent = '데이터가 없습니다.';
+        content.textContent = appMsg`데이터가 없습니다.`;
         return;
     }
 
@@ -9712,7 +9845,7 @@ function renderDashboardStatList(panelId, entries, unit) {
         name.textContent = label;
         const badge = document.createElement('span');
         badge.className = 'stat-cnt ui-chip color-tint-theme shape-capsule';
-        badge.textContent = count + unit;
+        badge.textContent = globalThis.YgoI18n?.quantity(count) ?? 'x' + count;
         row.append(name, badge);
         (index < 3 ? rows : extra).append(row);
     }
@@ -9725,7 +9858,7 @@ function renderDashboardStatList(panelId, entries, unit) {
         button.setAttribute('aria-expanded', 'false');
 
         const label = document.createElement('span');
-        label.textContent = '더보기';
+        label.textContent = appMsg`더보기`;
         const icon = document.createElement('i');
         icon.className = 'material-icons';
         icon.setAttribute('aria-hidden', 'true');
@@ -9735,7 +9868,7 @@ function renderDashboardStatList(panelId, entries, unit) {
             const expanded = extra.hidden;
             extra.hidden = !expanded;
             button.setAttribute('aria-expanded', String(expanded));
-            label.textContent = expanded ? '접기' : '더보기';
+            label.textContent = expanded ? appMsg`접기` : appMsg`더보기`;
         });
         rows.append(extra, button);
     }
@@ -9746,6 +9879,7 @@ function renderDashboardStatList(panelId, entries, unit) {
  * 보유 현황 대시보드 통계를 업데이트합니다.
  */
 function updateDashboardStats() {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (globalThis.AppBackend?.restoringSession && !UserStore.user) return;
     if (UserStore.user && UserStore.inventorySyncStatus !== 'ready') {
         setInventorySyncStatus(UserStore.inventorySyncStatus);
@@ -9754,18 +9888,19 @@ function updateDashboardStats() {
 
     const invTotalElem = document.getElementById('inv-total-cards');
     const invKindElem = document.getElementById('inv-kind-cards');
-    if (invTotalElem) invTotalElem.textContent = cardCacheInstance.getAmount();
-    if (invKindElem) invKindElem.textContent = cardCacheInstance.getInventoryKindCount?.() ?? cardCacheInstance.getOwnedNumbers().length;
+    const cardQty = globalThis.YgoI18n?.quantity ?? (value => 'x' + value);
+    if (invTotalElem) invTotalElem.textContent = cardQty(cardCacheInstance.getAmount());
+    if (invKindElem) invKindElem.textContent = cardQty(cardCacheInstance.getInventoryKindCount?.() ?? cardCacheInstance.getOwnedNumbers().length);
 
     const locations = Object.entries(cardCacheInstance.getLocationsMap())
         .sort((a, b) => b[1].length - a[1].length)
-        .map(([label, numbers]) => [label, numbers.length]);
+        .map(([label, numbers]) => [globalThis.AppBackend?.demoLabel?.(label) ?? label, numbers.length]);
     const rarities = Object.entries(cardCacheInstance.getRaritiesMap())
         .sort((a, b) => compareRarity(b[0], a[0]))
         .map(([key, quantity]) => [getLocalizedRarity(key), quantity]);
 
-    renderDashboardStatList('inv-location-stats', locations, '종');
-    renderDashboardStatList('inv-rarity-stats', rarities, '장');
+    renderDashboardStatList('inv-location-stats', locations);
+    renderDashboardStatList('inv-rarity-stats', rarities);
 }
 
 /**
@@ -9843,6 +9978,7 @@ function getLocalPackNameMatches(value) {
 }
 
 function setupPackNameAutocomplete(input, suggestions, onSelect) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     let currentFocusIdx = -1;
     let suggestionRequest;
     let lastSuggestions = [];
@@ -9866,7 +10002,7 @@ function setupPackNameAutocomplete(input, suggestions, onSelect) {
         onSelect();
     };
 
-    const renderSuggestions = (filtered, emptyMessage = '팩 이름 확인') => {
+    const renderSuggestions = (filtered, emptyMessage = appMsg`팩 이름 확인`) => {
         currentFocusIdx = -1;
         suggestions.replaceChildren();
 
@@ -9910,7 +10046,7 @@ function setupPackNameAutocomplete(input, suggestions, onSelect) {
             if (!isCurrent()) return;
             lastSuggestions = [];
             suggestionsPending = false;
-            renderSuggestions([], '팩 추천을 불러오지 못했습니다.');
+            renderSuggestions([], appMsg`팩 추천을 불러오지 못했습니다.`);
         }
     }, 100);
 
@@ -10028,7 +10164,7 @@ let serviceLoginPending = false;
 
 function setServiceLoginPending(pending) {
     serviceLoginPending = pending;
-    showLoading(pending, '로그인 중...');
+    showLoading(pending, '로그인 중...', 'common.signingIn');
 }
 
 function reportAuthFailure(stage, error) {
@@ -10128,9 +10264,9 @@ async function handleFirebaseAuthState(user) {
         setServiceLoginPending(false);
         applyServiceAuthState(null);
         if (error.code === 'AUTH_INVALID') {
-            showToast('로그인 정보가 만료되었거나 유효하지 않습니다. 다시 로그인해 주세요.', 'toast-error');
+            showToast('로그인 정보가 만료되었거나 유효하지 않습니다. 다시 로그인해 주세요.', 'toast-error', 'errors.session');
             await firebase.auth().signOut().catch(() => {
-                showToast('로그아웃하지 못했습니다. 다시 시도해 주세요.', 'toast-error');
+                showToast('로그아웃하지 못했습니다. 다시 시도해 주세요.', 'toast-error', 'errors.logout');
             });
         } else {
             pendingServiceAuthUser = user;
@@ -10175,23 +10311,25 @@ function toggleRegistrationButton() {
 }
 
 function setRegistrationSaving(saving) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     registrationSaving = saving;
     const modal = document.getElementById('signup-modal');
     modal.setAttribute('aria-busy', String(saving));
     modal.querySelectorAll('[data-signup-cancel], input').forEach(control => { control.disabled = saving; });
     const instance = M.Modal.getInstance(modal);
     if (instance) instance.options.dismissible = !saving;
-    document.getElementById('signup-complete-btn').textContent = saving ? '가입 처리 중…' : '동의하고 가입';
+    document.getElementById('signup-complete-btn').textContent = saving ? appMsg`가입 처리 중…` : appMsg`동의하고 가입`;
     toggleRegistrationButton();
 }
 
 async function completeServiceRegistration() {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (registrationSaving || !pendingRegistrationUser || document.getElementById('signup-complete-btn').disabled) return;
     const user = pendingRegistrationUser;
     const revision = authStateRevision;
     const message = document.getElementById('signup-status');
     setRegistrationSaving(true);
-    message.textContent = '서비스 가입을 처리하고 있습니다.';
+    message.textContent = appMsg`서비스 가입을 처리하고 있습니다.`;
     message.hidden = false;
     try {
         const result = await callApi('completeRegistration', {}, {
@@ -10215,9 +10353,9 @@ async function completeServiceRegistration() {
             pendingConsentVersions = status?.consentVersions || null;
             document.getElementById('terms-agree-cb').checked = false;
             document.getElementById('privacy-agree-cb').checked = false;
-            message.textContent = '문서가 변경되었습니다. 다시 확인하고 동의해 주세요.';
+            message.textContent = appMsg`문서가 변경되었습니다. 다시 확인하고 동의해 주세요.`;
         } else {
-            message.textContent = '가입을 완료하지 못했습니다. 다시 시도하거나 취소해 주세요.';
+            message.textContent = appMsg`가입을 완료하지 못했습니다. 다시 시도하거나 취소해 주세요.`;
         }
     } finally {
         if (revision === authStateRevision) setRegistrationSaving(false);
@@ -10231,7 +10369,7 @@ function cancelServiceRegistration() {
     ++authStateRevision;
     toggleRegistrationButton();
     firebase.auth().signOut().catch(() => {
-        showToast('로그아웃하지 못했습니다. 다시 시도해 주세요.', 'toast-error');
+        showToast('로그아웃하지 못했습니다. 다시 시도해 주세요.', 'toast-error', 'errors.logout');
     });
 }
 
@@ -10262,7 +10400,7 @@ function initFirebaseAuth() {
     (window.YgoAuthBootstrap?.redirect || firebase.auth().getRedirectResult()).catch(function (error) {
         reportAuthFailure('redirect-result', error);
         if (!registrationCheckPending && serviceLoginPending) setServiceLoginPending(false);
-        showToast('로그인하지 못했습니다. 다시 시도해 주세요.', 'toast-error');
+        showToast('로그인하지 못했습니다. 다시 시도해 주세요.', 'toast-error', 'errors.login');
     });
 
     // Safari 최적화: Auth 토큰을 변수에 사전 저장 — 로그인/갱신/로그아웃 시 자동 업데이트
@@ -10370,7 +10508,8 @@ function openNoticeModal(targetId) {
         return;
     }
     delete document.getElementById('notice-modal').dataset.documentMode;
-    document.querySelector('#notice-modal .ui-overlay__header h2').textContent = '공지사항';
+    const heading = document.querySelector('#notice-modal .ui-overlay__header h2');
+    heading.textContent = globalThis.YgoI18n?.value(heading, 'notice.title') ?? '공지사항';
     document.getElementById('notice-content-area').hidden = false;
     document.querySelector('#notice-modal [data-notice-navigation]').hidden = false;
     currentNoticeIndex = notices.length ? index : -1;
@@ -10384,7 +10523,7 @@ function openNoticeModal(targetId) {
 function renderDocumentNoticeList(container) {
     container.replaceChildren();
     if (!notices.length) {
-        const p = document.createElement('p'); p.className = 'color-text-002'; p.textContent = '공지사항이 없습니다.'; container.append(p); return;
+        const p = document.createElement('p'); p.className = 'color-text-002'; p.textContent = globalThis.YgoI18n?.value(p, 'notice.empty') ?? '공지사항이 없습니다.'; container.append(p); return;
     }
     notices.forEach((noti, index) => {
         const item = document.createElement('button'); item.type = 'button';
@@ -10400,7 +10539,7 @@ function renderDocumentNoticeList(container) {
         unread.hidden = !isNoticeNew(noti);
         const status = document.createElement('span');
         status.className = 'visually-hidden';
-        status.textContent = '읽지 않은 공지';
+        status.textContent = globalThis.YgoI18n?.value(status, 'notice.unread') ?? '읽지 않은 공지';
         unread.append(status);
         title.append(unread);
         if (noti.isPinned > 0) { const pin = document.createElement('i'); pin.className = 'material-icons color-text-theme'; pin.setAttribute('aria-hidden', 'true'); pin.textContent = 'push_pin'; title.prepend(pin); }
@@ -10426,7 +10565,7 @@ function renderCurrentNotice(panel) {
         const title = document.createElement('h3'); title.className = 'color-text-000'; title.textContent = notice.title;
         const date = document.createElement('p'); date.className = 'color-text-002'; date.textContent = notice.date;
         const body = document.createElement('div'); body.innerHTML = sanitizeNoticeHtml(notice.content); content.append(title, date, body);
-    } else { const p = document.createElement('p'); p.className = 'color-text-002'; p.textContent = '등록된 공지사항이 없습니다.'; content.append(p); }
+    } else { const p = document.createElement('p'); p.className = 'color-text-002'; p.textContent = globalThis.YgoI18n?.value(p, 'notice.noContent') ?? '등록된 공지사항이 없습니다.'; content.append(p); }
     content.scrollTop = 0;
     panel.querySelector('[data-notice-position]').textContent = notice ? `${currentNoticeIndex + 1} / ${notices.length}` : '0 / 0';
     for (const [selector, disabled] of [['[data-notice-prev]', currentNoticeIndex <= 0], ['[data-notice-next]', currentNoticeIndex < 0 || currentNoticeIndex >= notices.length - 1]]) {
@@ -10455,7 +10594,8 @@ function syncDocumentListAccess() {
     for (const element of [content, footer]) {
         if (overlay) element.setAttribute('aria-hidden', 'true'); else element.removeAttribute('aria-hidden');
     }
-    panel.querySelector('.ui-overlay__header h2').textContent = overlay ? '공지 목록' : '공지사항';
+    const heading = panel.querySelector('.ui-overlay__header h2');
+    heading.textContent = globalThis.YgoI18n?.value(heading, overlay ? 'notice.list' : 'notice.title') ?? (overlay ? '공지 목록' : '공지사항');
 }
 compactDocument.addEventListener('change', syncDocumentListAccess);
 syncDocumentListAccess();
@@ -10620,11 +10760,12 @@ function prepareMembershipEntry() {
 }
 
 async function startYoutubeMembershipVerify() {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (globalThis.AppBackend && !globalThis.AppBackend.membershipEnabled('youtube')) return globalThis.AppBackend.notifyUnavailable();
     if (!requireInventoryReady()) return;
     const user = UserStore.user;
     if (!user) {
-        showToast('로그인이 필요합니다.', 'toast-warn');
+        showToast('로그인이 필요합니다.', 'toast-warn', 'errors.required');
         return;
     }
     if (youtubeMembershipVerificationPending
@@ -10650,11 +10791,11 @@ async function startYoutubeMembershipVerify() {
         const res = await callApi('verifyYoutubeMembership', {}, { verificationId: challenge.verificationId, accessToken });
         if (!current()) throw Object.assign(new Error(), { code: 'YOUTUBE_SESSION_CHANGED' });
         if (!res?.success || res.uid !== user.uid) {
-            showToast(res?.message || '멤버십을 확인하지 못했습니다. 다시 인증해 주세요.', 'toast-error');
+            showToast(res?.message || '멤버십을 확인하지 못했습니다. 다시 인증해 주세요.', 'toast-error', 'errors.verify');
             return;
         }
         const providerActive = res.sourceMembership?.status === 'active';
-        if (!providerActive) showToast('유튜브 채널이 멤버십 회원 목록에 등록되어 있지 않습니다.', 'toast-warn');
+        if (!providerActive) showToast('유튜브 채널이 멤버십 회원 목록에 등록되어 있지 않습니다.', 'toast-warn', 'errors.noChannel');
         if (!UserStore.settings) UserStore.settings = {};
         UserStore.sourceMembership = res.sourceMembership || null;
         UserStore.settings.membership = res.membership;
@@ -10688,8 +10829,9 @@ async function startYoutubeMembershipVerify() {
     } catch (error) {
         const cancelled = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled', 'auth/access-denied'].includes(error.code);
         if (!cancelled) showToast(error.code === 'YOUTUBE_SESSION_CHANGED'
-            ? '서비스 계정이 변경되었습니다. 다시 인증해 주세요.'
-            : '유튜브 인증을 완료하지 못했습니다. 계정과 승인한 권한을 확인하고 다시 시도해 주세요.', 'toast-error');
+            ? appMsg`서비스 계정이 변경되었습니다. 다시 인증해 주세요.`
+            : appMsg`유튜브 인증을 완료하지 못했습니다. 계정과 승인한 권한을 확인하고 다시 시도해 주세요.`, 'toast-error',
+            error.code === 'YOUTUBE_SESSION_CHANGED' ? 'errors.changed' : 'errors.youtube');
     } finally {
         youtubeMembershipVerificationPending = false;
         if (!headerCompleted) setDiscordMembershipHeader('idle');
@@ -10797,6 +10939,7 @@ function renderAccountActionAvailability(user) {
 }
 
 function renderLinkedAccounts(user) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     renderAccountActionAvailability(user);
     // 상단 헤더 캡슐 버튼 업데이트
     const authTextElem = document.getElementById('auth-btn-text');
@@ -10805,8 +10948,8 @@ function renderLinkedAccounts(user) {
 
     if (authTextElem && authCapsuleElem) {
         if (user) {
-            authTextElem.textContent = '내 계정';
-            authCapsuleElem.setAttribute('aria-label', '내 계정: 환경설정으로 이동');
+            authTextElem.textContent = globalThis.YgoI18n?.value(authTextElem, 'auth.account') ?? '내 계정';
+            authCapsuleElem.setAttribute('aria-label', globalThis.YgoI18n?.value(authCapsuleElem, 'auth.accountLabel', 'aria-label') ?? '내 계정: 환경설정으로 이동');
             authCapsuleElem.classList.add('is-logged-in');
 
             // 멤버십 확인 버튼 표시 제어 (프리미엄이 아니고, 숨기기 설정이 false일 때만 표시)
@@ -10824,8 +10967,8 @@ function renderLinkedAccounts(user) {
                 if (authIconElem) authIconElem.textContent = 'account_circle';
             }
         } else {
-            authTextElem.textContent = '로그인';
-            authCapsuleElem.setAttribute('aria-label', '로그인');
+            authTextElem.textContent = globalThis.YgoI18n?.value(authTextElem, 'auth.login') ?? '로그인';
+            authCapsuleElem.setAttribute('aria-label', globalThis.YgoI18n?.value(authCapsuleElem, 'auth.login', 'aria-label') ?? '로그인');
             authCapsuleElem.classList.remove('is-logged-in');
             authCapsuleElem.classList.remove('has-noti'); // 비로그인 시 알림 제거
             if (authIconElem) authIconElem.textContent = 'account_circle';
@@ -10847,8 +10990,8 @@ function renderLinkedAccounts(user) {
         if (!user) {
             getAccountCardElement('nickname-display').hidden = false;
             getAccountCardElement('nickname-edit').hidden = true;
-            getAccountCardElement('nickname').textContent = '게스트';
-            getAccountCardElement('joined').textContent = '가입일: -';
+            getAccountCardElement('nickname').textContent = appMsg`게스트`;
+            getAccountCardElement('joined').textContent = appMsg`가입일: -`;
             getAccountCardElement('nickname-input').value = '';
             renderMembershipSettings(null);
         }
@@ -10871,6 +11014,7 @@ function renderLinkedAccounts(user) {
  * 환경설정 상단 계정 정보 카드 실시간 렌더링
  */
 function updateUserInfoCard(user, userData) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!user) return;
 
     const infoCard = getAccountCardElement();
@@ -10883,10 +11027,13 @@ function updateUserInfoCard(user, userData) {
 
     // 닉네임 우선순위: Nickname 필드 > 사용자 UID (계획에 따른 닉네임 기본값)
     const nickname = userData.Nickname || user.uid;
-    if (nicknameElem) nicknameElem.textContent = nickname;
+    if (nicknameElem) nicknameElem.textContent = globalThis.AppBackend?.demoNickname ?? nickname;
 
     // 가입일 표시
-    if (joinedElem) joinedElem.textContent = '가입일: -';
+    if (joinedElem) {
+        joinedElem.textContent = appMsg`가입일: -`;
+        joinedElem.onLanguageChange = () => { joinedElem.textContent = appMsg`가입일: -`; };
+    }
     if (joinedElem && userData.createdAt) {
         const date = userData.createdAt.toDate ? userData.createdAt.toDate() : new Date(userData.createdAt);
         if (Number.isNaN(date.getTime())) return;
@@ -10895,7 +11042,8 @@ function updateUserInfoCard(user, userData) {
         const dd = String(date.getDate()).padStart(2, '0');
         const hh = String(date.getHours()).padStart(2, '0');
         const mi = String(date.getMinutes()).padStart(2, '0');
-        joinedElem.textContent = `가입일: ${yyyy}-${mm}-${dd} ${hh}:${mi}`;
+        joinedElem.onLanguageChange = () => { joinedElem.textContent = appMsg`가입일: ${yyyy}-${mm}-${dd} ${hh}:${mi}`; };
+        joinedElem.onLanguageChange();
     }
 }
 
@@ -10945,6 +11093,7 @@ function confirmNicknameEdit() {
  * 닉네임 DB 업데이트
  */
 async function updateNickname(newNickname) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!UserStore.user) return;
     UserStore.accountRevision++;
     
@@ -10953,19 +11102,20 @@ async function updateNickname(newNickname) {
         const res = await callApi('updateNickname', {}, { nickname: newNickname });
         
         if (res && res.success) {
-            showToast('닉네임이 성공적으로 변경되었습니다.', 'toast-main');
+            showToast(appMsg`닉네임이 성공적으로 변경되었습니다.`, 'toast-main');
             toggleNicknameEdit(false);
             loadUserData(undefined, { background: true, force: true });
         } else {
-            showToast(res?.message || '닉네임 변경에 실패했습니다.', 'toast-alert');
+            showToast(res?.message || appMsg`닉네임 변경에 실패했습니다.`, 'toast-alert');
         }
     } catch (e) {
         console.error("[Settings] Nickname update error:", e);
-        showToast('닉네임 변경에 실패했습니다.', 'toast-alert');
+        showToast(appMsg`닉네임 변경에 실패했습니다.`, 'toast-alert');
     }
 }
 
 function updateProviderUI(providerKey, isLinked, totalLinked) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const containerElem = document.getElementById(`${providerKey}-link-container`);
     const btnElem = document.getElementById(`${providerKey}-link-btn`);
     if (!containerElem || !btnElem) return;
@@ -10973,7 +11123,7 @@ function updateProviderUI(providerKey, isLinked, totalLinked) {
     const canManageLinks = Boolean(UserStore.user) && globalThis.AppBackend?.capabilities?.accountLinking !== false;
     const isLastProvider = isLinked && totalLinked <= 1;
     btnElem.disabled = !canManageLinks || isLastProvider;
-    btnElem.textContent = isLinked ? '연결 끊기' : '연결';
+    btnElem.textContent = isLinked ? appMsg`연결 끊기` : appMsg`연결`;
     containerElem.classList.toggle('is-linked', isLinked);
     containerElem.classList.toggle('is-unlinked', !isLinked);
 
@@ -11020,7 +11170,10 @@ function toggleAuthModal(showGuide = false) {
             SERVICE_CONNECTION_FAILED: '서비스 계정을 연결하지 못했습니다. 다시 시도해 주세요.',
         };
         guide.hidden = !showGuide && !failed;
-        guide.textContent = messages[serviceLoginFailureCode] || (pendingServiceAuthUser
+        const key = serviceLoginFailureCode === 'APPCHECK_CONFIGURATION_REJECTED' && globalThis.FIREBASE_APPCHECK_DEBUG_TOKEN === true
+            ? 'errors.LOCAL_APPCHECK' : Object.hasOwn(messages, serviceLoginFailureCode) ? 'errors.' + serviceLoginFailureCode
+            : pendingServiceAuthUser ? 'errors.LOGIN_INCOMPLETE' : 'auth.guide';
+        guide.textContent = globalThis.YgoI18n?.value(guide, key) ?? messages[serviceLoginFailureCode] ?? (pendingServiceAuthUser
             ? '로그인을 완료하지 못했습니다. 다시 시도해 주세요.' : '로그인 후 이용 가능합니다.');
     }
     if (introduction) introduction.hidden = showGuide || failed;
@@ -11117,7 +11270,7 @@ async function signInWithProvider(providerName) {
         window.YgoLoginTiming?.cancelProvider?.();
         reportAuthFailure(mode === 'popup' ? 'sign-in-popup' : 'sign-in-redirect', error);
         if (!registrationCheckPending) setServiceLoginPending(false);
-        showToast('로그인하지 못했습니다. 다시 시도해 주세요.', 'toast-error');
+        showToast('로그인하지 못했습니다. 다시 시도해 주세요.', 'toast-error', 'errors.login');
     } finally {
         loginInProgress = false;
         toggleLoginBtn();
@@ -11129,7 +11282,7 @@ async function signInWithProvider(providerName) {
  */
 function openMembershipAuthModal(source = 'header') {
     if (!UserStore.user) {
-        showToast('로그인이 필요합니다.', 'toast-warn');
+        showToast('로그인이 필요합니다.', 'toast-warn', 'errors.required');
         return;
     }
     resetMembershipVerifyModal();
@@ -11216,6 +11369,7 @@ function animateDiscordMembershipWidth(button, fromWidth) {
 }
 
 function setDiscordMembershipHeader(phase, uid) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (discordMembershipHeaderTimer !== null) clearTimeout(discordMembershipHeaderTimer);
     discordMembershipHeaderTimer = null;
     discordMembershipHeaderState = phase === 'pending' || phase === 'complete' ? { phase, uid } : null;
@@ -11227,13 +11381,14 @@ function setDiscordMembershipHeader(phase, uid) {
         if (button) {
             delete button.dataset.membershipVerification;
             button.removeAttribute('aria-busy');
-            button.setAttribute('aria-label', UserStore.user ? '내 계정: 환경설정으로 이동' : '로그인');
+            button.setAttribute('aria-label', globalThis.YgoI18n?.value(button, UserStore.user ? 'auth.accountLabel' : 'auth.login', 'aria-label')
+                ?? (UserStore.user ? '내 계정: 환경설정으로 이동' : appMsg`로그인`));
         }
         if (icon) {
             icon.classList.remove('is-membership-pending');
             icon.textContent = UserStore.user && UserStore.settings?.membership?.status === 'active' ? 'diamond' : 'account_circle';
         }
-        if (text) { text.textContent = UserStore.user ? '내 계정' : '로그인'; text.removeAttribute('aria-live'); }
+        if (text) { text.textContent = globalThis.YgoI18n?.value(text, UserStore.user ? 'auth.account' : 'auth.login') ?? (UserStore.user ? '내 계정' : '로그인'); text.removeAttribute('aria-live'); }
         if (button) animateDiscordMembershipWidth(button, fromWidth);
         syncMembershipHeader();
         return;
@@ -11259,8 +11414,10 @@ function renderDiscordMembershipHeader() {
     const button = document.getElementById?.('auth-capsule-btn');
     if (!button) return;
     const pending = state.phase === 'pending';
-    const label = pending ? '멤버십 인증 중' : '멤버십 인증 완료';
     const text = document.getElementById?.('auth-btn-text');
+    const key = pending ? 'auth.verifying' : 'auth.verified';
+    const label = globalThis.YgoI18n?.value(button, key, 'aria-label') ?? (pending ? '멤버십 인증 중' : '멤버십 인증 완료');
+    if (text) globalThis.YgoI18n?.value(text, key);
     const labelChanged = text?.textContent !== label || button.dataset.membershipVerification !== state.phase;
     const fromWidth = labelChanged ? button.getBoundingClientRect().width : null;
     button.dataset.membershipVerification = state.phase;
@@ -11279,7 +11436,7 @@ async function startDiscordMembershipVerify() {
     if (globalThis.AppBackend && !globalThis.AppBackend.membershipEnabled('discord')) return globalThis.AppBackend.notifyUnavailable();
     if (!requireInventoryReady()) return;
     const user = UserStore.user;
-    if (!user) { showToast('로그인이 필요합니다.', 'toast-warn'); return; }
+    if (!user) { showToast('로그인이 필요합니다.', 'toast-warn', 'errors.required'); return; }
     if (discordMembershipStarting || typeof youtubeMembershipVerificationPending !== 'undefined' && youtubeMembershipVerificationPending) return;
     discordMembershipStarting = true;
     setDiscordMembershipHeader('pending', user.uid);
@@ -11320,7 +11477,7 @@ async function startDiscordMembershipVerify() {
         window.location.href = res.authorizationUrl;
     } catch (error) {
         navigating = false; setDiscordMembershipHeader('idle');
-        if (error?.code !== 'DISCORD_POPUP_CANCELLED') showToast('Discord 인증을 시작하지 못했습니다. 복귀 주소와 로그인 상태를 확인해 주세요.', 'toast-error');
+        if (error?.code !== 'DISCORD_POPUP_CANCELLED') showToast('Discord 인증을 시작하지 못했습니다. 복귀 주소와 로그인 상태를 확인해 주세요.', 'toast-error', 'errors.discordStart');
     }
     finally { popup?.cancel(); if (!navigating) discordMembershipStarting = false; }
 }
@@ -11358,6 +11515,7 @@ async function waitForDiscordServiceUser(uid, expiresAt, prepareReturn) {
 }
 
 async function handleDiscordOAuthCallback(popupProof) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const popup = popupProof?.popup === true;
     let authenticationDisplayed = false, restoreResult;
     let raw, code, state;
@@ -11382,7 +11540,7 @@ async function handleDiscordOAuthCallback(popupProof) {
         if (!pending || pending.state !== state || !Number.isFinite(pending.expiresAt) || pending.expiresAt <= Date.now()) {
             throw Object.assign(new Error(), { code: 'DISCORD_VERIFICATION_EXPIRED' });
         }
-        if (!code) { trace?.finish('cancelled'); showToast('Discord 인증을 취소했습니다.', 'toast-info'); return; }
+        if (!code) { trace?.finish('cancelled'); showToast('Discord 인증을 취소했습니다.', 'toast-info', 'errors.discordCancel'); return; }
         setDiscordMembershipHeader('pending', pending.uid);
         const prepareReturn = !popup && globalThis.AppBackend?.discordReturnSession;
         const sessionOrUser = popup ? UserStore.user : await measure('restore_wait', () => waitForDiscordServiceUser(pending.uid, pending.expiresAt, prepareReturn));
@@ -11406,8 +11564,8 @@ async function handleDiscordOAuthCallback(popupProof) {
         if (returnSession?.isRestoring?.()) {
             restoreResult = document.getElementById('discord-restore-membership-result');
             if (restoreResult) {
-                const level = res.membership?.status === 'active' ? res.membership.levelName : '활성 멤버십 없음';
-                restoreResult.textContent = level ? `멤버십 인증 완료 · ${level}` : '멤버십 인증 완료';
+                const level = res.membership?.status === 'active' ? res.membership.levelName : appMsg`활성 멤버십 없음`;
+                restoreResult.textContent = level ? appMsg`멤버십 인증 완료 · ${level}` : appMsg`멤버십 인증 완료`;
                 restoreResult.hidden = false;
                 globalThis.YgoAuthenticationResult?.displayed?.('discord');
             }
@@ -11455,9 +11613,10 @@ async function handleDiscordOAuthCallback(popupProof) {
         trace?.finish('failed', error);
         const restoreFailed = error.code === 'DISCORD_RESTORE_FAILED';
         const appFailed = ['APPCHECK_UNAVAILABLE', 'APPCHECK_CONFIGURATION_REJECTED', 'APPCHECK_REQUIRED', 'APPCHECK_INVALID'].includes(error.code);
-        showToast(restoreFailed ? '서비스 로그인을 복원하지 못했습니다. 로그인 상태를 확인한 뒤 다시 인증해 주세요.'
-            : appFailed ? '앱 인증을 준비하지 못했습니다. 잠시 후 다시 인증해 주세요.'
-                : 'Discord 인증이 만료되었거나 계정이 변경되었습니다. 다시 인증해 주세요.', 'toast-error');
+        showToast(restoreFailed ? appMsg`서비스 로그인을 복원하지 못했습니다. 로그인 상태를 확인한 뒤 다시 인증해 주세요.`
+            : appFailed ? appMsg`앱 인증을 준비하지 못했습니다. 잠시 후 다시 인증해 주세요.`
+                : appMsg`Discord 인증이 만료되었거나 계정이 변경되었습니다. 다시 인증해 주세요.`, 'toast-error',
+            restoreFailed ? 'errors.restore' : appFailed ? 'errors.app' : 'errors.expired');
     } finally {
         if (restoreResult) {
             restoreResult.hidden = true;
@@ -11477,7 +11636,7 @@ async function handleNeverShowMembership() {
     if (membershipHideClickCount === 0) {
         membershipHideClickCount = 1;
         if (guide) guide.hidden = false;
-        button.textContent = '숨기기 확인';
+        button.textContent = globalThis.YgoI18n?.value(button, 'auth.hideConfirm') ?? '숨기기 확인';
         return;
     }
     button.disabled = true;
@@ -11488,7 +11647,7 @@ async function handleNeverShowMembership() {
         syncMembershipHeader(false);
         resetMembershipVerifyModal();
     } catch (error) {
-        showToast('설정 저장에 실패했습니다.', 'toast-error');
+        showToast('설정 저장에 실패했습니다.', 'toast-error', 'errors.settings');
     } finally {
         button.disabled = false;
     }
@@ -11498,12 +11657,13 @@ async function handleNeverShowMembership() {
 function resetMembershipVerifyModal() {
     membershipHideClickCount = 0;
     const button = document.getElementById('never-show-membership-verify');
-    if (button) button.textContent = '다시 표시하지 않음';
+    if (button) button.textContent = globalThis.YgoI18n?.value(button, 'auth.hide') ?? '다시 표시하지 않음';
     const guide = document.getElementById('membership-hide-guide');
     if (guide) guide.hidden = true;
 }
 
 function toggleProviderLink(providerName) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const user = UserStore.user;
     if (!user) return;
     if (globalThis.AppBackend && (globalThis.AppBackend.capabilities?.accountLinking === false
@@ -11526,7 +11686,7 @@ function toggleProviderLink(providerName) {
             renderLinkedAccounts(UserStore.user);
         }).catch(err => {
             console.error("Unlink Error", err);
-            showToast('연결 해제 실패', 'toast-error');
+            showToast(appMsg`연결 해제 실패`, 'toast-error');
         });
 
     } else {
@@ -11541,15 +11701,16 @@ function toggleProviderLink(providerName) {
             console.error("Link Error", err);
             // credential_already_in_use 등의 에러 핸들링
             if (err.code === 'auth/credential-already-in-use') {
-                showToast('이미 다른 계정에 연동된 서비스입니다.', 'toast-error');
+                showToast(appMsg`이미 다른 계정에 연동된 서비스입니다.`, 'toast-error');
             } else {
-                showToast('계정 연결에 실패했습니다.', 'toast-error');
+                showToast(appMsg`계정 연결에 실패했습니다.`, 'toast-error');
             }
         });
     }
 }
 
 function deleteAccount() {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const user = UserStore.user;
     if (!user) return;
     if (globalThis.AppBackend && (!globalThis.AppBackend.capabilities.accountDeletion
@@ -11558,7 +11719,7 @@ function deleteAccount() {
     }
 
     // 계정 삭제 전용 모달이 있으므로 데이터 삭제와 구분하여 처리 (기존 confirm 유지 혹은 모달 통합 가능)
-    if (confirm("정말로 계정을 삭제하시겠습니까?\n모든 데이터와 연동 정보가 영구 삭제됩니다.")) {
+    if (confirm(appMsg`정말로 계정을 삭제하시겠습니까?\n모든 데이터와 연동 정보가 영구 삭제됩니다.`)) {
         user.delete().then(() => {
             if (firebase.auth().currentUser && firebase.auth().currentUser.uid !== user.uid) return;
             switchToMode('home');
@@ -11566,10 +11727,10 @@ function deleteAccount() {
         }).catch(err => {
             console.error("Delete Error", err);
             if (err.code === 'auth/requires-recent-login') {
-                showToast('세션이 만료되었습니다. 다시 로그인 해주세요.', 'toast-warn');
+                showToast(appMsg`세션이 만료되었습니다. 다시 로그인 해주세요.`, 'toast-warn');
                 signOutCurrentUser();
             } else {
-                showToast('계정 삭제 실패', 'toast-error');
+                showToast(appMsg`계정 삭제 실패`, 'toast-error');
             }
         });
     }
@@ -11588,6 +11749,7 @@ function openDataClearModal() {
 }
 
 async function executeDataClear() {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!requireInventoryReady()) return;
     if (dataClearBusy || migrationState.busy || !checkAuthBeforeAction()) return;
     const user = UserStore.user;
@@ -11595,7 +11757,7 @@ async function executeDataClear() {
     dataClearBusy = true;
     setDataTransferBusy('data-clear-confirm-modal', true);
     message.className = 'color-text-001';
-    message.textContent = '보유 카드를 삭제하는 중입니다. 완료될 때까지 창을 닫을 수 없습니다.';
+    message.textContent = appMsg`보유 카드를 삭제하는 중입니다. 완료될 때까지 창을 닫을 수 없습니다.`;
     message.hidden = false;
     let result;
     try {
@@ -11605,7 +11767,7 @@ async function executeDataClear() {
         result = null;
         if (UserStore.user === user) {
             message.className = 'color-text-red';
-            message.textContent = error.message || '서버 통신 중 오류가 발생했습니다.';
+            message.textContent = error.message || appMsg`서버 통신 중 오류가 발생했습니다.`;
         }
     } finally {
         setDataTransferBusy('data-clear-confirm-modal', false);
@@ -11620,7 +11782,7 @@ async function executeDataClear() {
     getAppModal(document.getElementById('data-clear-success-modal')).open();
     cardCacheInstance.clearAll();
     try { await loadUserData(); }
-    catch (_) { if (UserStore.user === user) showToast('삭제는 완료되었습니다. 보유 정보 새로고침을 다시 시도해주세요.', 'toast-warn'); }
+    catch (_) { if (UserStore.user === user) showToast(appMsg`삭제는 완료되었습니다. 보유 정보 새로고침을 다시 시도해주세요.`, 'toast-warn'); }
 }
 
 function signOutCurrentUser() {
@@ -11821,6 +11983,7 @@ function renderNotiPopup() {
 
     // 최대 5개 노출 (이미 정렬된 notices 사용)
     const displayNotices = notices.slice(0, 5);
+    const tr = (key, fallback) => escapeHTML(globalThis.YgoI18n?.t(key) ?? fallback);
 
     let htmlStr = '';
     displayNotices.forEach(noti => {
@@ -11831,14 +11994,14 @@ function renderNotiPopup() {
             <button type="button" class="noti-item ui-button shape-rounded003 ${isPinned ? 'color-type002 is-pinned' : 'color-type004'} ${isNew ? 'is-new' : ''}" data-notice-id="${escapeHTML(noti.id)}">
                 <span class="noti-item__heading"><span class="noti-item-title color-text-000">${pinIcon}${escapeHTML(noti.title)}</span><span class="noti-item__unread color-text-red" aria-hidden="true"></span></span>
                 <time class="noti-item-date color-text-001" datetime="${escapeHTML(noti.date.replaceAll('.', '-'))}">${escapeHTML(noti.date)}</time>
-                <span class="visually-hidden">${isPinned ? '고정 공지. ' : ''}${isNew ? '새 공지' : '읽은 공지'}</span>
+                <span class="visually-hidden">${isPinned ? tr('notice.pinned', '고정 공지. ') : ''}${isNew ? tr('notice.new', '새 공지') : tr('notice.read', '읽은 공지')}</span>
             </button>
         `;
     });
 
     if (notices.length === 0 || noticeLoadState === 'error') {
-        const message = noticeLoadState === 'loading' ? '공지사항을 불러오는 중입니다.'
-            : noticeLoadState === 'error' ? '공지사항을 불러오지 못했습니다. 창을 다시 열어 재시도해 주세요.' : '공지사항이 없습니다.';
+        const message = noticeLoadState === 'loading' ? tr('notice.loading', '공지사항을 불러오는 중입니다.')
+            : noticeLoadState === 'error' ? tr('notice.error', '공지사항을 불러오지 못했습니다. 창을 다시 열어 재시도해 주세요.') : tr('notice.empty', '공지사항이 없습니다.');
         htmlStr += `<p class="noti-state ${noticeLoadState === 'error' ? 'color-text-red' : 'color-text-001'}" role="status" aria-live="polite">${message}</p>`;
     }
 
@@ -12040,7 +12203,7 @@ function setDataTransferBusy(id, busy) {
 
 function setMigrationMessage(text, color = 'color-text-001', icon = '') {
     const msg = document.getElementById('migration-status-msg');
-    msg.textContent = text;
+    msg.textContent = globalThis.YgoI18n?.label?.(text) ?? text;
     msg.hidden = !text;
     msg.className = color;
     const fileGuide = document.getElementById('migration-file-guide');
@@ -12071,12 +12234,13 @@ function resetDataTransferValidation() {
 }
 
 function migrationPreviewMessage(preview) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const empty = preview.emptyLocationCount || 0;
-    let message = `검증 완료 · 카드 ${(preview.data?.length ?? preview.rowCount) - empty}개 항목 · ${preview.totalQty.toLocaleString()}장.`;
-    if (empty) message += ` 빈 위치 ${empty}곳도 가져옵니다.`;
-    if (preview.data) message += ' 기존 위치의 유형은 유지됩니다.';
-    if (preview.legacyQuantity) message += ' 수량 열이 없어 행마다 1장으로 처리합니다.';
-    if (preview.skippedZeroCount) message += ` 수량 0인 ${preview.skippedZeroCount}개 행은 제외합니다.`;
+    let message = appMsg`검증 완료 · 카드 ${(preview.data?.length ?? preview.rowCount) - empty}개 항목 · ${globalThis.YgoI18n?.number(preview.totalQty) ?? preview.totalQty}장.`;
+    if (empty) message += ' ' + appMsg`빈 위치 ${empty}곳도 가져옵니다.`;
+    if (preview.data) message += ' ' + appMsg`기존 위치의 유형은 유지됩니다.`;
+    if (preview.legacyQuantity) message += ' ' + appMsg`수량 열이 없어 행마다 1장으로 처리합니다.`;
+    if (preview.skippedZeroCount) message += ' ' + appMsg`수량 0인 ${preview.skippedZeroCount}개 행은 제외합니다.`;
     return message;
 }
 
@@ -12094,6 +12258,7 @@ function toggleMigrationTab(mode) {
 }
 
 function handleMigrationFileUpload(event) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (migrationState.busy || migrationState.mode !== 'file') return;
     const file = event.target.files?.[0];
     if (!file) return;
@@ -12102,7 +12267,7 @@ function handleMigrationFileUpload(event) {
     const current = () => revision === migrationState.revision && migrationState.mode === 'file'
         && UserStore.user === user && event.target.files?.[0] === file;
     document.getElementById('mig-file-name').textContent = file.name;
-    setMigrationMessage('파일을 확인하는 중…');
+    setMigrationMessage(appMsg`파일을 확인하는 중…`);
     const reader = migrationState.reader = new FileReader();
     reader.onload = async event => {
         if (!current()) return;
@@ -12120,7 +12285,7 @@ function handleMigrationFileUpload(event) {
                     ? await window.AppSpreadsheet.load() : window.XLSX;
                 if (!current()) return;
                 if (typeof spreadsheet?.read !== 'function' || typeof spreadsheet?.utils?.sheet_to_json !== 'function') {
-                    throw Object.assign(new Error('Excel 파일 도구를 준비하지 못했습니다. 페이지를 새로고침한 뒤 다시 선택해주세요.'),
+                    throw Object.assign(new Error(appMsg`Excel 파일 도구를 준비하지 못했습니다. 페이지를 새로고침한 뒤 다시 선택해주세요.`),
                         { code: 'SPREADSHEET_LOAD_FAILED' });
                 }
                 const workbook = spreadsheet.read(bytes, { type: 'array' });
@@ -12129,10 +12294,10 @@ function handleMigrationFileUpload(event) {
             } else throw new Error('Excel 또는 UTF-8 CSV 파일을 선택해주세요.');
             const preview = AppDataTransfer.parseRows(rows);
             if (preview.data.some(item => item.isDeck !== undefined) && !globalThis.AppBackend?.capabilities?.inventoryCsvLocations) {
-                throw Object.assign(new Error('현재 서버는 위치 유형이 포함된 파일을 지원하지 않습니다.'), {code:'LOCATION_KIND_UNSUPPORTED'});
+                throw Object.assign(new Error(appMsg`현재 서버는 위치 유형이 포함된 파일을 지원하지 않습니다.`), {code:'LOCATION_KIND_UNSUPPORTED'});
             }
             if (preview.data.some(item => item.catalogRef) && !globalThis.AppBackend?.capabilities?.inventoryCsvReferences) {
-                throw Object.assign(new Error('이 서버는 카탈로그 참조가 포함된 백업 파일을 아직 가져올 수 없습니다.'),
+                throw Object.assign(new Error(appMsg`이 서버는 카탈로그 참조가 포함된 백업 파일을 아직 가져올 수 없습니다.`),
                     { code: 'CATALOG_REFERENCE_UNSUPPORTED' });
             }
             pendingMigrationData = preview.data;
@@ -12143,22 +12308,23 @@ function handleMigrationFileUpload(event) {
             if (!current()) return;
             pendingMigrationData = null;
             const message = ['SPREADSHEET_LOAD_FAILED', 'INVALID_CATALOG_REFERENCE', 'CATALOG_REFERENCE_UNSUPPORTED', 'INVALID_LOCATION_KIND', 'LOCATION_KIND_UNSUPPORTED'].includes(error.code)
-                || error.message.startsWith('가져올 카드가 없습니다.')
-                ? error.message : '양식에 맞는 파일을 골라주세요.';
+                || error.message.startsWith(appMsg`가져올 카드가 없습니다.`)
+                ? error.message : appMsg`양식에 맞는 파일을 골라주세요.`;
             setMigrationMessage(message, 'color-text-red', 'error');
         } finally { if (current()) migrationState.reader = null; }
     };
-    reader.onerror = () => { if (current()) setMigrationMessage('파일을 읽지 못했습니다. 다시 선택해주세요.', 'color-text-red', 'error'); };
+    reader.onerror = () => { if (current()) setMigrationMessage(appMsg`파일을 읽지 못했습니다. 다시 선택해주세요.`, 'color-text-red', 'error'); };
     reader.readAsArrayBuffer(file);
 }
 
 function openMigrationModal(mode = 'sheet') {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (migrationState.busy || dataClearBusy) return;
     const modal = document.getElementById('migration-modal');
     resetDataTransferValidation();
     document.getElementById('migration-sheet-url').value = '';
     document.getElementById('migration-file-input').value = '';
-    document.getElementById('mig-file-name').textContent = '파일 선택';
+    document.getElementById('mig-file-name').textContent = appMsg`파일 선택`;
     toggleMigrationTab(mode);
     getAppModal(modal).open();
 }
@@ -12172,16 +12338,17 @@ function getMigrationSheetId(value) {
 }
 
 function validateMigrationLink() {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (migrationState.busy || migrationState.mode !== 'sheet') return;
     resetDataTransferValidation();
     const input = document.getElementById('migration-sheet-url');
     const url = input.value.trim(), id = getMigrationSheetId(url);
     if (!url) return;
-    if (!id) { setMigrationMessage('올바른 구글 시트 링크를 입력해주세요.', 'color-text-red', 'error'); return; }
+    if (!id) { setMigrationMessage(appMsg`올바른 구글 시트 링크를 입력해주세요.`, 'color-text-red', 'error'); return; }
     const revision = migrationState.revision, user = UserStore.user;
     const current = () => revision === migrationState.revision && migrationState.mode === 'sheet'
         && UserStore.user === user && input.value.trim() === url;
-    setMigrationMessage('시트와 수량을 확인하는 중…');
+    setMigrationMessage(appMsg`시트와 수량을 확인하는 중…`);
     migrationValidationTimeout = setTimeout(async () => {
         try {
             const result = await callApi('checkSheet', { targetId: id });
@@ -12192,21 +12359,22 @@ function validateMigrationLink() {
                 setMigrationMessage(migrationPreviewMessage(result), result.legacyQuantity || result.skippedZeroCount ? 'color-text-001' : 'color-text-theme', 'check_circle');
                 document.getElementById('migration-exec-btn').disabled = false;
             } else if (result?.status === 'NO_ACCESS') {
-                setMigrationMessage('공개·링크 공유 및 다운로드 허용 설정을 확인해 주세요.', 'color-text-001', 'warning');
-            } else setMigrationMessage(result?.message || '시트 데이터를 확인할 수 없습니다. 서버의 가져오기 기능을 확인해주세요.', 'color-text-red', 'error');
+                setMigrationMessage(appMsg`공개·링크 공유 및 다운로드 허용 설정을 확인해 주세요.`, 'color-text-001', 'warning');
+            } else setMigrationMessage(result?.message || appMsg`시트 데이터를 확인할 수 없습니다. 서버의 가져오기 기능을 확인해주세요.`, 'color-text-red', 'error');
         } catch (_) {
-            if (current()) setMigrationMessage('시트 연결 확인에 실패했습니다. 다시 확인해주세요.', 'color-text-red', 'error');
+            if (current()) setMigrationMessage(appMsg`시트 연결 확인에 실패했습니다. 다시 확인해주세요.`, 'color-text-red', 'error');
         }
     }, 500);
 }
 
 async function executeMigration() {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!requireInventoryReady()) return;
     if (migrationState.busy || dataClearBusy || document.getElementById('migration-exec-btn').disabled) return;
     if (!checkAuthBeforeAction()) return;
     if (migrationState.owner !== UserStore.user) {
         resetDataTransferValidation();
-        setMigrationMessage('계정이 변경되었습니다. 파일 또는 시트 주소를 다시 확인해주세요.', 'color-text-001');
+        setMigrationMessage(appMsg`계정이 변경되었습니다. 파일 또는 시트 주소를 다시 확인해주세요.`, 'color-text-001');
         return;
     }
     const fileMode = migrationState.mode === 'file';
@@ -12218,7 +12386,7 @@ async function executeMigration() {
     const user = UserStore.user;
     migrationState.busy = true;
     setDataTransferBusy('migration-modal', true);
-    setMigrationMessage('카드 데이터를 가져오는 중입니다. 완료될 때까지 창을 닫을 수 없습니다.');
+    setMigrationMessage(appMsg`카드 데이터를 가져오는 중입니다. 완료될 때까지 창을 닫을 수 없습니다.`);
     let result;
     try {
         if (!window.YgoImportAttempt) throw new Error('가져오기 도구를 준비하지 못했습니다. 페이지를 새로고침해 주세요.');
@@ -12234,7 +12402,7 @@ async function executeMigration() {
                 const lock = dataTransferLocks.get('migration-modal');
                 lock.controls = lock.controls.map(([control, disabled]) => [control, control.id === 'migration-exec-btn' ? true : disabled]);
             }
-            setMigrationMessage(error.message || '서버 통신 중 오류가 발생했습니다.', 'color-text-red', 'error');
+            setMigrationMessage(error.message || appMsg`서버 통신 중 오류가 발생했습니다.`, 'color-text-red', 'error');
         }
         result = null;
     } finally {
@@ -12247,7 +12415,7 @@ async function executeMigration() {
     showMigrationResultModal(result);
     cardCacheInstance.clearAll();
     try { await loadUserData(); }
-    catch (_) { if (UserStore.user === user) showToast('가져오기는 완료되었습니다. 보유 정보 새로고침을 다시 시도해주세요.', 'toast-warn'); }
+    catch (_) { if (UserStore.user === user) showToast(appMsg`가져오기는 완료되었습니다. 보유 정보 새로고침을 다시 시도해주세요.`, 'toast-warn'); }
 }
 
 function toggleMigrationResultView(view) {
@@ -12255,6 +12423,7 @@ function toggleMigrationResultView(view) {
 }
 
 function showMigrationResultModal(result) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const modal = document.getElementById('migration-result-modal');
     const items = Array.isArray(result.importedItems)
         ? result.importedItems.map((item, index) => {
@@ -12268,9 +12437,9 @@ function showMigrationResultModal(result) {
     });
     if (!Array.isArray(result.importedItems)) {
         // updatedItems는 최종 보유량이다. 추가량이나 성공 집계를 추정하지 않는다.
-        document.getElementById('migration-success-text').textContent = '가져오기가 완료되었습니다. 이 서버 응답에서는 추가 매수와 상세 집계를 확인할 수 없습니다.';
+        document.getElementById('migration-success-text').textContent = appMsg`가져오기가 완료되었습니다. 이 서버 응답에서는 추가 매수와 상세 집계를 확인할 수 없습니다.`;
     } else if (!items.length) {
-        document.getElementById('migration-success-text').textContent = '보관 위치를 가져왔습니다.';
+        document.getElementById('migration-success-text').textContent = appMsg`보관 위치를 가져왔습니다.`;
     }
     toggleMigrationResultView('summary');
     getAppModal(modal).open();
@@ -12286,7 +12455,7 @@ function openLegacyDataImport() {
 function checkAuthBeforeAction() {
     if (!UserStore.user) {
         toggleAuthModal();
-        showToast('로그인이 필요합니다.', 'toast-warn');
+        showToast('로그인이 필요합니다.', 'toast-warn', 'errors.required');
         return false;
     }
     return true;
@@ -12327,11 +12496,17 @@ function updateTotals() {
     if (UserStore.user && UserStore.inventorySyncStatus !== 'ready') { setInventorySyncStatus(UserStore.inventorySyncStatus); return; }
     const totalCount = cardCacheInstance.getAmount();
     const totalElem = document.getElementById('total-cards');
-    if (totalElem) totalElem.innerText = totalCount;
+    if (totalElem) {
+        if (totalElem.dataset) totalElem.dataset.i18nNumber = String(totalCount);
+        totalElem.innerText = globalThis.YgoI18n?.number(totalCount) ?? totalCount;
+    }
 
     const kindCount = cardCacheInstance.getInventoryKindCount?.() ?? cardCacheInstance.getOwnedNumbers().length;
     const kindElem = document.getElementById('kind-cards');
-    if (kindElem) kindElem.innerText = kindCount;
+    if (kindElem) {
+        if (kindElem.dataset) kindElem.dataset.i18nNumber = String(kindCount);
+        kindElem.innerText = globalThis.YgoI18n?.number(kindCount) ?? kindCount;
+    }
 
     // 대시보드 통계도 함께 업데이트
     if (typeof updateDashboardStats === 'function') updateDashboardStats();
@@ -12341,11 +12516,12 @@ function updateTotals() {
  * 이용약관 및 개인정보 처리방침 모달 제어 (해시 연동)
  */
 async function openLicensesModal(e) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     e?.preventDefault();
     const panel = document.getElementById('licenses-modal');
     getAppModal(panel).open(e?.currentTarget ? [e.currentTarget] : undefined);
     const content = document.getElementById('licenses-content');
-    content.textContent = '불러오는 중...';
+    content.textContent = appMsg`불러오는 중...`;
     try {
         const response = await fetch('licenses.html');
         if (!response.ok) throw new Error('문서 조회 실패');
@@ -12353,7 +12529,7 @@ async function openLicensesModal(e) {
         const main = doc.querySelector('main');
         main.querySelector('h1')?.remove(); main.querySelector(':scope > a[href="/"]')?.remove();
         content.innerHTML = sanitizeNoticeHtml(main.innerHTML.replace(/\r?\n/g, ''));
-    } catch (error) { content.textContent = '문서를 불러오지 못했습니다. 자세히보기에서 원문을 확인해 주세요.'; }
+    } catch (error) { content.textContent = appMsg`문서를 불러오지 못했습니다. 자세히보기에서 원문을 확인해 주세요.`; }
 }
 
 function openTermsModal(e) {
@@ -12422,12 +12598,13 @@ window.addEventListener('load', checkUrlHashForModals);
  * 데이터 내보내기 모달 열기
  */
 function openExportModal() {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!requireInventoryReady()) return;
     if (!checkAuthBeforeAction()) return;
     const qtyElem = document.getElementById('export-total-qty');
     if (qtyElem) {
         const totalAmount = cardCacheInstance.getAmount() || 0;
-        qtyElem.textContent = totalAmount.toLocaleString() + '장';
+        qtyElem.textContent = globalThis.YgoI18n?.quantity(totalAmount) ?? 'x' + totalAmount;
     }
     const modalElem = document.getElementById('export-modal');
     if (modalElem) getAppModal(modalElem).open();
@@ -12437,13 +12614,14 @@ function openExportModal() {
  * 보유 인벤토리 데이터를 CSV 파일로 내보내기
  */
 function exportInventoryToCSV() {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!requireInventoryReady()) return;
     if (!checkAuthBeforeAction()) return;
     const data = cardCacheInstance.getInventory() || [];
     const backend = globalThis.AppBackend;
     const locations = backend?.getInventoryLocations?.();
     if (!data.length && !locations?.length) {
-        showToast('내보낼 데이터가 없습니다.', 'toast-warn');
+        showToast(appMsg`내보낼 데이터가 없습니다.`, 'toast-warn');
         return;
     }
 
@@ -12488,7 +12666,7 @@ function exportInventoryToCSV() {
     const modalElem = document.getElementById('export-modal');
     if (modalElem) M.Modal.getInstance(modalElem).close();
 
-    showToast('데이터를 내보냈습니다.', 'toast-success');
+    showToast(appMsg`데이터를 내보냈습니다.`, 'toast-success');
 }
 
 // [정리] window.addEventListener('hashchange', checkUrlHashForModals) 제거. handleHashChange 단일 리스너로 통합 관리됨.
@@ -12555,6 +12733,7 @@ function handleManageUI(mode, preserveInputNodes = false) {
 
 
 function updateManageFooter(mode) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const footer = document.getElementById('manage-common-footer');
     const rightEl = document.getElementById('manage-entry-actions');
     const addLocation = document.getElementById('add-location');
@@ -12566,11 +12745,11 @@ function updateManageFooter(mode) {
         addLocation.hidden = mode !== 'location';
         rightEl.innerHTML = '';
         if (mode === 'add') {
-            rightEl.innerHTML = `<button type="button" id="manage-primary-btn" class="ui-button color-theme shape-capsule manage-footer__primary" onclick="submitPageEntries()" tabindex="0"><span>등록</span></button>`;
+            rightEl.innerHTML = `<button type="button" id="manage-primary-btn" class="ui-button color-theme shape-capsule manage-footer__primary" onclick="submitPageEntries()" tabindex="0"><span>${appMsg`등록`}</span></button>`;
         } else if (mode === 'move') {
-            rightEl.innerHTML = `<button type="button" id="manage-primary-btn" class="ui-button color-theme shape-capsule manage-footer__primary" onclick="submitMoveEntries()" tabindex="0"><span>이동</span></button>`;
+            rightEl.innerHTML = `<button type="button" id="manage-primary-btn" class="ui-button color-theme shape-capsule manage-footer__primary" onclick="submitMoveEntries()" tabindex="0"><span>${appMsg`이동`}</span></button>`;
         } else if (mode === 'discard') {
-            rightEl.innerHTML = `<button type="button" id="manage-primary-btn" class="ui-button color-theme shape-capsule manage-footer__primary" onclick="submitDiscardEntries()" tabindex="0"><span>제거</span></button>`;
+            rightEl.innerHTML = `<button type="button" id="manage-primary-btn" class="ui-button color-theme shape-capsule manage-footer__primary" onclick="submitDiscardEntries()" tabindex="0"><span>${appMsg`제거`}</span></button>`;
         }
 
         requestAnimationFrame(() => {
@@ -12591,6 +12770,7 @@ function updateManagementCardStack(cards) {
 }
 
 function getMobileCardHtml(idx, nextNum, data) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const isMove = (UIStore.mode === 'move');
     const isDiscard = (UIStore.mode === 'discard');
 
@@ -12619,8 +12799,8 @@ function getMobileCardHtml(idx, nextNum, data) {
     
     let displayName = data.name || '';
     if (!displayName) {
-        if (data.searchMode === 'fetching') displayName = "조회 중...";
-        else displayName = "카드 추가";
+        if (data.searchMode === 'fetching') displayName = appMsg`조회 중...`;
+        else displayName = appMsg`카드 추가`;
     }
     
     const cardNo = data.cardNo || '';
@@ -12631,24 +12811,25 @@ function getMobileCardHtml(idx, nextNum, data) {
     const qty = (data.qty && parseInt(data.qty) > 0) ? parseInt(data.qty) : null;
 
     const actionsHtml = isDiscard ? `
-        <button type="button" class="btn-card-action delete ui-button ui-button--text color-text-table ui-control--disabled" onclick="triggerMobileDelete(${idx})" title="제거" aria-label="제거"><i class="material-icons" aria-hidden="true">delete</i></button>
+        <button type="button" class="btn-card-action delete ui-button ui-button--text color-text-table ui-control--disabled" onclick="triggerMobileDelete(${idx})" title="${appMsg`제거`}" aria-label="${appMsg`제거`}"><i class="material-icons" aria-hidden="true">delete</i></button>
     ` : `
-        <button type="button" class="btn-card-action copy ui-button ui-button--text color-text-table" onclick="triggerMobileCopy(${idx})" title="복제" aria-label="복제"><i class="material-icons" aria-hidden="true">library_add</i></button>
-        <button type="button" class="btn-card-action delete ui-button ui-button--text color-text-table ui-control--disabled" onclick="triggerMobileDelete(${idx})" title="제거" aria-label="제거"><i class="material-icons" aria-hidden="true">delete</i></button>
+        <button type="button" class="btn-card-action copy ui-button ui-button--text color-text-table" onclick="triggerMobileCopy(${idx})" title="${appMsg`복제`}" aria-label="${appMsg`복제`}"><i class="material-icons" aria-hidden="true">library_add</i></button>
+        <button type="button" class="btn-card-action delete ui-button ui-button--text color-text-table ui-control--disabled" onclick="triggerMobileDelete(${idx})" title="${appMsg`제거`}" aria-label="${appMsg`제거`}"><i class="material-icons" aria-hidden="true">delete</i></button>
     `;
 
+    const quantityLabel = qty !== null ? (globalThis.YgoI18n?.quantity?.(qty) ?? 'x' + qty) : appMsg`수량`;
     const bottomBadges = isMove ? `
-        <span class="card-info-badge color-text-table illust">${escapeHTML(illust || '일러스트')}</span>
-        <span class="card-info-badge color-text-table rarity">${escapeHTML(rarity || '레어도')}</span>
-        <span class="card-info-badge color-text-table location">${escapeHTML(loc || '보관 위치')}</span>
+        <span class="card-info-badge color-text-table illust">${escapeHTML(illust || appMsg`일러스트`)}</span>
+        <span class="card-info-badge color-text-table rarity">${escapeHTML(rarity || appMsg`레어도`)}</span>
+        <span class="card-info-badge color-text-table location">${escapeHTML(loc || appMsg`출발지`)}</span>
         <i class="material-icons loc-arrow color-text-table">arrow_forward</i>
-        <span class="card-info-badge color-text-table location to-loc">${escapeHTML(to || '이동 위치')}</span>
-        <span class="card-info-badge color-text-table qty">${qty !== null ? qty + '장' : '수량'}</span>
+        <span class="card-info-badge color-text-table location to-loc">${escapeHTML(to || appMsg`목적지`)}</span>
+        <span class="card-info-badge color-text-table qty">${quantityLabel}</span>
     ` : `
-        <span class="card-info-badge color-text-table illust">${escapeHTML(illust || '일러스트')}</span>
-        <span class="card-info-badge color-text-table rarity">${escapeHTML(rarity || '레어도')}</span>
-        <span class="card-info-badge color-text-table location">${escapeHTML(loc || '보관 위치')}</span>
-        <span class="card-info-badge color-text-table qty">${qty !== null ? qty + '장' : '수량'}</span>
+        <span class="card-info-badge color-text-table illust">${escapeHTML(illust || appMsg`일러스트`)}</span>
+        <span class="card-info-badge color-text-table rarity">${escapeHTML(rarity || appMsg`레어도`)}</span>
+        <span class="card-info-badge color-text-table location">${escapeHTML(loc || appMsg`보관 위치`)}</span>
+        <span class="card-info-badge color-text-table qty">${quantityLabel}</span>
     `;
 
     return `
@@ -12669,37 +12850,37 @@ function getMobileCardHtml(idx, nextNum, data) {
             <div class="mobile-card-fields card-info-fields" hidden>
                 <!-- 카드 이름 -->
                 <div class="sheet-form-field">
-                    <label class="color-text-001">카드 이름</label>
+                    <label class="color-text-001">${appMsg`카드 이름`}</label>
                     <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000 no-arrow" onclick="openSheetOverlay('name', event)">
-                        <input hidden inert type="text" class="custom-input browser-default ${nameClass}" data-field="name" value="${escapeHTML(data.name || '')}" placeholder="카드 이름 입력" readonly>
+                        <input hidden inert type="text" class="custom-input browser-default ${nameClass}" data-field="name" value="${escapeHTML(data.name || '')}" placeholder="${appMsg`카드 이름 입력`}" readonly>
                         <button type="button" class="sheet-field-button" aria-haspopup="dialog"></button>
-                        <button type="button" class="ui-button ui-button--text clear-name-btn clear-btn" aria-label="카드 이름 지우기" onclick="clearBottomSheetField('name', event)" hidden><i class="material-icons" aria-hidden="true">cancel</i></button>
+                        <button type="button" class="ui-button ui-button--text clear-name-btn clear-btn" aria-label="${appMsg`카드 이름 지우기`}" onclick="clearBottomSheetField('name', event)" hidden><i class="material-icons" aria-hidden="true">cancel</i></button>
                     </div>
                 </div>
                 <!-- 카드 번호 -->
                 <div class="sheet-form-field">
-                    <label class="color-text-001">카드 번호</label>
+                    <label class="color-text-001">${appMsg`카드 번호`}</label>
                     <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000 no-arrow" onclick="openSheetOverlay('no')">
-                        <input hidden inert type="text" class="custom-input browser-default ${noClass}" data-field="no" value="${escapeHTML(cardNo)}" placeholder="카드 번호 입력" readonly>
+                        <input hidden inert type="text" class="custom-input browser-default ${noClass}" data-field="no" value="${escapeHTML(cardNo)}" placeholder="${appMsg`카드 번호 입력`}" readonly>
                         <button type="button" class="sheet-field-button" aria-haspopup="dialog"></button>
                         <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
-                        <button type="button" class="ui-button ui-button--text clear-btn" aria-label="카드 번호 지우기" onclick="clearBottomSheetField('no', event)" hidden><i class="material-icons" aria-hidden="true">cancel</i></button>
+                        <button type="button" class="ui-button ui-button--text clear-btn" aria-label="${appMsg`카드 번호 지우기`}" onclick="clearBottomSheetField('no', event)" hidden><i class="material-icons" aria-hidden="true">cancel</i></button>
                     </div>
                 </div>
                 <!-- 일러스트 & 레어도 -->
                 <div class="sheet-form-row">
                     <div class="sheet-form-field">
-                        <label class="color-text-001">일러스트</label>
+                        <label class="color-text-001">${appMsg`일러스트`}</label>
                         <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000 no-option" data-field-wrap="illust" data-type="strict" onclick="openSheetDropdownOverlay('illust')">
-                            <input hidden inert type="text" class="custom-input browser-default ${illustClass}" data-field="illust" data-raw="${escapeHTML(data.illustration || '')}" value="${escapeHTML(illust)}" placeholder="일러스트" readonly>
+                            <input hidden inert type="text" class="custom-input browser-default ${illustClass}" data-field="illust" data-raw="${escapeHTML(data.illustration || '')}" value="${escapeHTML(illust)}" placeholder="${appMsg`일러스트`}" readonly>
                             <button type="button" class="sheet-field-button card-info-field-value" aria-haspopup="dialog"></button>
                             <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
                         </div>
                     </div>
                     <div class="sheet-form-field">
-                        <label class="color-text-001">레어도</label>
+                        <label class="color-text-001">${appMsg`레어도`}</label>
                         <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000 no-option" data-field-wrap="rare" data-type="strict" onclick="openSheetDropdownOverlay('rare')">
-                            <input hidden inert type="text" class="custom-input browser-default ${rareClass}" data-field="rare" value="${escapeHTML(data.rarity || '')}" placeholder="레어도" readonly>
+                            <input hidden inert type="text" class="custom-input browser-default ${rareClass}" data-field="rare" value="${escapeHTML(data.rarity || '')}" placeholder="${appMsg`레어도`}" readonly>
                             <button type="button" class="sheet-field-button card-info-field-value" aria-haspopup="dialog"></button>
                             <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
                         </div>
@@ -12708,25 +12889,25 @@ function getMobileCardHtml(idx, nextNum, data) {
                 <!-- 보관 위치 & 이동 위치 & 수량 -->
                 <div class="sheet-form-row">
                     <div class="sheet-form-field">
-                        <label class="color-text-001">보관 위치</label>
+                        <label class="color-text-001">${appMsg`보관 위치`}</label>
                         <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000 no-option" data-field-wrap="loc" data-type="${isMove || isDiscard ? 'strict' : 'free'}" onclick="openSheetOverlay('loc')">
-                            <input hidden inert type="text" class="custom-input browser-default ${locClass}" data-field="loc" value="${escapeHTML(loc)}" placeholder="보관 위치" readonly>
+                            <input hidden inert type="text" class="custom-input browser-default ${locClass}" data-field="loc" value="${escapeHTML(loc)}" placeholder="${appMsg`보관 위치`}" readonly>
                             <button type="button" class="sheet-field-button card-info-field-value" aria-haspopup="dialog"></button>
                             <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
                         </div>
                     </div>
                     <div class="sheet-form-field"${isMove ? '' : ' hidden'}>
-                        <label class="color-text-001">이동 위치</label>
+                        <label class="color-text-001">${appMsg`이동 위치`}</label>
                         <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000" data-field-wrap="to" data-type="free" onclick="openSheetOverlay('to')">
-                            <input hidden inert type="text" class="custom-input browser-default move-card-to" data-field="to" value="${escapeHTML(to)}" placeholder="이동 위치" readonly>
+                            <input hidden inert type="text" class="custom-input browser-default move-card-to" data-field="to" value="${escapeHTML(to)}" placeholder="${appMsg`이동 위치`}" readonly>
                             <button type="button" class="sheet-field-button card-info-field-value" aria-haspopup="dialog"></button>
                             <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
                         </div>
                     </div>
                     <div class="sheet-form-field">
-                        <label class="color-text-001">수량</label>
+                        <label class="color-text-001">${appMsg`수량`}</label>
                         <div class="custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000 no-arrow" data-field-wrap="qty" onclick="openSheetOverlay('qty')">
-                            <input hidden inert type="number" class="custom-input browser-default ${qtyClass} qty-input" data-field="qty" value="${qty !== null ? qty : ''}" placeholder="수량" min="1" readonly>
+                            <input hidden inert type="number" class="custom-input browser-default ${qtyClass} qty-input" data-field="qty" value="${qty !== null ? qty : ''}" placeholder="${appMsg`수량`}" min="1" readonly>
                             <button type="button" class="sheet-field-button" aria-haspopup="dialog"></button>
                         </div>
                     </div>
@@ -12737,6 +12918,7 @@ function getMobileCardHtml(idx, nextNum, data) {
 }
 
 function updateMobileCardDisplay(cardEl) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!cardEl) return;
     const nameInp = cardEl.querySelector('[data-field="name"]');
     const noInp = cardEl.querySelector('[data-field="no"]');
@@ -12748,8 +12930,8 @@ function updateMobileCardDisplay(cardEl) {
 
     let displayName = nameInp ? nameInp.value.trim() : '';
     if (!displayName) {
-        if (cardEl.dataset.searchMode === 'fetching') displayName = "조회 중...";
-        else displayName = "카드 추가";
+        if (cardEl.dataset.searchMode === 'fetching') displayName = appMsg`조회 중...`;
+        else displayName = appMsg`카드 추가`;
     }
 
     const cardNo = noInp ? noInp.value.trim().toUpperCase() : '';
@@ -12767,25 +12949,23 @@ function updateMobileCardDisplay(cardEl) {
     if (codeEl) codeEl.innerText = cardNo || '-';
 
     const badgeIllust = cardEl.querySelector('.card-info-badge.illust');
-    if (badgeIllust) badgeIllust.innerText = illust || '일러스트';
+    if (badgeIllust) badgeIllust.innerText = illust || appMsg`일러스트`;
 
     const badgeRarity = cardEl.querySelector('.card-info-badge.rarity');
-    if (badgeRarity) badgeRarity.innerText = rarity || '레어도';
+    if (badgeRarity) badgeRarity.innerText = rarity || appMsg`레어도`;
 
     const badgeLocs = cardEl.querySelectorAll('.card-info-badge.location');
     if (badgeLocs.length > 0) {
-        if (UIStore.mode === 'move') {
-            badgeLocs[0].innerText = loc || '보관 위치';
-            if (badgeLocs.length > 1) {
-                badgeLocs[1].innerText = to || '이동 위치';
-            }
+        if (badgeLocs.length > 1) {
+            badgeLocs[0].innerText = loc || appMsg`출발지`;
+            badgeLocs[1].innerText = to || appMsg`목적지`;
         } else {
-            badgeLocs[0].innerText = loc || '보관 위치';
+            badgeLocs[0].innerText = loc || appMsg`보관 위치`;
         }
     }
 
     const badgeQty = cardEl.querySelector('.card-info-badge.qty');
-    if (badgeQty) badgeQty.innerText = qty !== null ? `${qty}장` : '수량';
+    if (badgeQty) badgeQty.innerText = qty !== null ? (globalThis.YgoI18n?.quantity?.(qty) ?? 'x' + qty) : appMsg`수량`;
 }
 
 function renderMobileCardsFromData(dataArray, previousRows) {
@@ -13330,6 +13510,7 @@ function handleMobileCardClick(event) {
 }
 
 function openEditBottomSheet(idx) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const listContainer = getActiveMobileListContainer();
     if (!listContainer) return;
 
@@ -13420,7 +13601,7 @@ function openEditBottomSheet(idx) {
     }
 
     prevBtn.disabled = idx === 0;
-    nextBtn.setAttribute('aria-label', idx === cards.length - 1 ? '입력란 추가' : '다음 카드');
+    nextBtn.setAttribute('aria-label', idx === cards.length - 1 ? appMsg`입력란 추가` : appMsg`다음 카드`);
 
     const sheet = document.getElementById('mobile-entry-bottom-sheet');
     // 같은 시트 내 행 전환은 기존 진입점과 수명주기를 유지한다.
@@ -13501,6 +13682,7 @@ function navigateSheetCard(direction) {
 
 // 7. 입력 오버레이 제어
 function openSheetOverlay(type, event) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!currentEditingRow) return;
     const linkedName = type === 'name' ? document.getElementById('sheet-card-name') : null;
     if (linkedName?.readOnly && linkedName.classList.contains('hyperlink-style') && linkedName.onclick) {
@@ -13521,7 +13703,7 @@ function openSheetOverlay(type, event) {
         openQtyOverlay(value);
         return;
     }
-    const placeholders = { name: '카드 이름 입력', no: '카드 번호 입력', loc: '보관 위치 입력', to: '이동 위치 입력' };
+    const placeholders = { name: appMsg`카드 이름 입력`, no: appMsg`카드 번호 입력`, loc: appMsg`보관 위치 입력`, to: appMsg`이동 위치 입력` };
     openSheetInputOverlay(type, field.parentNode.querySelector('.sheet-field-button'), placeholders[type], value);
 }
 
@@ -13622,14 +13804,16 @@ function renderCardOverlaySuggestions(list, candidates, { remember = true, messa
 }
 
 function renderImmediateRegistrationOverlaySuggestions(list, field, query) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const candidates = getImmediateRegistrationSuggestions(query, field, 10);
     if (candidates === undefined) return false;
-    const message = candidates.length ? undefined : '일치하는 카드가 없습니다.';
+    const message = candidates.length ? undefined : appMsg`일치하는 카드가 없습니다.`;
     renderCardOverlaySuggestions(list, candidates.slice(0, 10), { message });
     return true;
 }
 
 async function showRegistrationCatalogSuggestions(list, field, query, fieldInput) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const photoName = field === 'photo-name';
     const row = photoName ? null : currentEditingRow;
     const searchInput = document.getElementById('overlay-search-input');
@@ -13643,7 +13827,7 @@ async function showRegistrationCatalogSuggestions(list, field, query, fieldInput
     }
     const cancelStatus = photoName ? null : scheduleSuggestionStatus(controller.signal, () => {
         if (isCurrent() && !list.querySelector('.text-suggest')) {
-            renderCardOverlaySuggestions(list, [], { remember: false, message: '카드 추천을 불러오는 중…' });
+            renderCardOverlaySuggestions(list, [], { remember: false, message: appMsg`카드 추천을 불러오는 중…` });
         }
     });
     try {
@@ -13651,11 +13835,11 @@ async function showRegistrationCatalogSuggestions(list, field, query, fieldInput
             ? await globalThis.AppBackend.registrationSuggestions(query, 'name', controller.signal, 10)
             : await loadRegistrationCatalogSuggestions(query, field, controller.signal, 10);
         if (!isCurrent()) return;
-        const message = !photoName && !candidates.length ? '일치하는 카드가 없습니다.' : undefined;
+        const message = !photoName && !candidates.length ? appMsg`일치하는 카드가 없습니다.` : undefined;
         renderCardOverlaySuggestions(list, candidates.slice(0, 10), { message });
     } catch {
         if (!isCurrent()) return;
-        renderCardOverlaySuggestions(list, [], { message: '카드 추천을 불러오지 못했습니다.' });
+        renderCardOverlaySuggestions(list, [], { message: appMsg`카드 추천을 불러오지 못했습니다.` });
     } finally {
         cancelStatus?.();
     }
@@ -13663,6 +13847,7 @@ async function showRegistrationCatalogSuggestions(list, field, query, fieldInput
 
 // 8. 오버레이 자동완성 / 목록 추천
 function showOverlaySuggestions(query) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     registrationOverlaySuggestions?.abort();
     const list = document.getElementById('overlay-suggestions-list');
     if (!list) return;
@@ -13674,15 +13859,15 @@ function showOverlaySuggestions(query) {
         const suggestions = newLocationNames(query);
         const options = matches.map(value => ({ value }));
         if (add && !suggestions.some(name => normalizeStr(name) === normalizeStr(value))) {
-            options.push({ value, display: '새 위치 ‘' + value + '’' });
+            options.push({ value, display: appMsg`새 위치 ‘${value}’` });
         }
-        for (const name of suggestions) options.push({ value: name, display: name + ' · 새 이름 추천' });
+        for (const name of suggestions) options.push({ value: name, display: name + ' · ' + appMsg`새 이름 추천` });
         renderCardOverlaySuggestions(list, options, { remember: false });
         if (!options.length) {
             const status = document.createElement('li');
             status.className = 'item-no-match color-text-001 no-result-item';
             status.setAttribute('role', 'status');
-            status.textContent = '선택 가능한 보관 위치가 없습니다.';
+            status.textContent = appMsg`선택 가능한 보관 위치가 없습니다.`;
             list.append(status);
         }
         return;
@@ -13739,7 +13924,7 @@ function showOverlaySuggestions(query) {
         if (sheetNoEl && sheetNoEl.dataset.lockedForName === 'true') {
             const li = document.createElement('li');
             li.className = 'item-no-match color-text-001 no-result-item';            li.setAttribute('role', 'status');
-            li.innerText = '검색 중...';
+            li.innerText = appMsg`검색 중...`;
             list.replaceChildren(li);
             return;
         }
@@ -13790,7 +13975,7 @@ function showOverlaySuggestions(query) {
             } else {
                 const li = document.createElement('li');
                 li.className = 'item-no-match color-text-001 no-result-item';                li.setAttribute('role', 'status');
-                li.innerText = '선택 가능한 보관위치 없음';
+                li.innerText = appMsg`선택 가능한 보관위치 없음`;
                 list.appendChild(li);
             }
         } else {
@@ -13813,7 +13998,7 @@ function showOverlaySuggestions(query) {
             const suggested = newLocationNames(query);
             matches.concat(suggested).forEach((loc, index) => {
                 const li = document.createElement('li');
-                li.innerText = index < matches.length ? loc : loc + ' · 새 이름 추천';
+                li.innerText = index < matches.length ? loc : loc + ' · ' + appMsg`새 이름 추천`;
                 li.className = 'ui-button color-type004 text-suggest';                li.setAttribute('role', 'button');
                 li.tabIndex = 0;
                 li.onclick = () => selectOverlayItem(loc);
@@ -13836,6 +14021,7 @@ function renderPackOverlaySuggestions(list, names) {
 }
 
 async function showPackOverlaySuggestions(query, list) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     packOverlaySuggestionRequest?.abort();
     const request = new AbortController();
     packOverlaySuggestionRequest = request;
@@ -13855,7 +14041,7 @@ async function showPackOverlaySuggestions(query, list) {
         const item = document.createElement('li');
         item.className = 'item-no-match color-text-001 no-result-item';
         item.setAttribute('role', 'status');
-        item.textContent = '팩 추천을 불러오지 못했습니다.';
+        item.textContent = appMsg`팩 추천을 불러오지 못했습니다.`;
         list.replaceChildren(item);
     }
 }
@@ -14036,6 +14222,7 @@ function setQtyPickerItemSelected(item, selected) {
 }
 
 function openQtyOverlay(currentVal) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const overlay = document.getElementById('mobile-sheet-qty-overlay');
     const picker = document.getElementById('qty-picker-scroll-area');
 
@@ -14067,7 +14254,7 @@ function openQtyOverlay(currentVal) {
         }
         item.dataset.val = i;
         item.setAttribute('role', 'button');
-        item.setAttribute('aria-label', `${i}장`);
+        item.setAttribute('aria-label', appMsg`${i}장`);
         item.tabIndex = -1;
         picker.appendChild(item);
     }
@@ -14297,7 +14484,7 @@ function syncSheetFieldButton(button) {
     const box = button.parentElement;
     const value = box.classList.contains('is-awaiting-number') ? '' : input.value;
     const label = box.previousElementSibling.textContent;
-    button.textContent = value || input.placeholder;
+    button.textContent = value && input.dataset.field === 'qty' ? 'x' + value : value || input.placeholder;
     button.setAttribute('aria-label', value ? label + ', ' + value : label);
     button.disabled = input.disabled || box.classList.contains('is-unavailable');
 }
@@ -14437,6 +14624,7 @@ function clearBottomSheetField(type, event) {
 }
 
 function openSheetDropdownOverlay(type) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!currentEditingRow) return;
     if (document.getElementById(type === 'illust' ? 'wrap-sheet-illust' : 'wrap-sheet-rare')?.classList.contains('is-unavailable')) return;
     if (type === 'illust') {
@@ -14460,7 +14648,7 @@ function openSheetDropdownOverlay(type) {
         const options = JSON.parse(wrap.dataset.options || '[]');
         if (options.length <= 1) return;
 
-        titleSpan.innerText = (type === 'rare') ? '레어도 선택' : '일러스트 선택';
+        titleSpan.innerText = (type === 'rare') ? appMsg`레어도 선택` : appMsg`일러스트 선택`;
         optionsList.innerHTML = '';
 
         const input = wrap.querySelector('input');
@@ -14940,21 +15128,21 @@ function renderDesktopCards() {
 
 
 function getDesktopCardHtml(mode, idx, nextNum) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const choiceFields = `
         <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="illust">
-            <button type="button" class="desktop-card-choice desktop-card-illust color-text-table shape-capsule border-cardinput" data-field="illust" aria-label="일러스트 선택" aria-haspopup="dialog" aria-expanded="false"><span>일러스트</span></button>
+            <button type="button" class="desktop-card-choice desktop-card-illust color-text-table shape-capsule border-cardinput" data-field="illust" aria-label="${appMsg`일러스트 선택`}" aria-haspopup="dialog" aria-expanded="false"><span>${appMsg`일러스트`}</span></button>
             <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
         </div>
         <div class="custom-select-wrapper no-option" data-type="strict" data-card-field="rare">
-            <button type="button" class="desktop-card-choice desktop-card-rare color-text-table shape-capsule border-cardinput" data-field="rare" role="combobox" aria-label="레어도" aria-haspopup="listbox" aria-expanded="false"><span>레어도</span></button>
+            <button type="button" class="desktop-card-choice desktop-card-rare color-text-table shape-capsule border-cardinput" data-field="rare" role="combobox" aria-label="${appMsg`레어도`}" aria-haspopup="listbox" aria-expanded="false"><span>${appMsg`레어도`}</span></button>
             <i class="material-icons arrow-icon" aria-hidden="true">arrow_drop_down</i>
         </div>`;
     const quantityField = `
         <div class="desktop-qty-wrapper color-text-table">
             <input type="number" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-qty qty-input"
-                data-field="qty" placeholder="수량" min="1" readonly oninput="handleCardQtyInput(this)"
+                data-field="qty" placeholder="${appMsg`수량`}" min="1" readonly oninput="handleCardQtyInput(this)"
                 ${mode === 'move' ? 'onfocus="updateMoveRowMaxQty(this)"' : ''}>
-            <span>장</span>
         </div>`;
     if (mode === 'move') {
         return `
@@ -14967,27 +15155,27 @@ function getDesktopCardHtml(mode, idx, nextNum) {
                         <span class="card-num-divider color-text-table" aria-hidden="true">|</span>
                     </div>
                     <div class="custom-select-wrapper no-arrow" data-card-field="name">
-                        <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-name custom-input" data-field="name" placeholder="카드 이름" autocomplete="off">
+                        <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-name custom-input" data-field="name" placeholder="${appMsg`카드 이름`}" autocomplete="off">
                         <i class="material-icons clear-name-btn" onclick="clearPageNameAndNo(this)">cancel</i>
                     </div>
                     <div class="custom-select-wrapper no-arrow" data-card-field="no">
-                        <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-no custom-input" data-field="no" placeholder="카드 번호" autocomplete="off">
+                        <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-no custom-input" data-field="no" placeholder="${appMsg`카드 번호`}" autocomplete="off">
                         <i class="material-icons arrow-icon">arrow_drop_down</i>
                     </div>
                     <div class="card-actions">
-                        <button type="button" class="btn-card-action delete ui-button color-danger ui-control--disabled color-disabled" onclick="triggerDesktopDelete(this)" title="제거" aria-label="제거"><i class="material-icons" aria-hidden="true">delete</i></button>
+                        <button type="button" class="btn-card-action delete ui-button color-danger ui-control--disabled color-disabled" onclick="triggerDesktopDelete(this)" title="${appMsg`제거`}" aria-label="${appMsg`제거`}"><i class="material-icons" aria-hidden="true">delete</i></button>
                     </div>
                 </div>
                 <div class="card-row-bottom">
                     ${choiceFields}
                     <div class="desktop-card-move-locations">
                         <div class="custom-select-wrapper no-option" data-type="strict" id="desktop-wrap-move-from-${nextNum}" data-card-field="loc">
-                            <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-loc custom-input" data-field="loc" placeholder="보관 위치" readonly>
+                            <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-loc custom-input" data-field="loc" placeholder="${appMsg`보관 위치`}" readonly>
                             <i class="material-icons arrow-icon">arrow_drop_down</i>
                         </div>
                         <i class="material-icons loc-arrow">arrow_forward</i>
                         <div class="custom-select-wrapper" data-type="free" id="desktop-wrap-move-to-${nextNum}" data-card-field="to">
-                            <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-to custom-input" data-field="to" placeholder="이동 위치">
+                            <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-to custom-input" data-field="to" placeholder="${appMsg`이동 위치`}">
                             <i class="material-icons arrow-icon">arrow_drop_down</i>
                         </div>
                     </div>
@@ -14999,13 +15187,13 @@ function getDesktopCardHtml(mode, idx, nextNum) {
 
     const isDiscard = (mode === 'discard');
     const actionsHtml = isDiscard ? `
-        <button type="button" class="btn-card-action delete ui-button color-danger ui-control--disabled color-disabled" onclick="triggerDesktopDelete(this)" title="제거" aria-label="제거"><i class="material-icons" aria-hidden="true">delete</i></button>
+        <button type="button" class="btn-card-action delete ui-button color-danger ui-control--disabled color-disabled" onclick="triggerDesktopDelete(this)" title="${appMsg`제거`}" aria-label="${appMsg`제거`}"><i class="material-icons" aria-hidden="true">delete</i></button>
     ` : `
-        <button type="button" class="btn-card-action copy ui-button color-theme" onclick="triggerDesktopCopy(this)" title="복제" aria-label="복제"><i class="material-icons" aria-hidden="true">library_add</i></button>
-        <button type="button" class="btn-card-action delete ui-button color-danger ui-control--disabled color-disabled" onclick="triggerDesktopDelete(this)" title="제거" aria-label="제거"><i class="material-icons" aria-hidden="true">delete</i></button>
+        <button type="button" class="btn-card-action copy ui-button color-theme" onclick="triggerDesktopCopy(this)" title="${appMsg`복제`}" aria-label="${appMsg`복제`}"><i class="material-icons" aria-hidden="true">library_add</i></button>
+        <button type="button" class="btn-card-action delete ui-button color-danger ui-control--disabled color-disabled" onclick="triggerDesktopDelete(this)" title="${appMsg`제거`}" aria-label="${appMsg`제거`}"><i class="material-icons" aria-hidden="true">delete</i></button>
     `;
 
-    const locPlaceholder = "보관 위치";
+    const locPlaceholder = appMsg`보관 위치`;
     const locReadonly = isDiscard ? "readonly" : "";
 
     return `
@@ -15018,11 +15206,11 @@ function getDesktopCardHtml(mode, idx, nextNum) {
                     <span class="card-num-divider color-text-table" aria-hidden="true">|</span>
                 </div>
                 <div class="custom-select-wrapper no-arrow" data-card-field="name">
-                    <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-name custom-input" data-field="name" placeholder="카드 이름" autocomplete="off">
+                    <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-name custom-input" data-field="name" placeholder="${appMsg`카드 이름`}" autocomplete="off">
                     <i class="material-icons clear-name-btn" onclick="clearPageNameAndNo(this)">cancel</i>
                 </div>
                 <div class="custom-select-wrapper no-arrow" data-card-field="no">
-                    <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-no custom-input" data-field="no" placeholder="카드 번호" autocomplete="off">
+                    <input type="text" class="desktop-card-input color-text-table shape-capsule browser-default border-cardinput desktop-card-no custom-input" data-field="no" placeholder="${appMsg`카드 번호`}" autocomplete="off">
                     <i class="material-icons arrow-icon">arrow_drop_down</i>
                 </div>
                 <div class="card-actions">
@@ -15249,26 +15437,15 @@ function restorePendingFormData() {
     }, 500);
 }
 
-// FAQ 번역 원본은 초기 HTML에 두고, 초기화 후에는 같은 12개 항목을 재사용한다.
+// HTML의 초기 12개 항목을 언어 변경 후에도 재사용한다.
 let faqResources = null;
 
 function initFaqResources() {
     if (faqResources) return faqResources;
     const section = document.getElementById('home-faq-section');
     if (!section) return null;
-    const groups = Array.from(section.querySelectorAll('.home-resources__language'));
-    const container = groups.find(group => group.dataset.lang === 'ko');
+    const container = section.querySelector('.home-resources__language');
     if (!container) return null;
-    const translations = new Map(groups.map(group => [group.dataset.lang, {
-        lang: group.lang,
-        panels: Array.from(group.querySelectorAll('[data-resource-panel]')).map(panel => ({
-            name: panel.dataset.resourcePanel,
-            items: Array.from(panel.querySelectorAll('details')).map(item => ({
-                title: item.querySelector('summary > span').cloneNode(true),
-                body: item.querySelector('.ui-disclosure__body').cloneNode(true),
-            })),
-        })),
-    }]));
     const panels = Array.from(container.querySelectorAll('[data-resource-panel]'));
     const selected = document.getElementById('faq-radio-tips')?.checked ? 'tips' : 'faq';
     panels.forEach(panel => {
@@ -15277,10 +15454,8 @@ function initFaqResources() {
         radio?.setAttribute('aria-controls', panel.id);
         panel.hidden = panel.dataset.resourcePanel !== selected;
     });
-    // 번역을 보관한 뒤 중복 표시용 DOM만 제거한다. 실제 항목·summary·본문 노드는 유지한다.
-    groups.forEach(group => { if (group !== container) group.remove(); });
     container.classList.add('home-resources__language--live');
-    faqResources = { container, panels, translations, selected, language: 'ko', transition: null, disclosures: new Map() };
+    faqResources = { container, panels, selected, region: null, transition: null, disclosures: new Map() };
     panels.forEach(panel => panel.querySelectorAll('details').forEach(item => {
         item.querySelector('summary').addEventListener('click', event => {
             if (event.defaultPrevented || event.button > 0) return;
@@ -15357,27 +15532,21 @@ function toggleFaqDisclosure(state, item) {
     }, () => {});
 }
 
-function updateFaqLanguage(region) {
+function updateFaqLanguage(language, messages, region = language) {
     const state = initFaqResources();
-    if (!state) return;
-    const requested = region === 'ae' ? 'en' : region;
-    const language = state.translations.has(requested) ? requested : 'ko';
-    if (state.language === language) return;
+    if (!state || state.region === region) return;
     state.disclosures.forEach((_, item) => finishFaqDisclosure(state, item));
     finishFaqTransition(state);
-    const translation = state.translations.get(language);
-    translation.panels.forEach(source => {
-        const panel = state.panels.find(item => item.dataset.resourcePanel === source.name);
+    for (const panel of state.panels) {
         panel.querySelectorAll('details').forEach((item, index) => {
-            const content = source.items[index];
-            // open·초점 대상 summary·본문 컨테이너를 보존하고 번역된 인라인 내용만 교체한다.
-            item.querySelector('summary > span').replaceChildren(...Array.from(content.title.childNodes, node => node.cloneNode(true)));
-            item.querySelector('.ui-disclosure__body').replaceChildren(...Array.from(content.body.childNodes, node => node.cloneNode(true)));
+            const key = panel.dataset.resourcePanel + '.' + (index + 1);
+            item.querySelector('summary > span').textContent = messages[key + '.title'];
+            item.querySelector('.ui-disclosure__body').replaceChildren(YgoI18n.inline(messages[key + '.body']));
         });
-    });
-    state.container.lang = translation.lang;
+    }
+    state.container.lang = language;
     state.container.dataset.lang = language;
-    state.language = language;
+    state.region = region;
 }
 
 window.switchFaqTab = function(tabName) {

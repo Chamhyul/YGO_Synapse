@@ -16,7 +16,8 @@
         const show = text => {
             const render = () => {
                 const el = root.document.getElementById('discord-popup-status');
-                if (el) { el.textContent = text; el.closest('main').hidden = false; }
+                if (el) { el.textContent = text; el.closest('main').hidden = false;
+                    root.YgoI18n?.standalone?.then(() => { el.textContent = root.YgoI18n.label(text); }); }
             };
             if (root.document.readyState === 'loading') root.document.addEventListener('DOMContentLoaded', render, { once: true });
             else render();

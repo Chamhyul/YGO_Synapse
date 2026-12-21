@@ -18,6 +18,8 @@ function getOnboardingTarget(type, index = 0) {
 }
 
 // 화면에 표시할 예제만 준비한다. 보유 캐시, 폼 저장소, URL에는 쓰지 않는다.
+const tourMsg = globalThis.YgoI18n?.text ?? String.raw;
+const tourLabel = value => globalThis.YgoI18n?.label?.(value) ?? value;
 const ONBOARDING_STEPS = {
     home: [
         [null,'홈 한눈에 보기','홈에서 카드를 검색하고 보유 수량을 확인하세요. 카드를 등록하거나 옮길 때는 ‘카드 관리’, 전체 목록을 볼 때는 ‘보유 현황’을 이용하세요.'],
@@ -95,7 +97,7 @@ const ONBOARDING_STEPS = {
         ['#stock-rows .owned-card__toggle','수록번호 확인','‘푸른 눈의 백룡’ 옆의 ‘자세히’를 누르면 수록번호와 레어도별 수량이 표시됩니다.','detail'],
         ['#stock-rows .stock-printing button','판본별 카드 관리','‘패러렐(노멀) • 1장’ 버튼을 누르면 해당 판본만 다른 위치로 옮기거나 보유 목록에서 뺄 수 있습니다.','printing'],
         ['#stock-popup','일러스트별 수량','먼저 ‘목록’에서 일러스트와 수량을 확인하세요. 바인더에는 한글판 3rd 백룡이 1장 있습니다.','stock-list'],
-        ['#stock-popup','카드 이동','‘이동’을 선택하고 목적지와 수량을 지정하세요. 이대로 옮기면 ‘푸른 눈 덱’의 백룡이 3장에서 4장으로 늘어납니다.','stock-move'],
+        ['#stock-popup','카드 옮기기','‘이동’을 선택하고 목적지와 수량을 지정하세요. 이대로 옮기면 ‘푸른 눈 덱’의 백룡이 3장에서 4장으로 늘어납니다.','stock-move'],
         ['#stock-popup','카드 제거','옮기지 않고 보유 목록에서 빼려면 ‘제거’를 선택하세요. 바인더에서 1장을 빼도 덱의 3장은 그대로입니다.','stock-delete'],
         ['#location-more','위치 관리 메뉴','위치 이름 옆의 ‘더보기’를 누르면 수정, 일괄 이동, 위치 삭제 메뉴가 열립니다.','detail'],
         ['[data-location-action="edit"]','위치 수정','‘수정’을 선택하면 이름과 유형을 바꿀 수 있습니다.','menu'],
@@ -168,10 +170,11 @@ function mountOnboardingPage(page, undo, example) {
     function syncFieldLabels(box) {
         for (const label of box.querySelectorAll('.desktop-field-display > span')) {
             const input = label.parentNode.parentNode.querySelector('input');
-            if (input) label.textContent = input.value || input.placeholder;
+            if (input) label.textContent = input.value && input.dataset.field === 'qty' ? 'x' + input.value : input.value || input.placeholder;
         }
         for (const label of box.querySelectorAll('.card-info-field-value, .sheet-field-button')) {
-            label.textContent = label.previousElementSibling.value || label.previousElementSibling.placeholder;
+            const field = label.previousElementSibling;
+            label.textContent = field.value && field.dataset.field === 'qty' ? 'x' + field.value : field.value || field.placeholder;
         }
     }
     function owned(container, items, byLocation = false) {
@@ -200,8 +203,8 @@ function mountOnboardingPage(page, undo, example) {
         for (const {name,amount,isDeck} of places) {
             const item = find('#manage-location-card').content.firstElementChild.cloneNode(true);
             item.querySelector('h3').textContent = name;
-            item.querySelector('.location-kind').textContent = isDeck ? '덱' : '보관함';
-            item.querySelector('strong').textContent = amount;
+            item.querySelector('.location-kind').textContent = isDeck ? tourMsg`덱` : tourMsg`보관함`;
+            item.querySelector('strong').textContent = YgoI18n.quantity(amount);
             const icon = item.querySelector('i');
             icon.dataset.symbol = '채움';
             icon.textContent = isDeck ? 'playing_cards' : 'package_2';
@@ -209,7 +212,7 @@ function mountOnboardingPage(page, undo, example) {
             list.append(item);
         }
         find('#detail-title').textContent = binder.name;
-        find('#detail-kind').textContent = '보관함';
+        find('#detail-kind').textContent = tourMsg`보관함`;
         for (const button of detail.querySelectorAll('[data-kind]')) {
             const selected = button.dataset.kind === 'storage';
             button.setAttribute('aria-pressed',String(selected));
@@ -217,8 +220,8 @@ function mountOnboardingPage(page, undo, example) {
             button.classList.toggle('color-text-002',!selected);
             button.querySelector('i').classList.toggle('color-text-theme',selected);
         }
-        find('#detail-types').textContent = binder.kinds+'종';
-        find('#detail-count').textContent = binder.amount+'장';
+        find('#detail-types').textContent = YgoI18n.quantity(binder.kinds);
+        find('#detail-count').textContent = YgoI18n.quantity(binder.amount);
         find('#stock-empty').hidden = true;
         const stock = find('#stock-rows');
         stock.hidden = false;
@@ -260,7 +263,7 @@ function mountOnboardingPage(page, undo, example) {
             const destination = find('#stock-destination');
             destination.disabled = destination.parentElement.hidden = !moving;
             find('#stock-sheet-to').closest('.sheet-form-field').hidden = !moving;
-            find('#stock-confirm span').textContent = moving ? '이동' : '제거';
+            find('#stock-confirm span').textContent = moving ? tourMsg`이동` : tourMsg`제거`;
             find('#stock-confirm').classList.toggle('color-theme',moving);
             find('#stock-confirm').classList.toggle('color-danger',!moving);
         }
@@ -273,7 +276,7 @@ function mountOnboardingPage(page, undo, example) {
         const summary = detail.querySelector('.location-summary');
         const template = dialog.querySelector('form');
         template.remove();
-        const previewHome = document.createComment('위치 미리보기');
+        const previewHome = document.createComment(tourMsg`위치 미리보기`);
         preview.after(previewHome);
         undo.push(()=>previewHome.replaceWith(preview));
         let form;
@@ -287,7 +290,7 @@ function mountOnboardingPage(page, undo, example) {
             menu.hidden = !remove && phase !== 'menu';
             menu.dataset.overlaySize = remove ? 'small' : 'compact';
             menu.querySelector('.ui-overlay__body').hidden = remove;
-            find('#location-actions-title').textContent = remove ? '위치 삭제' : binder.name;
+            find('#location-actions-title').textContent = remove ? tourMsg`위치 삭제` : binder.name;
             sheet.hidden = !(mobile && active);
             dialog.open = !mobile && create;
             dialog.hidden = !dialog.open;
@@ -302,7 +305,7 @@ function mountOnboardingPage(page, undo, example) {
             form = template.cloneNode(true);
             const host = remove ? menu : mobile ? sheet : create ? dialog : header;
             host.append(form);
-            const title = create ? '추가하기' : bulk ? '일괄 이동' : '위치 수정';
+            const title = create ? tourMsg`추가하기` : bulk ? tourMsg`일괄 이동` : tourMsg`위치 수정`;
             find('#manage-location-dialog-title').textContent = title;
             find('#location-edit-title').textContent = title;
             const actions = form.querySelector('.manage-location-dialog__actions');
@@ -310,28 +313,28 @@ function mountOnboardingPage(page, undo, example) {
             const confirm = find('#confirm-location'), cancel = find('#cancel-location');
             const error = find('#manage-location-error'), description = find('#manage-location-dialog-description');
             field.hidden = remove || merge;
-            field.querySelector('label').textContent = bulk ? '이동할 위치' : '위치 이름';
-            name.value = bulk || merge ? deck.name : create ? '새 바인더' : binder.name;
+            field.querySelector('label').textContent = bulk ? tourMsg`이동할 위치` : tourMsg`위치 이름`;
+            name.value = bulk || merge ? deck.name : create ? tourMsg`새 바인더` : binder.name;
             name.disabled = false;
             syncFieldLabels(field);
             description.hidden = !remove;
-            description.textContent = '‘'+binder.name+'’ 위치와 이곳에 보관된 카드 '+binder.amount+'장의 기록을 삭제합니다. 삭제한 기록은 복구할 수 없습니다.';
+            description.textContent = tourMsg`‘${binder.name}’ 위치와 보유 기록(${YgoI18n.quantity(binder.amount)})을 삭제합니다. 삭제한 기록은 복구할 수 없습니다.`;
             error.hidden = !merge;
-            error.textContent = merge ? deck.name+'에 통합됩니다.\n확인을 한 번 더 누르세요.' : '';
+            error.textContent = merge ? tourMsg`${deck.name}에 통합됩니다.\n확인을 한 번 더 누르세요.` : '';
             enable(confirm);
-            confirm.textContent = remove ? '삭제' : create ? '추가' : bulk ? '일괄 이동' : merge ? '통합 확인' : '완료';
-            cancel.textContent = '취소';
+            confirm.textContent = remove ? tourMsg`삭제` : create ? tourMsg`추가` : bulk ? tourMsg`일괄 이동` : merge ? tourMsg`통합 확인` : tourMsg`완료`;
+            cancel.textContent = tourMsg`취소`;
             confirm.classList.toggle('color-theme',!remove && !inline);
             confirm.classList.toggle('color-danger',remove);
             actions.classList.toggle('ui-overlay__footer',!inline);
             if (remove) return;
             if (bulk) {
-                find('#move-from-kind').textContent = '보관함';
+                find('#move-from-kind').textContent = tourMsg`보관함`;
                 find('#move-to-kind').hidden = preview.querySelector('.location-move-arrow').hidden = false;
-                find('#move-to-kind').textContent = '덱';
+                find('#move-to-kind').textContent = tourMsg`덱`;
                 const types = new Set([...binder.entries,...deck.entries].map(row=>row[6])).size;
-                find('#move-types').textContent = types+'종 (+'+(types-deck.kinds)+')';
-                find('#move-amount').textContent = (deck.amount+binder.amount)+'장 (+'+binder.amount+')';
+                find('#move-types').textContent = YgoI18n.quantity(types)+' (+'+(types-deck.kinds)+')';
+                find('#move-amount').textContent = YgoI18n.quantity(deck.amount+binder.amount)+' (+'+binder.amount+')';
             }
             if (mobile) {
                 sheet.classList.toggle('is-moving',bulk);
@@ -395,7 +398,7 @@ function mountOnboardingPage(page, undo, example) {
             if (mobile) {
                 shell.hidden = viewport.hidden = index < 0;
                 shell.classList.toggle('active',index >= 0);
-                find('#registration-lookup-title').textContent = ['사진 등록','팩 검색','덱코드'][index] || '';
+                find('#registration-lookup-title').textContent = [tourMsg`사진 등록`,tourMsg`팩 검색`,tourMsg`덱코드`][index] || '';
             } else {
                 shell.classList.toggle('is-expanded',index >= 0);
                 viewport.parentElement.classList.toggle('color-surface-002',index >= 0);
@@ -411,7 +414,7 @@ function mountOnboardingPage(page, undo, example) {
             const content = mobile ? pane : pane.firstElementChild;
             if (phase === 'photo') {
                 content.classList.add('photo-card-ui','onboarding-candidates');
-                content.innerHTML = '<div class="photo-candidate-content"><div class="photo-candidate-heading">카드 후보</div><div class="photo-editor-content"></div></div><footer class="ui-overlay__footer"><button class="ui-button color-theme shape-capsule">추가</button></footer>';
+                content.innerHTML = '<div class="photo-candidate-content"><div class="photo-candidate-heading">' + tourMsg`카드 후보` + '</div><div class="photo-editor-content"></div></div><footer class="ui-overlay__footer"><button class="ui-button color-theme shape-capsule">' + tourMsg`추가` + '</button></footer>';
                 for (const [i,row] of binder.entries.slice(0,2).entries()) {
                     const candidate = document.createElement('div');
                     candidate.className = 'photo-candidate-row';
@@ -427,7 +430,9 @@ function mountOnboardingPage(page, undo, example) {
                     content.querySelector('.photo-editor-content').append(candidate);
                 }
             } else {
-                content.append(find('#registration-lookup-controls').content.cloneNode(true));
+                const fields = find('#registration-lookup-controls').content.cloneNode(true);
+                globalThis.YgoI18n?.bindMarkup?.(fields)();
+                content.append(fields);
                 const form = content.querySelector('[data-registration-lookup="'+phase+'"]');
                 content.querySelectorAll('form').forEach(node=>{if(node!==form)node.remove();});
                 form.hidden = false;
@@ -439,8 +444,8 @@ function mountOnboardingPage(page, undo, example) {
                 if (phase === 'pack') {
                     const detail = content.querySelector('.registration-lookup__pack-detail');
                     detail.hidden = detail.parentElement.hidden = false;
-                    detail.querySelector('dd').textContent = '한국';
-                    detail.querySelector('dd:last-child span:last-child').textContent = printing.reportedCardCount+'장';
+                    detail.querySelector('dd').textContent = tourMsg`한국`;
+                    detail.querySelector('dd:last-child span:last-child').textContent = YgoI18n.quantity(printing.reportedCardCount);
                     if (mobile) {
                         input.hidden = true;
                         const trigger = form.querySelector('[data-pack-trigger]') || form.querySelector('.registration-lookup__pack-trigger');
@@ -493,7 +498,7 @@ function mountOnboardingPage(page, undo, example) {
             find('#sheet-prev-btn').disabled = true;
             find('#sheet-prev-btn').classList.add('disabled');
             find('#sheet-next-btn i').textContent = 'add';
-            find('#sheet-next-btn').setAttribute('aria-label','입력란 추가');
+            find('#sheet-next-btn').setAttribute('aria-label',tourMsg`입력란 추가`);
             const fields = card.querySelector('.mobile-card-fields');
             fields.hidden = false;
             find('#sheet-fields-container').replaceChildren(fields);
@@ -530,27 +535,27 @@ function mountOnboardingPage(page, undo, example) {
     if (page === 'inventory') {
         replace('#inventory-mode-forms');
         replace('#app-page-inventory .ui-segment');
-        find('#inv-total-cards').textContent = String(total);
-        find('#inv-kind-cards').textContent = String(kinds);
-        renderDashboardStatList('inv-location-stats',places.map(p=>[p.name,p.kinds]),'종');
-        renderDashboardStatList('inv-rarity-stats',[...rarities].sort(([a],[b])=>compareRarity(b,a)),'장');
+        find('#inv-total-cards').textContent = YgoI18n.quantity(total);
+        find('#inv-kind-cards').textContent = YgoI18n.quantity(kinds);
+        renderDashboardStatList('inv-location-stats',places.map(p=>[p.name,p.kinds]));
+        renderDashboardStatList('inv-rarity-stats',[...rarities].sort(([a],[b])=>compareRarity(b,a)));
         find('#grid-status-area').hidden = true;
         const grid = {allData:rows, displayLimit:rows.length};
         const filter = panel(mobile ? '#mobile-grid-filter-sheet' : '#inventory-filter-popup');
         filter.replaceChildren();
         const header = document.createElement('header');
         header.className = 'ui-overlay__header';
-        header.innerHTML = '<h2 class="color-text-000">카드 이름</h2><div class="ui-overlay__header"><button class="ui-button ui-button--text color-text-001"><i class="material-icons">refresh</i></button><button class="ui-button ui-button--text color-text-001"><i class="material-icons">close</i></button></div>';
+        header.innerHTML = '<h2 class="color-text-000">' + tourMsg`카드 이름` + '</h2><div class="ui-overlay__header"><button class="ui-button ui-button--text color-text-001"><i class="material-icons">refresh</i></button><button class="ui-button ui-button--text color-text-001"><i class="material-icons">close</i></button></div>';
         header.lastElementChild.prepend(FilterEditor.sortButton('desc',()=>{}));
         const body = document.createElement('div');
         body.className = 'ui-overlay__body';
         body.innerHTML = '<div class="catalog-filter-editor__body"></div>';
         const footer = document.createElement('footer');
         footer.className = 'ui-overlay__footer';
-        footer.innerHTML = '<button class="ui-button color-theme shape-capsule">적용</button>';
+        footer.innerHTML = '<button class="ui-button color-theme shape-capsule">' + tourMsg`적용` + '</button>';
         filter.append(header,body,footer);
         const options = binder.entries.map(([name])=>({label:name,value:name}));
-        FilterEditor.render({form:body.firstElementChild,key:'name',definition:{label:'카드 이름',options},
+        FilterEditor.render({form:body.firstElementChild,key:'name',definition:{label:tourMsg`카드 이름`,options},
             drafts:{name:[blueEyes[0][0]]},mobile,scope:'inventory',sort:'desc',errorId:filter.id});
         return (phase,target) => {
             filter.hidden = phase !== 'filter';
@@ -576,7 +581,7 @@ function mountOnboardingPage(page, undo, example) {
         find('#total-cards').textContent = String(total);
         find('#kind-cards').textContent = String(kinds);
         const input = replace('#card-search');
-        input.value = '푸른 눈';
+        input.value = tourMsg`푸른 눈`;
         let wrapper, dropdown, mobileSearch;
         return (phase,target) => {
             if (phase === 'suggest' && !dropdown) {
@@ -591,7 +596,7 @@ function mountOnboardingPage(page, undo, example) {
                 }
                 const option = document.createElement('li');
                 option.className = 'text-suggest color-type004';
-                option.innerHTML = '<span class="color-text-theme"><span class="text-match color-text-000">푸른 눈</span>의 백룡</span>';
+                option.innerHTML = '<span class="color-text-theme"><span class="text-match color-text-000">' + tourMsg`푸른 눈` + '</span>' + tourMsg`의 백룡` + '</span>';
                 dropdown.replaceChildren(option);
             }
             if (dropdown) {
@@ -616,14 +621,14 @@ function mountOnboardingPage(page, undo, example) {
         original.after(mount);
         original.classList.add('onboarding-original');
         undo.push(()=>{ mount.remove(); original.classList.remove('onboarding-original'); });
-        const query = '푸른 눈';
+        const query = tourMsg`푸른 눈`;
         replace('#card-search').value = query;
         const state = {query, items:binder.entries.filter(row=>row[0].includes(query))
             .map(r=>({name:r[0],number:r[1],cid:r[6]}))};
         ensureCatalogFilterState(state);
         const view = buildCatalogView(state,mount);
-        view.total.textContent = '총 '+state.items.length+'장';
-        view.sizeLabel.textContent = '20개씩 보기';
+        view.total.textContent = tourMsg`총 ${state.items.length}장`;
+        view.sizeLabel.textContent = tourMsg`20개씩 보기`;
         view.pager.hidden = view.empty.hidden = true;
         updateCatalogChips(state,view);
         updateCatalogRows(state,view,state.items,rows);
@@ -632,8 +637,8 @@ function mountOnboardingPage(page, undo, example) {
         detail.innerHTML = '<header class="search-card__name"><h2 class="search-card__title color-text-000"></h2></header><div class="search-card__info border-basic shape-rounded002"><table class="search-card__table search-card__table--monster color-text-000"></table></div>';
         detail.querySelector('h2').textContent = example.card.name;
         const table = detail.querySelector('table');
-        for (const stats of [[['속성','빛'],['종족','드래곤족'],['레벨','★ 8']],
-            [['공격력','3000'],['수비력','2500'],['펜듈럼','-']]]) {
+        for (const stats of [[[tourMsg`속성`,tourMsg`빛`],[tourMsg`종족`,tourMsg`드래곤족`],[tourMsg`레벨`,'★ 8']],
+            [[tourMsg`공격력`,'3000'],[tourMsg`수비력`,'2500'],[tourMsg`펜듈럼`,'-']]]) {
             const row = table.insertRow();
             for (const [label,value] of stats) {
                 const th = document.createElement('th');
@@ -874,16 +879,16 @@ const OnboardingManager = (() => {
         tooltip.setAttribute('aria-describedby', 'onboarding-instruction');
         tooltip.innerHTML = `
             <div class="onboarding-tooltip-header">
-                <span class="color-text-theme onboarding-demo-label">예시 데이터 · 종료 시 자동 복원</span>
+                <span class="color-text-theme onboarding-demo-label">${tourMsg`예시 데이터 · 종료 시 자동 복원`}</span>
                 <span class="onboarding-step-counter color-surface-002 color-text-001 shape-capsule"></span>
             </div>
             <h2 id="onboarding-title" class="onboarding-tooltip-title color-text-000" tabindex="-1"></h2>
             <p id="onboarding-instruction" class="onboarding-tooltip-content color-text-001"></p>
             <div class="onboarding-tooltip-footer">
-                <button type="button" class="onboarding-btn-skip ui-button ui-button--text color-text-001">건너뛰기</button>
+                <button type="button" class="onboarding-btn-skip ui-button ui-button--text color-text-001">${tourMsg`건너뛰기`}</button>
                 <div class="onboarding-btn-group">
-                    <button type="button" class="onboarding-btn-prev ui-button color-type001 border-basic shape-rounded002 color-disabled">이전</button>
-                    <button type="button" class="onboarding-btn-next ui-button color-theme shape-rounded002">다음</button>
+                    <button type="button" class="onboarding-btn-prev ui-button color-type001 border-basic shape-rounded002 color-disabled">${tourMsg`이전`}</button>
+                    <button type="button" class="onboarding-btn-next ui-button color-theme shape-rounded002">${tourMsg`다음`}</button>
                 </div>
             </div>`;
         tooltip.querySelector('.onboarding-btn-skip').onclick = () => stop(Boolean(owner));
@@ -935,13 +940,13 @@ const OnboardingManager = (() => {
             pairedField = null;
             if (Array.isArray(element)) [target,pairedField] = element;
             else target = overview ? null : element || document.querySelector(selector);
-            if (!overview && !target) throw Error('안내 대상을 찾지 못했습니다.');
+            if (!overview && !target) throw Error(tourMsg`안내 대상을 찾지 못했습니다.`);
             if (target?.matches('.app-navi-item--sidebar')) target.classList.add('onboarding-hover');
-            tooltip.querySelector('h2').textContent = title;
-            tooltip.querySelector('.onboarding-tooltip-content').textContent = content;
+            tooltip.querySelector('h2').textContent = tourLabel(title);
+            tooltip.querySelector('.onboarding-tooltip-content').textContent = tourLabel(content);
             tooltip.querySelector('.onboarding-step-counter').textContent = (index+1) + ' / ' + steps.length;
             tooltip.querySelector('.onboarding-btn-prev').disabled = !index;
-            tooltip.querySelector('.onboarding-btn-next').textContent = index+1===steps.length ? '완료' : '다음';
+            tooltip.querySelector('.onboarding-btn-next').textContent = index+1===steps.length ? tourMsg`완료` : tourMsg`다음`;
             tooltip.classList.toggle('onboarding-overview',overview);
             overlay.classList.toggle('onboarding-overview',overview);
             tooltip.scrollTop = 0;
@@ -1031,15 +1036,16 @@ const OnboardingManager = (() => {
         if (!UserStore.isUserDataSyncDone || UIStore.mode !== page || !Object.hasOwn(ONBOARDING_STEPS,page)) return;
         if (!force && (pending || isActive || isPageDone(page) || document.activeElement?.matches('input:not([type=radio]):not([type=checkbox]), textarea, [contenteditable="true"]'))) return;
         if (document.querySelector('.modal:not([hidden]).open, #location-actions:not([hidden]), #stock-popup:not([hidden]), #location-detail .is-editing, #location-detail .is-moving, dialog[open], .ui-overlay__panel:not([hidden])[aria-modal="true"], #location-edit-sheet:not([hidden]), #location-input-overlay:not([hidden]), #mobile-entry-bottom-sheet:not([hidden]), #mobile-search-overlay:not([hidden])')) return;
-        if (!sample || sample.page !== page) {
+        if (!sample || sample.page !== page || sample.lang !== document.documentElement.lang) {
             const request = {owner:userId()};
             pending = request;
             try {
                 const {createDemo} = await import('./demo/session.js');
-                const demo = await createDemo();
+                const demo = await createDemo({ tour: true });
                 if (pending !== request || request.owner !== userId()) return;
                 sample = onboardingExample(demo.request('bootstrap'));
                 sample.page = page;
+                sample.lang = document.documentElement.lang;
                 sample.cards = demo.cards;
                 sample.card = demo.cards.find(card => card.cid === '4007');
                 if (['add','move','discard'].includes(page)) {
@@ -1081,12 +1087,12 @@ const OnboardingManager = (() => {
         steps = ONBOARDING_STEPS[page];
         if (!owner && page === 'home') {
             steps = steps.map(step => step[0] === '#auth-capsule-btn'
-                ? [step[0],'로그인','로그인하면 보유 카드를 저장하고 다른 기기에서도 확인할 수 있습니다.'] : step);
+                ? [step[0],tourMsg`로그인`,tourMsg`로그인하면 보유 카드를 저장하고 다른 기기에서도 확인할 수 있습니다.`] : step);
         }
         if (sample.result) {
             const [binderCount,deckCount] = sample.result.counts;
             steps = steps.map(step => step[3] !== 'result' ? step : [
-                step[0],step[1],step[2]+' 현재 ‘컬렉션 바인더’에 '+binderCount+'장, ‘푸른 눈 덱’에 '+deckCount+'장이 있습니다.',step[3]
+                step[0],step[1],tourLabel(step[2]) + ' ' + tourMsg`현재 ‘컬렉션 바인더’에 ${binderCount}장, ‘푸른 눈 덱’에 ${deckCount}장이 있습니다.`,step[3]
             ]);
         }
         previousScroll = [window.scrollX,window.scrollY];

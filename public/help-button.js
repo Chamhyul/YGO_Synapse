@@ -9,11 +9,11 @@ function createHelpButton(mode, { button = document.createElement('button'), ico
     button.appendChild(icon);
     if (!iconOnly) {
         const label = document.createElement('span');
-        label.textContent = '사용법';
+        label.textContent = globalThis.YgoI18n?.value(label, 'common.help') ?? '사용법';
         button.appendChild(label);
     }
     if (mode === 'search') {
-        button.setAttribute('aria-label', '카드 검색 사용법');
+        button.setAttribute('aria-label', globalThis.YgoI18n?.value(button, 'common.searchHelp', 'aria-label') ?? '카드 검색 사용법');
         if (!iconOnly) button.classList.add('search-detail-help');
     }
     if (!preview) {

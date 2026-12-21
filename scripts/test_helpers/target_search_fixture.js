@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { uiLanguage } = require('../../public/i18n/locales');
 
 const source = fs.readFileSync(path.join(__dirname, '../../public/script.js'), 'utf8');
 
@@ -61,21 +62,22 @@ function fixture() {
     const context = vm.createContext({
         document,
         searchSequence: 0, lastSearchState: null, region: 'ko',
-        getRegionLocIdx: () => context.region === 'ko' ? 0 : 4,
-        UIStore: { get currentRegion() { return context.region; } },
+        UIStore: { get currentRegion() { return context.region; }, get uiLanguage() { return uiLanguage(context.region); } },
         normalizeStr: value => String(value).replace(/\s+/g, '').toLowerCase(),
-        DECODE_ATTR: { 0: { 0: '빛' }, 4: { 0: 'LIGHT' } },
-        DECODE_SPECIES: { 0: { 0: '드래곤족' }, 4: { 0: 'Dragon' } },
-        DECODE_ETC: { 0: { 0: '일반', 5: '엑시즈', 6: '펜듈럼', 13: '링크', 15: '일반 마법', 21: '일반 함정' },
-            4: { 0: 'Normal', 5: 'Xyz', 6: 'Pendulum', 13: 'Link' } },
-        DECODE_KIND: ['몬스터', '마법', '함정'],
+        YgoI18n: {
+            value: () => undefined,
+            label(key) {
+                const language = uiLanguage(context.region);
+                return language === 'ko' ? key : require('../../public/i18n/messages/' + language + '/interface.json')[key] ?? key;
+            }
+        },
         findCidByNameOrNo: () => '100', getInventoryRowsByCidOrName: () => [],
         ClientCache: { registerCid() {} },
         SearchIllustrations: { mount() {} }, M: { Tooltip: { init() {} } },
         renderOwnedCardsToContainer() {}, updateSearchHash() {}, console,
     });
     const load = (from, to) => vm.runInContext(source.slice(source.indexOf(from), source.indexOf(to)), context);
-    load('function getCardLanguageKeys(', 'function findCidByNameOrNo(');
+    load('const DECODE_ATTR =', 'function findCidByNameOrNo(');
     load('function updateMemoryDecodedElements(', 'function getInventoryRowsByCidOrName(');
     vm.runInContext(fs.readFileSync(require.resolve('../../public/help-button.js'), 'utf8'), context);
     load('async function renderTargetByCid(', 'function renderOwnedCardsToContainer(');

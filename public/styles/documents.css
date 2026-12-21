@@ -64,7 +64,7 @@ html.is-mobile-device .document-view__content {padding-inline:20px;overflow:visi
   html:not(.is-mobile-device) [data-document-mode="list"] .document-view__list {transition:none;}
 }
 
-[data-notice-page] {margin:24px;}
+[data-notice-page] {margin:24px;width:auto;}
 [data-notice-page] .document-view {max-width:850px;margin:auto;min-height:0;}
 [data-notice-page] .document-view__content {overflow:visible;}
 

@@ -1,0 +1,29 @@
+{
+  "home.title": "YGO Synapse — Yu-Gi-Oh! Card Manager",
+  "home.intro": "About YGO Synapse",
+  "home.about": "Track your Yu-Gi-Oh! {game} collection.",
+  "home.description": "See which cards you own, how many you have, and where you keep them.",
+  "home.landing": "How it works",
+  "home.data": "We only use your data to run YGO Synapse. We don’t share it with third parties.",
+  "home.policyBefore": "See our ",
+  "home.policyAfter": ".",
+  "home.signIn": "Manage your collection",
+  "home.add": "Add cards by name or number.",
+  "home.pack": "Add entire sets.",
+  "home.deck": "Import decks from NEURON.",
+  "home.storage": "Move cards between boxes and decks.",
+  "home.dashboard": "View collection stats.",
+  "home.export": "Export to CSV.",
+  "home.login": "Sign in",
+  "home.summary": "Your collection",
+  "home.total": "Total cards",
+  "home.kinds": "Unique cards",
+  "home.resources": "FAQ and storage tips",
+  "home.resourceType": "Help topics",
+  "home.faq": "FAQ",
+  "home.tips": "Storage tips",
+  "home.cardCount": {
+    "one": "{count} card",
+    "other": "{count} cards"
+  }
+}

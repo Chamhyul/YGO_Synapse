@@ -35,11 +35,11 @@ function fixture({ reduced = false } = {}) {
   function content(text) {
     return {
       childNodes: [{ text, cloneNode() { return { ...this }; } }],
-      cloneNode() { return content(this.childNodes[0].text); },
+      set textContent(text) { this.childNodes = [{ text }]; },
       replaceChildren(...children) { this.childNodes = children; },
     };
   }
-  const groups = ['ko', 'en', 'ja', 'cn', 'de', 'fr', 'it', 'es', 'pt'].map(lang => {
+  const groups = ['ko'].map(lang => {
     const panels = ['faq', 'tips'].map(kind => {
       const items = Array.from({ length: 6 }, (_, i) => {
         const title = content(`${lang}/${kind}/${i}/title`);
@@ -58,15 +58,26 @@ function fixture({ reduced = false } = {}) {
       remove() { this.removed = true; } });
   });
   const radios = { 'faq-radio-faq': node({ checked: true }), 'faq-radio-tips': node({ checked: false }) };
-  document.getElementById = id => id === 'home-faq-section' ? { querySelectorAll: () => groups } : radios[id];
+  document.getElementById = id => id === 'home-faq-section' ? { querySelector: () => groups[0] } : radios[id];
   const context = { window: { matchMedia: () => ({ matches: reduced }) }, document,
     ResizeObserver: class { constructor(callback) { resized = callback; } observe() {} } };
   vm.runInNewContext(source.slice(start), context);
-  context.updateFaqLanguage('ko');
+  const locales = require('../public/i18n/locales.js');
+  context.YgoI18n = { inline: text => ({ text }) };
+  function setLanguage(region) {
+    const code = locales.resolve(region);
+    const lang = code === 'ae' ? 'en' : code;
+    const messages = {};
+    for (const panel of ['faq','tips']) for (let i = 0; i < 6; i++) {
+      for (const field of ['title','body']) messages[panel+'.'+(i+1)+'.'+field] = lang+'/'+panel+'/'+i+'/'+field;
+    }
+    context.updateFaqLanguage(locales.regions[code][0], messages);
+  }
+  setLanguage('ko');
   return { groups, radios, animations, document, resize: () => resized(),
     container: groups[0], panels: groups[0].panels,
     toggle: item => context.toggleFaqDisclosure(context.initFaqResources(), item),
-    setLanguage: context.updateFaqLanguage, switchTab: context.window.switchFaqTab };
+    setLanguage, switchTab: context.window.switchFaqTab };
 }
 const settle = async animations => {
   animations.forEach(animation => animation.finish());

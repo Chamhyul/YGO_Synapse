@@ -111,7 +111,10 @@ for (const mobile of [false, true]) test(`등록 선택은 새 수록번호 자�
             container.className = `${device}-info-card`;
             container.dataset.index = '0';
             await AppBackend.request('getCardsMetaBatch', {}, { cids: [otherCard.cid] });
-            selectRegion('ae', '아시아');
+            window.YgoLocales = { regions: { ae: ['en', 'Asia'] } };
+            window.YgoI18n = { prepare: async () => ({ locale: 'en', translator: { locale: 'en' } }), apply() {} };
+            await selectRegion('ae');
+            if (UIStore.currentRegion !== 'ae') throw new Error('지역 변경 실패');
             const after = JSON.parse(container.dataset.cardData).registrationSelection;
             container.insertAdjacentHTML('beforeend', '<input data-field="name"><input data-field="loc" value="합성 보관함"><input data-field="qty" value="1">');
             container.querySelector('[data-field="name"]').value = languageCard.name;

@@ -1,6 +1,8 @@
 /* 검색의 적용 상태·메타데이터 판정. 화면/모달 및 원본 저장값에 의존하지 않는다. */
 const CatalogFilters = (() => {
-    const choices = (ids, labels, codes = ids.map((_, index) => index)) => ids.map((value, index) => ({ value, label: labels[index], code: codes[index] }));
+    const msg = globalThis.YgoI18n?.text ?? String.raw;
+
+    const choices = (ids, labels, codes = ids.map((_, index) => index)) => ids.map((value, index) => ({ value, get label() { return globalThis.YgoI18n?.label?.(labels[index]) ?? labels[index]; }, code: codes[index] }));
     const kinds = choices(['monster', 'spell', 'trap'], ['몬스터', '마법', '함정']);
     const properties = {
         monster: choices(['normal', 'effect', 'ritual', 'fusion', 'synchro', 'xyz', 'pendulum', 'link', 'toon', 'spirit', 'union', 'gemini', 'tuner', 'flip', 'special'],
@@ -15,17 +17,17 @@ const CatalogFilters = (() => {
         ['마법사족', '드래곤족', '언데드족', '전사족', '야수전사족', '야수족', '비행야수족', '악마족', '천사족', '곤충족', '공룡족', '파충류족', '어류족', '해룡족', '물족', '화염족', '번개족', '암석족', '식물족', '기계족', '사이킥족', '환룡족', '사이버스족', '환상마족', '환신야수족', '창조신족'],
         [17, 0, 1, 14, 11, 10, 15, 2, 16, 9, 8, 19, 7, 4, 13, 3, 18, 5, 12, 6, 22, 23, 24, 25, 21, 20]);
     const definitions = {
-        target: { label: '검색 대상', options: choices(['name', 'number'], ['이름', '번호']) },
-        kind: { label: '종류', options: kinds },
-        monster: { label: '몬스터 유형', options: properties.monster, characteristic: true, kind: 'monster' },
-        spell: { label: '마법 유형', options: properties.spell, characteristic: true, kind: 'spell' },
-        trap: { label: '함정 유형', options: properties.trap, characteristic: true, kind: 'trap' },
-        attribute: { label: '속성', options: attributes, kind: 'monster' },
-        race: { label: '종족', options: races, kind: 'monster' },
-        level: { label: '레벨 / 랭크 / 링크', numeric: 'exact', kind: 'monster' },
-        pendulum: { label: '펜듈럼', numeric: 'exact', kind: 'monster' },
-        attack: { label: '공격력', numeric: 'range', kind: 'monster' },
-        defense: { label: '수비력', numeric: 'range', kind: 'monster' }
+        target: { get label() { return msg`검색 대상`; }, options: choices(['name', 'number'], ['이름', '번호']) },
+        kind: { get label() { return msg`종류`; }, options: kinds },
+        monster: { get label() { return msg`몬스터 유형`; }, options: properties.monster, characteristic: true, kind: 'monster' },
+        spell: { get label() { return msg`마법 유형`; }, options: properties.spell, characteristic: true, kind: 'spell' },
+        trap: { get label() { return msg`함정 유형`; }, options: properties.trap, characteristic: true, kind: 'trap' },
+        attribute: { get label() { return msg`속성`; }, options: attributes, kind: 'monster' },
+        race: { get label() { return msg`종족`; }, options: races, kind: 'monster' },
+        level: { get label() { return msg`레벨 / 랭크 / 링크`; }, numeric: 'exact', kind: 'monster' },
+        pendulum: { get label() { return msg`펜듈럼`; }, numeric: 'exact', kind: 'monster' },
+        attack: { get label() { return msg`공격력`; }, numeric: 'range', kind: 'monster' },
+        defense: { get label() { return msg`수비력`; }, numeric: 'range', kind: 'monster' }
     };
     const keys = Object.keys(definitions);
     const clone = value => JSON.parse(JSON.stringify(value));
@@ -111,36 +113,36 @@ const CatalogFilters = (() => {
     }
     function validate(key, value) {
         const definition = definitions[key];
-        if (!definition) return { error: '알 수 없는 필터입니다.' };
+        if (!definition) return { error: msg`알 수 없는 필터입니다.` };
         if (!definition.numeric) {
             const values = definition.characteristic ? value.values : value;
-            if (!Array.isArray(values) || values.some(item => !definition.options.some(option => option.value === item))) return { error: '선택값을 확인해 주세요.' };
+            if (!Array.isArray(values) || values.some(item => !definition.options.some(option => option.value === item))) return { error: msg`선택값을 확인해 주세요.` };
             return { value: definition.characteristic ? { values: [...new Set(values)], operator: value.operator === 'and' ? 'and' : 'or' } : [...new Set(values)] };
         }
         const parse = input => {
             if (input === null || input === undefined || String(input).trim() === '') return { value: null };
-            if (!/^\d+$/.test(String(input).trim())) return { error: '0 이상의 정수를 입력해 주세요.' };
+            if (!/^\d+$/.test(String(input).trim())) return { error: msg`0 이상의 정수를 입력해 주세요.` };
             const number = Number(input);
-            if (!Number.isSafeInteger(number)) return { error: '정확히 표시할 수 있는 정수를 입력해 주세요.' };
+            if (!Number.isSafeInteger(number)) return { error: msg`정확히 표시할 수 있는 정수를 입력해 주세요.` };
             return { value: number };
         };
         if (definition.numeric === 'exact') {
             const parsed = parse(value);
             if (parsed.error) return parsed;
-            return parsed.value !== null && parsed.value > 13 ? { error: '0부터 13까지의 정수를 입력해 주세요.' } : parsed;
+            return parsed.value !== null && parsed.value > 13 ? { error: msg`0부터 13까지의 정수를 입력해 주세요.` } : parsed;
         }
         const from = parse(value.from), to = parse(value.to);
         if (from.error || to.error) return { error: from.error || to.error };
-        if (from.value !== null && to.value !== null && from.value > to.value) return { error: '시작값은 끝값보다 클 수 없습니다.' };
+        if (from.value !== null && to.value !== null && from.value > to.value) return { error: msg`시작값은 끝값보다 클 수 없습니다.` };
         return { value: { from: from.value, to: to.value } };
     }
     function summarize(filters, key) {
         const definition = definitions[key], value = filters[key];
-        if (definition.numeric === 'range') return !isActive(filters, key) ? '설정 없음' : `${value.from ?? '제한 없음'} ~ ${value.to ?? '제한 없음'}`;
-        if (definition.numeric) return value === null ? '설정 없음' : String(value);
+        if (definition.numeric === 'range') return !isActive(filters, key) ? msg`설정 없음` : `${value.from ?? msg`제한 없음`} ~ ${value.to ?? msg`제한 없음`}`;
+        if (definition.numeric) return value === null ? msg`설정 없음` : String(value);
         const values = definition.characteristic ? value.values : value;
-        const summary = !values.length ? (['target', 'kind'].includes(key) ? '전체' : '설정 없음')
-            : values.length === definition.options.length ? '전체'
+        const summary = !values.length ? (['target', 'kind'].includes(key) ? msg`전체` : msg`설정 없음`)
+            : values.length === definition.options.length ? msg`전체`
             : definition.options.filter(option => values.includes(option.value)).map(option => option.label).join(', ');
         return definition.characteristic ? `${value.operator.toUpperCase()}: ${summary}` : summary;
     }

@@ -1,8 +1,10 @@
 'use strict';
 
 // 소개 페이지의 테마, 데모 화면 캡처와 미리보기 탭을 동기화한다.
+const landingMsg = globalThis.YgoI18n?.text ?? String.raw;
 const themeButton = document.querySelector('#theme-theme-toggle-btn');
 const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+let previewRegion = '';
 const screenVersions = {
   desktop: { direct: 4, move: 4, discard: 4, dashboard: 3 },
   mobile: { direct: 4, dashboard: 3 },
@@ -16,17 +18,22 @@ function setTheme(dark) {
     return `/landing/screens/${kind}-${device}-${theme}.png?v=${version}`;
   };
   document.querySelectorAll('.hero-device image').forEach(image => {
-    const version = image.dataset.device === 'phone' ? '?v=2' : '';
-    image.setAttribute('href', `/landing/screens/hero-${image.dataset.device}-${theme}.png${version}`);
+    const device = image.dataset.device;
+    const suffix = previewRegion || (device === 'phone' ? '-ko' : '');
+    image.setAttribute('href', `/landing/screens/hero-${device}${suffix}-${theme}.png`);
   });
-  document.querySelectorAll('[data-screen]').forEach(picture => {
+  document.querySelectorAll('picture[data-screen]').forEach(picture => {
     picture.querySelector('source').srcset = screen(picture.dataset.mobileScreen || picture.dataset.screen, 'mobile');
     picture.querySelector('img').src = screen(picture.dataset.screen, 'desktop');
   });
   themeButton.setAttribute('aria-pressed', String(dark));
-  themeButton.setAttribute('aria-label', dark ? '라이트 모드로 전환' : '다크 모드로 전환');
+  themeButton.setAttribute('aria-label', dark ? landingMsg`라이트 모드로 전환` : landingMsg`다크 모드로 전환`);
   themeButton.querySelector('.material-icons').textContent = dark ? 'light_mode' : 'dark_mode';
 }
+globalThis.YgoI18n?.standalone?.then(region => {
+  previewRegion = region === 'ko' ? '' : '-' + region;
+  setTheme(document.documentElement.classList.contains('dark-mode'));
+});
 themeButton.addEventListener('click', () => { overridden = true; setTheme(!document.documentElement.classList.contains('dark-mode')); });
 systemTheme.addEventListener('change', event => { if (!overridden) setTheme(event.matches); });
 setTheme(systemTheme.matches);
@@ -81,7 +88,7 @@ radios.forEach(radio => {
     panels.forEach(panel => { panel.hidden = panel.dataset.managePanel !== radio.value; });
     const [label, hash] = destinations[radio.value];
     openMode.href = `https://ygo-synapse.web.app/${hash}`;
-    openMode.firstChild.textContent = `${label} 화면 열기 `;
+    openMode.firstChild.textContent = landingMsg`${globalThis.YgoI18n?.label?.(label) ?? label} 화면 열기` + ' ';
   });
 });
 

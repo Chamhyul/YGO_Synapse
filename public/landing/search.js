@@ -2,6 +2,7 @@
 
 // 소개 페이지에서는 공개 카드 목록과 이 브라우저의 최근 검색만 사용한다.
 (() => {
+  const msg = globalThis.YgoI18n?.text ?? String.raw;
   const byId = id => document.getElementById(id);
   const wrapper = byId('search-wrapper');
   const overlay = byId('mobile-search-overlay');
@@ -61,11 +62,12 @@
   }
 
   async function suggestions(query, signal) {
+    const region = await globalThis.YgoI18n?.standalone || 'ko';
     const index = window.YgoCardSuggestionIndex;
     let rows = await index?.lookup(query, undefined, 5, signal);
     signal.throwIfAborted();
     if (!rows) {
-      const params = new URLSearchParams({ q: query, locale: 'ko', after: '0', limit: '5', mode: 'autocomplete' });
+      const params = new URLSearchParams({ q: query, locale: region, after: '0', limit: '5', mode: 'autocomplete' });
       const { cards } = await json('/api/v2/search?' + params, signal);
       const candidates = cards.flatMap(card => ['name', 'number'].flatMap(type =>
         (type === 'name' ? card.matchedNames : card.matchedNumbers)?.map(value =>
@@ -77,7 +79,7 @@
       const id = String(row.cid);
       let card = cardCache.get(id);
       if (!card) {
-        const result = await json('/api/v2/cards/' + encodeURIComponent(id) + '?locale=ko', signal);
+        const result = await json('/api/v2/cards/' + encodeURIComponent(id) + '?locale=' + region, signal);
         card = result.card;
         if (cardCache.size >= 32) cardCache.delete(cardCache.keys().next().value);
         cardCache.set(id, card);
@@ -127,7 +129,7 @@
   }
 
   function label(parent, item, query) {
-    const kind = kinds[item.cardType];
+    const kind = globalThis.YgoI18n?.label?.(kinds[item.cardType]) ?? kinds[item.cardType];
     if (kind) {
       const tag = span(parent, 'ui-tag search-tag shape-rounded001 color-tint-neutral' + (kind.length === 2 ? ' search-tag--spaced' : ''));
       span(tag, '', kind);
@@ -209,7 +211,7 @@
           const remove = document.createElement('button');
           remove.type = 'button';
           remove.className = 'ui-button ui-button--text color-text-002 item-delete-btn';
-          remove.setAttribute('aria-label', item.value + ' 검색 기록 삭제');
+          remove.setAttribute('aria-label', item.value + ' · ' + msg`검색 기록 삭제`);
           remove.innerHTML = '<i class="material-icons" aria-hidden="true">close</i>';
           remove.addEventListener('click', event => {
             event.stopPropagation();
@@ -244,13 +246,13 @@
       const { signal } = pending;
       reset();
       const timer = setTimeout(() => {
-        if (!signal.aborted) render([], query, '검색 중입니다.');
+        if (!signal.aborted) render([], query, msg`검색 중입니다.`);
       }, 180);
       try {
         const result = await suggestions(query, signal);
-        if (!signal.aborted) render(result, query, '검색 결과가 없습니다.');
+        if (!signal.aborted) render(result, query, msg`검색 결과가 없습니다.`);
       } catch {
-        if (!signal.aborted) render([], query, '추천을 불러오지 못했습니다. 검색을 실행해 주세요.');
+        if (!signal.aborted) render([], query, msg`추천을 불러오지 못했습니다. 검색을 실행해 주세요.`);
       } finally { clearTimeout(timer); }
     }
     function submit() {

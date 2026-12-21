@@ -237,7 +237,7 @@ test('보유 상세는 같은 수록의 원문 표기를 합치고 동번호 다
     const entries = ['p1', 'p2'].map(key => view.entries.get(key));
     assert.equal(view.entries.size, 2);
     assert.deepEqual(entries.map(entry => entry.numberLabel.textContent), ['SET-001', 'SET-001']);
-    assert.deepEqual(entries.map(entry => entry.quantity.textContent), ['3장', '4장']);
+    assert.deepEqual(entries.map(entry => entry.quantity.textContent), ['x3', 'x4']);
     assert.notEqual(entries[0].button.getAttribute('aria-controls'), entries[1].button.getAttribute('aria-controls'));
     entries.forEach(entry => {
         assert.equal(entry.detail.children.length, 0);
@@ -259,7 +259,7 @@ test('요약 내부에 일러스트별·위치별 상세를 배치하고 실제 
         return { label: key === 'UR' ? '울트라 레어' : '노멀' };
     } });
     const entry = view.entries.get('SAMPLE-A');
-    assert.equal(entry.quantity.textContent, '10장');
+    assert.equal(entry.quantity.textContent, 'x10');
     assert.equal(entry.locations.getAttribute('aria-label'), '보관 위치');
     assert.equal(entry.detail.parentNode, entry.locations.parentNode, '상세는 요약 위치 목록과 같은 콘텐츠 영역 안에 배치');
     assert.equal(entry.detail.parentNode, entry.button.parentNode, '같은 콘텐츠 영역의 우측 펼침 버튼은 유지');
@@ -276,8 +276,8 @@ test('요약 내부에 일러스트별·위치별 상세를 배치하고 실제 
     const locationRows = groups.flatMap(group => group.querySelectorAll('.owned-card__location-row'));
     assert.deepEqual(locationRows.map(item => item.querySelector('.owned-card__location-chip').textContent), ['상자 A', '상자 B', '상자 A']);
     const chips = entry.detail.querySelectorAll('.owned-card__rarity-chip');
-    assert.deepEqual(chips.map(chip => chip.textContent), ['울트라 레어 • 5장', '노멀 • 4장', '노멀 • 1장']);
-    assert.equal(chips.reduce((sum, chip) => sum + Number(chip.textContent.match(/• (\d+)장$/)[1]), 0), 10);
+    assert.deepEqual(chips.map(chip => chip.textContent), ['울트라 레어 • x5', '노멀 • x4', '노멀 • x1']);
+    assert.equal(chips.reduce((sum, chip) => sum + Number(chip.textContent.match(/• x(\d+)$/)[1]), 0), 10);
     assert.ok(chips.every(chip => chip.classList.contains('ui-chip') && chip.classList.contains('color-tint-theme')));
     assert.ok(locationRows.every(item => {
         const chip = item.querySelector('.owned-card__location-chip');
@@ -298,7 +298,7 @@ test('번호·위치·일러스트·번역 레어도의 HTML은 DOM 삽입 대�
     assert.equal(entry.locations.querySelector('.ui-chip').textContent, value);
     entry.button.click();
     assert.equal(entry.detail.querySelector('.owned-card__location-chip').textContent, value);
-    assert.equal(entry.detail.querySelector('.owned-card__rarity-chip').textContent, `${value} • 2장`);
+    assert.equal(entry.detail.querySelector('.owned-card__rarity-chip').textContent, `${value} • x2`);
     assert.ok(f.container.querySelectorAll('img').every(image => image.classList.contains('owned-card__image')));
     assert.equal(entry.detail.querySelector('.tooltipped'), null);
 });
@@ -333,9 +333,9 @@ test('같은 카드 재렌더는 펼침·동일 버튼·키보드 초점을 유�
     assert.equal(view.entries.get('SAMPLE-B'), entry);
     assert.equal(f.document.activeElement, entry.button);
     assert.equal(entry.button.getAttribute('aria-expanded'), 'true');
-    assert.equal(entry.quantity.textContent, '8장');
+    assert.equal(entry.quantity.textContent, 'x8');
     assert.equal(entry.locations.querySelector('.ui-chip').textContent, '새 위치');
-    assert.equal(entry.detail.querySelector('.owned-card__rarity-chip').textContent, 'Ultra Rare • 8장');
+    assert.equal(entry.detail.querySelector('.owned-card__rarity-chip').textContent, 'Ultra Rare • x8');
     assert.equal(entry.locations.hidden, true, '열린 상태에서 갱신해도 요약 위치 칩은 숨김');
     assert.equal(entry.detail.hidden, false);
     assert.equal(entry.detail.inert, false);
@@ -523,7 +523,7 @@ test('외부 코드가 컨테이너를 비운 뒤에도 분리된 옛 목록을 
     const next = after.entries.get('SAMPLE-A');
     assert.notEqual(before, after);
     assert.equal(after.list.parentNode, f.container);
-    assert.equal(next.quantity.textContent, '7장');
+    assert.equal(next.quantity.textContent, 'x7');
     assert.equal(next.locations.querySelectorAll('.ui-chip').length, 1);
     assert.equal(next.locations.querySelector('.ui-chip').textContent, '위치 미지정');
     assert.equal(next.button.getAttribute('aria-expanded'), 'false');
@@ -595,8 +595,8 @@ test('조회 함수가 없고 레어도·위치가 비어 있어도 상세의 �
     entry.button.click();
     await settleImages();
     assert.equal(entry.detail.querySelector('.owned-card__location-chip').textContent, '위치 미지정');
-    assert.equal(entry.detail.querySelector('.owned-card__rarity-chip').textContent, '레어도 미지정 • 3장');
-    assert.equal(entry.quantity.textContent, '3장');
+    assert.equal(entry.detail.querySelector('.owned-card__rarity-chip').textContent, '레어도 미지정 • x3');
+    assert.equal(entry.quantity.textContent, 'x3');
     assert.equal(entry.detail.querySelector('.owned-card__image-status').textContent, '이미지 없음');
     assert.equal(entry.detail.querySelector('.owned-card__image').hidden, true);
 });
@@ -683,10 +683,10 @@ test('표시 언어 갱신은 열린 상세와 닫힌 요약의 표시 상태를
     assert.equal(closed.locations.hidden, false);
     assert.equal(closed.detail.hidden, true);
     assert.equal(closed.button.getAttribute('aria-expanded'), 'false');
-    assert.equal(open.detail.querySelector('.owned-card__rarity-chip').textContent, '시크릿 레어 • 2장');
+    assert.equal(open.detail.querySelector('.owned-card__rarity-chip').textContent, '시크릿 레어 • x2');
     assert.equal(closed.detail.children.length, 0);
     closed.button.click();
-    assert.equal(closed.detail.querySelector('.owned-card__rarity-chip').textContent, '시크릿 레어 • 3장');
+    assert.equal(closed.detail.querySelector('.owned-card__rarity-chip').textContent, '시크릿 레어 • x3');
     open.button.click();
     f.flush();
     assert.equal(open.locations.hidden, false);
@@ -814,7 +814,7 @@ test('갱신·삭제·계정 전환·외부 목록 교체는 진행 중 높이 �
         if (operation === 'refresh') {
             assert.equal(entry.detail.hidden, false);
             assert.equal(entry.locations.hidden, true);
-            assert.equal(entry.detail.querySelector('.owned-card__rarity-chip').textContent, '번역 갱신 • 5장');
+            assert.equal(entry.detail.querySelector('.owned-card__rarity-chip').textContent, '번역 갱신 • x5');
         }
     }
 });
@@ -988,7 +988,7 @@ test('위치 상세는 카드별로 수록번호를 묶고 레어도 칩에서 �
     } });
     assert.equal(view.entries.size, 1);
     const entry = view.entries.get('sample-cid');
-    assert.equal(entry.quantity.textContent, '7장');
+    assert.equal(entry.quantity.textContent, 'x7');
     assert.equal(entry.summary.textContent, '수록번호 2종');
     assert.equal(entry.locations.getAttribute('aria-label'), '수록번호별 매수');
     entry.button.click();
@@ -996,7 +996,7 @@ test('위치 상세는 카드별로 수록번호를 묶고 레어도 칩에서 �
     assert.equal(printings.length, 2);
     const chips = printings[0].querySelectorAll('.ui-chip');
     assert.equal(chips.length, 2);
-    chips.find(chip => chip.textContent === 'UR • 3장').click();
+    chips.find(chip => chip.textContent === 'UR • x3').click();
     assert.deepEqual(opened, ['SAMPLE-A', 'UR', [['2', 2], ['3', 1]]]);
 });
 
@@ -1014,7 +1014,7 @@ test('검색 보유 칩은 선택한 수록번호·일러스트·위치·레어�
     const entry = view.entries.get('SET-A');
     entry.button.click();
     const chips = entry.detail.querySelectorAll('.owned-card__rarity-chip');
-    const chip = chips.find(item => item.textContent === 'UR • 3장');
+    const chip = chips.find(item => item.textContent === 'UR • x3');
     assert.equal(chip.tagName, 'BUTTON');
     assert.equal(chip.getAttribute('aria-controls'), 'stock-popup');
     chip.click();

@@ -180,11 +180,11 @@ test('이관·가져오기·등록의 매칭 레어도는 한 번 표시하고 �
             const moveCard = document.getElementById('move-card');
             updateMoveLocations(moveCard, cardCacheInstance.getManagementInventory().filter(row => row[1] === 'TEST-4007' && row[2] === '1'));
         ` });
-        assert.equal(await f.page.locator('#inv-total-cards').textContent(), '16');
-        assert.equal(await f.page.locator('#inv-kind-cards').textContent(), '2');
+        assert.equal(await f.page.locator('#inv-total-cards').textContent(), 'x16');
+        assert.equal(await f.page.locator('#inv-kind-cards').textContent(), 'x2');
         const rarityStats = await f.page.locator('#inv-rarity-stats .stat-item').evaluateAll(rows => Object.fromEntries(rows.map(row =>
             [row.querySelector('.stat-name').textContent, row.querySelector('.stat-cnt').textContent])));
-        assert.deepEqual(rarityStats, { '울트라 레어': '9장', '1': '7장' });
+        assert.deepEqual(rarityStats, { '울트라 레어': 'x9', '1': 'x7' });
 
         await f.page.getByRole('button', { name: '레어도 필터' }).click();
         const filter = f.page.locator('#inventory-filter-popup');

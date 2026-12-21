@@ -1,6 +1,8 @@
 /* 사진 편집·후보 선택의 표시 동작. 분석 상태와 등록은 PhotoCardSearch에서 관리한다. */
 (function (root) {
     'use strict';
+    const msg = globalThis.YgoI18n?.text ?? String.raw;
+
 
     const panels = new WeakMap();
     let nameSuggestions = null;
@@ -80,17 +82,17 @@
         }
         add.classList.add('color-surface-001', 'border-dashed', 'ui-control--disabled', 'color-disabled');
         const addLabel = add.querySelector('span');
-        addLabel.textContent = '영역 추가';
+        addLabel.textContent = msg`영역 추가`;
         showAll.type = 'button';
         showAll.setAttribute('data-show-all', '');
-        showAll.setAttribute('aria-label', '전체 보기');
+        showAll.setAttribute('aria-label', msg`전체 보기`);
         showAll.setAttribute('aria-pressed', String(!editActions));
         showAll.classList.add('photo-ui-region-overview', 'ui-button', 'shape-rounded003', 'border-basic',
             editActions ? 'color-type000' : 'color-type002');
-        showAll.innerHTML = '<i class="material-icons" aria-hidden="true">grid_view</i><span>전체 보기</span>';
+        showAll.innerHTML = '<i class="material-icons" aria-hidden="true">grid_view</i><span>' + msg`전체 보기` + '</span>';
         const count = headerCount ?? document.createElement('p');
         count.className = 'photo-ui-region-count color-text-001';
-        const countText = `총 ${thumbnails.length}장 확인`;
+        const countText = msg`총 ${thumbnails.length}장 확인`;
         if (count.textContent !== countText) count.textContent = countText;
         if (!headerCount) {
             if (header) header.querySelector('.photo-sheet-close').before(count);
@@ -118,7 +120,7 @@
             for (const button of editActions.querySelectorAll('button')) {
                 button.classList.add('ui-button', 'ui-control--disabled', 'color-disabled');
             }
-            editActions.querySelector('[data-confirm-edit]').setAttribute('aria-label', '확인');
+            editActions.querySelector('[data-confirm-edit]').setAttribute('aria-label', msg`확인`);
             preview.replaceWith(frame);
             frame.append(preview, editActions);
         }
@@ -194,7 +196,7 @@
     function afterRender(host, previous, { mobile, failed, busy, onFile }) {
         const upload = host.querySelector('.photo-upload-panel');
         if (upload && !mobile) {
-            upload.querySelector('strong + span').textContent = '이미지를 이곳에 놓거나 파일을 선택하세요.';
+            upload.querySelector('strong + span').textContent = msg`이미지를 이곳에 놓거나 파일을 선택하세요.`;
             for (const type of ['dragover', 'dragleave', 'drop']) {
                 upload.addEventListener(type, event => {
                     if (type === 'dragleave' && upload.contains(event.relatedTarget)) return;
@@ -206,8 +208,8 @@
         }
         const loading = host.querySelector('.photo-detection-loading');
         if (busy && loading) {
-            loading.querySelector('strong').textContent = '카드 후보를 찾고 있습니다';
-            loading.querySelector('span').textContent = '선택한 카드 영역을 분석하고 있습니다.';
+            loading.querySelector('strong').textContent = msg`카드 후보를 찾고 있습니다`;
+            loading.querySelector('span').textContent = msg`선택한 카드 영역을 분석하고 있습니다.`;
         }
         const footer = host.querySelector('.photo-analysis-actions');
         for (const button of footer?.querySelectorAll('.photo-analysis-action-button') ?? []) {
@@ -221,15 +223,15 @@
         if (mobile) footer?.classList.add('color-surface-001');
         if (failed && footer) {
             const analyze = footer.querySelector('[data-analyze]');
-            if (analyze) analyze.textContent = '다시 분석';
+            if (analyze) analyze.textContent = msg`다시 분석`;
             const message = document.createElement('p');
             message.className = 'photo-ui-error color-text-red';
             message.setAttribute('role', 'status');
-            message.textContent = '카드 후보를 불러오지 못했습니다.';
+            message.textContent = msg`카드 후보를 불러오지 못했습니다.`;
             footer.prepend(message);
         }
         const finish = footer?.querySelector('[data-finish]');
-        if (finish) finish.textContent = '추가';
+        if (finish) finish.textContent = msg`추가`;
         const options = host.querySelector('.photo-candidate-content .photo-editor-content');
         const stopCandidateLayout = options ? bindCandidateLayout(options, mobile) : null;
         const stopBackdrop = mountBackdrop(host, previous);
@@ -282,7 +284,7 @@
             const navigation = document.createElement('div');
             navigation.className = 'photo-ui-navigation';
             navigation.setAttribute('role', 'group');
-            navigation.setAttribute('aria-label', '카드 이동');
+            navigation.setAttribute('aria-label', msg`카드 이동`);
             const count = document.createElement('span');
             count.textContent = `${index + 1}/${regions.length}`;
             for (const control of heading.querySelectorAll('button')) navigation.append(control);
@@ -318,7 +320,7 @@
             label.textContent = selected.cardName;
             result.append(artwork, label);
             manual.replaceWith(result);
-            const reset = button('refresh', '초기화', 'data-photo-reset-manual');
+            const reset = button('refresh', msg`초기화`, 'data-photo-reset-manual');
             reset.className = 'photo-ui-manual-reset';
             const navigation = mobile ? host.querySelector('.mobile-photo-footer-navigation')
                 : row.querySelector('.photo-candidate-navigation') ?? document.createElement('span');
@@ -337,11 +339,11 @@
         dropdown.className = 'global-dropdown custom-options desktop-card-dropdown border-basic color-surface-001 shape-rounded003 shadow-large photo-ui-manual-name-dropdown';
         dropdown.dataset.cardSearchField = 'name';
         dropdown.setAttribute('role', 'listbox');
-        dropdown.setAttribute('aria-label', '카드 이름 추천');
+        dropdown.setAttribute('aria-label', msg`카드 이름 추천`);
         document.body.append(dropdown);
         input.autocomplete = 'off';
         input.setAttribute('role', 'combobox');
-        input.setAttribute('aria-label', '카드 이름');
+        input.setAttribute('aria-label', msg`카드 이름`);
         input.setAttribute('aria-controls', dropdown.id);
         input.setAttribute('aria-autocomplete', 'list');
         input.setAttribute('aria-expanded', 'false');

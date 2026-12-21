@@ -236,3 +236,109 @@ body.landing-page { display: block; line-height: 1.75; }
   }
   #data .demo-screen img, [data-screen="search"] img { filter: none; }
 }
+
+html:not(:lang(ko)) .landing-nav-prefix { display: none; }
+
+/* 문구 길이에 맞춰 늘어나는 소개 화면. 카드 이름·번호는 번역된 예시 데이터만 사용한다. */
+.demo-screen[role="img"] { container-type: inline-size; min-width: 0; }
+.sample-ui {
+  color: var(--text-001);
+  font-size: clamp(11px, 2.3cqi, 15px);
+  line-height: 1.5;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  user-select: none;
+}
+.sample-ui .material-icons { font-size: 1.3em; }
+.sample-row, .sample-options, .sample-options > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .8em;
+}
+.sample-row > * { min-width: 0; }
+.sample-row + .sample-row { margin-top: 1em; }
+.sample-title { font-weight: 650; color: var(--text-000); }
+.sample-panel, .sample-total, .sample-list {
+  background: var(--surface-001);
+  padding: 1.35em;
+  border-radius: 1em;
+}
+.sample-input, .sample-action, .sample-chip {
+  background: var(--surface-000);
+  border-radius: 2em;
+  padding: .46em 1em;
+  text-align: center;
+}
+.sample-action { background: var(--theme-000); color: var(--surface-white); font-weight: 600; }
+.sample-chip { background: var(--theme-003); color: var(--theme-002); padding: .28em .75em; }
+.sample-action, .sample-chip { display: inline-flex; align-items: center; justify-content: center; }
+.sample-options { background: var(--surface-002); border-radius: .9em .9em 0 0; gap: 0; padding-top: .3em; }
+.sample-options > div { flex: 1; justify-content: center; font-weight: 600; gap: .45em; padding: .8em .3em; }
+.sample-selected { background: var(--surface-001); color: var(--theme-002); border-radius: .9em .9em 0 0; }
+.sample-card, .sample-add { padding: 1.2em; border-radius: .85em; }
+.sample-card { background: var(--theme-card-odd); color: var(--text-table); box-shadow: 0 3px 6px #0002; }
+.sample-card .sample-title { flex: 1; color: inherit; }
+.sample-location { margin-left: auto; text-align: end; }
+.sample-add { margin-top: 1em; padding: .65em; border: 2px dashed var(--text-003); text-align: center; }
+.sample-add .sample-row { justify-content: center; font-weight: 600; }
+.sample-add .sample-input { background: var(--surface-001); }
+.sample-add .sample-options { background: transparent; border-top: 1px solid var(--text-003); margin-top: .6em; }
+.sample-tools .sample-panel { border-radius: 0 0 1em 1em; }
+.sample-editor, .sample-tools .sample-panel > .sample-row { display: none; }
+.sample-upload { text-align: center; padding: 2em 1em; border: 1px dashed var(--text-003); border-radius: .8em; }
+.sample-upload .material-icons { color: var(--theme-000); font-size: 2.5em; }
+.sample-upload .sample-action { display: flex; width: fit-content; margin: 1em auto 0; }
+.sample-lookup { text-align: end; }
+.sample-lookup .sample-input { text-align: start; flex: 1; }
+.sample-lookup > .sample-chip { margin-top: 1em; }
+.sample-dashboard, .sample-places { display: grid; gap: 1em; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.sample-places { grid-template-columns: repeat(3,minmax(0,1fr)); text-align: center; }
+.sample-places .material-icons { color: var(--theme-002); font-size: 2em; margin-bottom: .6em; }
+.sample-places .sample-title { margin-bottom: .35em; }
+.sample-stats .sample-title { margin-bottom: .7em; }
+.sample-total, .sample-center { text-align: center; }
+.sample-total .sample-title { font-size: 2em; margin-top: .3em; color: var(--theme-000); }
+.sample-list { padding: 0; overflow: hidden; font-size: .9em; }
+.sample-line { display: grid; grid-template-columns: 1.5fr 1.15fr 1fr .55fr 1.3fr; border-bottom: 1px solid var(--surface-000); }
+.sample-line > div { padding: .8em .5em; }
+.sample-line:first-child { background: var(--surface-002); font-weight: 650; color: var(--text-000); }
+.sample-search { text-align: center; }
+.sample-search > .sample-title { font-size: 1.5em; margin-bottom: .4em; }
+.sample-attributes { display: grid; grid-template-columns: repeat(3, 1fr 1fr); gap: 1px; background: var(--text-003); margin: 1em 0; padding: 1px; }
+@container (width < 530px) {
+  .sample-attributes { grid-template-columns: repeat(2, minmax(0,1fr) minmax(0,1fr)); }
+  .sample-card .sample-row { flex-wrap: wrap; }
+}
+.sample-attributes > div { background: var(--surface-001); padding: .6em .2em; }
+.sample-attributes > div:nth-child(odd) { background: var(--surface-002); font-weight: 600; }
+.sample-effect { text-align: start; background: var(--surface-000); border-radius: .7em; padding: 1em; margin-top: 1em; }
+.sample-photo {
+  margin-block: 1em;
+  aspect-ratio: 1;
+  border-radius: .8em;
+  background: url('/landing/screens/camera-cards-mobile-light.png?v=2') 50% 29.008% / 111.429% auto no-repeat;
+}
+[data-screen="camera-cards"] .sample-ui { max-width: 420px; margin-inline: auto; }
+#data .sample-panel { display: grid; gap: 1.3em; }
+@media (max-width: 600px) {
+  .sample-ui { font-size: 13px; }
+  .sample-card .sample-number { font-size: .8em; }
+  .sample-card .sample-row { flex-wrap: wrap; }
+  .sample-attributes { grid-template-columns: 1fr 1fr; }
+  .sample-places, .sample-dashboard { grid-template-columns: 1fr; }
+  .sample-places .sample-panel { padding: 1em; }
+  .sample-list { font-size: 11px; }
+  .sample-line { grid-template-columns: 1.4fr 1fr .6fr 1.1fr; }
+  .sample-line > div:nth-child(3) { display: none; }
+  .sample-line > div { padding-inline: .25em; }
+  .sample-tools .sample-add, .sample-tools .sample-options,
+  [data-screen="direct"]:not([data-mobile-screen]) :is(.sample-card,.sample-add),
+  [data-screen="direct"][data-mobile-screen] .sample-editor { display: none; }
+  .sample-tools .sample-panel { border-radius: 1em; }
+  .sample-tools .sample-panel > .sample-row { display: flex; margin-bottom: 1em; }
+  [data-screen="direct"]:not([data-mobile-screen]) .sample-editor { display: grid; gap: 1em; }
+  .sample-editor .sample-input { margin-top: .4em; border-radius: .5em; padding-block: .85em; }
+  .sample-editor .sample-field:first-child { flex: 1; }
+  .sample-editor .sample-row { margin: 0; }
+}

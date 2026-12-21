@@ -167,7 +167,7 @@ test('사진 등록의 모바일 공통 입력창은 취소 때 입력을 버리
   const selected = { id: 'photo-1', manualName: '원래 카드', selected: { name: '기존 선택' }, status: 'selected' };
   const host = { contains: () => false, querySelector: selector => selector === '[data-mobile-manual-option]' ? trigger : null };
   const context = vm.createContext({
-    document: { getElementById: id => elements.get(id) }, host, selected, ui: {},
+    document: { getElementById: id => elements.get(id) }, host, selected, ui: {}, msg: String.raw, appMsg: String.raw,
     state: { selectedId: selected.id, revision: 1, regions: [selected], root: host },
     activeOverlayType: '', packOverlaySelect: null, packOverlayLastSuggestions: [], registrationOverlayLastSuggestions: [],
     mobileAutoLocationOverlay: 'auto-location',

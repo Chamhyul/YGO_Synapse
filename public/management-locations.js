@@ -1,23 +1,28 @@
 (() => {
     'use strict';
+    const cardQty = globalThis.YgoI18n?.quantity ?? (value => 'x' + value);
+    const msg = globalThis.YgoI18n?.text ?? String.raw;
+
     const root = document.documentElement;
+    const locationLabel = name => globalThis.AppBackend?.demoLabel?.(name) ?? name;
+    let renderedLocale;
     let locations = [], savingEditor = false, savingStock = false, lastOwner, revision;
     const successMessages = {
-        add: '보관 위치를 추가했습니다.',
-        rename: '보관 위치를 수정했습니다.',
-        move: '카드를 모두 이동했습니다.',
-        delete: '보관 위치를 삭제했습니다.',
+        get add() { return msg`보관 위치를 추가했습니다.`; },
+        get rename() { return msg`보관 위치를 수정했습니다.`; },
+        get move() { return msg`카드를 모두 이동했습니다.`; },
+        get delete() { return msg`보관 위치를 삭제했습니다.`; },
     };
     const changeMessages = {
-        INVENTORY_REVISION_CHANGED: '보유 정보가 바뀌었습니다. 위치를 다시 확인해 주세요.',
-        INVENTORY_GENERATION_CHANGED: '보유 카드가 초기화되었습니다. 위치를 다시 확인해 주세요.',
-        LOCATION_NOT_FOUND: '보관 위치가 바뀌었습니다. 목록을 다시 확인해 주세요.',
+        get INVENTORY_REVISION_CHANGED() { return msg`보유 정보가 바뀌었습니다. 위치를 다시 확인해 주세요.`; },
+        get INVENTORY_GENERATION_CHANGED() { return msg`보유 카드가 초기화되었습니다. 위치를 다시 확인해 주세요.`; },
+        get LOCATION_NOT_FOUND() { return msg`보관 위치가 바뀌었습니다. 목록을 다시 확인해 주세요.`; },
     };
     const errorMessages = {
-        INVALID_LOCATION: '위치 이름을 확인해 주세요.',
-        LOCATION_NAME_EXISTS: '같은 이름의 보관 위치가 이미 있습니다.',
-        QUANTITY_LIMIT: '이동할 위치의 카드 수량이 저장 한도를 초과합니다.',
-        NOT_FOUND: '현재 연결된 서버에서 이 위치 관리 작업을 지원하지 않습니다.',
+        get INVALID_LOCATION() { return msg`위치 이름을 확인해 주세요.`; },
+        get LOCATION_NAME_EXISTS() { return msg`같은 이름의 보관 위치가 이미 있습니다.`; },
+        get QUANTITY_LIMIT() { return msg`이동할 위치의 카드 수량이 저장 한도를 초과합니다.`; },
+        get NOT_FOUND() { return msg`현재 연결된 서버에서 이 위치 관리 작업을 지원하지 않습니다.`; },
     };
     const element = id => document.getElementById(id);
     const add = element('add-location');
@@ -67,9 +72,9 @@
     const errorText = element('manage-location-error');
     const cancel = element('cancel-location');
     const confirm = element('confirm-location');
-    const actionLabels = { add: '추가하기', edit: '수정', move: '일괄 이동', delete: '위치 삭제' };
-    const submitLabels = { add: '추가', edit: '완료', move: '이동', delete: '삭제' };
-    const count = amount => amount.toLocaleString('ko-KR');
+    const actionLabels = { get add() { return msg`추가하기`; }, get edit() { return msg`수정`; }, get move() { return msg`일괄 이동`; }, get delete() { return msg`위치 삭제`; } };
+    const submitLabels = { get add() { return msg`추가`; }, get edit() { return msg`완료`; }, get move() { return msg`이동`; }, get delete() { return msg`삭제`; } };
+    const count = globalThis.YgoI18n?.number ?? String;
     const normalize = value => value.normalize('NFC').trim();
     function paintSymbol(icon, place) {
         icon.dataset.symbol = '채움';
@@ -129,6 +134,9 @@
             }
         };
     }
+    onInputValueAssigned(mobileQty, () => {
+        mobileQty.nextElementSibling.textContent = mobileQty.value ? cardQty(mobileQty.value) : '';
+    });
     bindField(mobileQty, () => openQtyOverlay(mobileQty.value));
     const targetList = element('location-target-list');
     const nameList = element('location-name-list');
@@ -172,7 +180,7 @@
         const tag = document.createElement('span');
         tag.className = 'ui-tag search-tag shape-rounded001 ' + (item.suggested ? 'color-tint-neutral' : 'color-tint-theme');
         const kind = document.createElement('span');
-        kind.textContent = item.isDeck ? '덱' : '보관함';
+        kind.textContent = item.isDeck ? msg`덱` : msg`보관함`;
         tag.append(kind);
         return tag;
     }
@@ -212,15 +220,15 @@
             if (editing) {
                 const tag = locationTypeTag(item);
                 const label = document.createElement('span');
-                label.textContent = item.name;
+                label.textContent = locationLabel(item.name);
                 if (item.suggested) {
                     const hint = document.createElement('small');
                     hint.className = 'color-text-001';
-                    hint.textContent = ' · 새 이름 추천';
+                    hint.textContent = ' · ' + msg`새 이름 추천`;
                     label.append(hint);
                 }
                 row.append(tag, label);
-            } else row.textContent = item.name;
+            } else row.textContent = locationLabel(item.name);
             row.onclick = () => {
                 if (editing && editor.action === 'move') {
                     chooseName(item);
@@ -245,7 +253,7 @@
         if (!list.children.length && (!editing || editor.action === 'move')) {
             const empty = document.createElement('li');
             empty.className = 'item-no-match color-text-001 no-result-item';
-            empty.textContent = '일치하는 위치가 없습니다.';
+            empty.textContent = msg`일치하는 위치가 없습니다.`;
             list.append(empty);
         }
     }
@@ -286,7 +294,7 @@
     };
     function openLocationInput(trigger) {
         const editing = trigger === name;
-        const label = editing && editor.action !== 'move' ? '위치 이름 입력' : '이동 위치 입력';
+        const label = editing && editor.action !== 'move' ? msg`위치 이름 입력` : msg`이동 위치 입력`;
         locationInput.placeholder = label;
         locationInput.setAttribute('aria-label', label);
         locationOverlay.setAttribute('aria-label', label);
@@ -335,7 +343,7 @@
             const empty = document.createElement('li');
             empty.className = 'custom-option color-text-001';
             empty.setAttribute('aria-disabled', 'true');
-            empty.textContent = '일치하는 위치가 없습니다.';
+            empty.textContent = msg`일치하는 위치가 없습니다.`;
             nameOptions.append(empty);
         }
         for (const item of suggested) {
@@ -345,12 +353,12 @@
             row.setAttribute('role', 'option');
             const label = document.createElement('span');
             label.className = 'option-name';
-            label.textContent = item.name;
+            label.textContent = locationLabel(item.name);
             row.append(locationTypeTag(item), label);
             if (item.suggested) {
                 const hint = document.createElement('small');
                 hint.className = 'color-text-001';
-                hint.textContent = '새 이름 추천';
+                hint.textContent = msg`새 이름 추천`;
                 row.append(hint);
             }
             row.setAttribute('aria-selected', 'false');
@@ -488,7 +496,7 @@
                     const galleryItem = gallery.children[option.index];
                     const thumbnail = galleryItem.firstElementChild.cloneNode(true);
                     const image = thumbnail.querySelector('img');
-                    if (image) image.onerror = () => image.replaceWith('이미지 없음');
+                    if (image) image.onerror = () => image.replaceWith(msg`이미지 없음`);
                     row.append(thumbnail, galleryItem.lastElementChild.cloneNode(true));
                 } else {
                     row.className = 'custom-option';
@@ -611,7 +619,7 @@
         if (!UserStore.user || !requireInventoryReady()) return;
         const places = AppBackend.getInventoryLocations();
         const source = places.find(place => place.id === rows[0][10]);
-        if (!source) return showToast('보관 위치가 바뀌었습니다. 보유 정보를 다시 확인해 주세요.', 'toast-warn');
+        if (!source) return showToast(msg`보관 위치가 바뀌었습니다. 보유 정보를 다시 확인해 주세요.`, 'toast-warn');
         showStock(anchor, printing, rarity, [{rows, qty}], source, places, true);
     }
 
@@ -641,7 +649,7 @@
         const stockFooter = element('stock-footer');
         (stockSheet ? stockPopup : stockForm.querySelector('.stock-desktop')).append(stockFooter);
         stockPopup.setAttribute('aria-label', fixedArtwork ? anchor.getAttribute('aria-label')
-            : [printing.name, printing.number, rarity || '레어도 미지정'].join(' · '));
+            : [printing.name, printing.number, rarity || msg`레어도 미지정`].join(' · '));
         gallery.replaceChildren();
         artChoice.replaceChildren();
         const artworkOptions = (fixedArtwork ? [] : choices).map(({art, qty, key, itemId}, index) => {
@@ -654,7 +662,7 @@
             return {index, val:art, editionLabel:label, qty, info};
         });
         const targets = places.filter(place => place.id !== source.id);
-        stockTarget.replaceChildren(new Option('위치 선택', ''), ...targets.map(place => new Option(place.name, place.id)));
+        stockTarget.replaceChildren(new Option(msg`위치 선택`, ''), ...targets.map(place => new Option(locationLabel(place.name), place.id)));
         const move = element('stock-move');
         const actions = new Map([[element('stock-list'), null], [move, 'move'], [element('stock-delete'), 'delete']]);
         move.disabled = !targets.length;
@@ -710,7 +718,7 @@
             stockTarget.disabled = mode !== 'move';
             stockTarget.parentElement.hidden = stockTarget.disabled;
             mobileTarget.closest('.sheet-form-field').hidden = stockTarget.disabled;
-            stockConfirm.querySelector('span').textContent = mode === 'move' ? '이동' : '제거';
+            stockConfirm.querySelector('span').textContent = mode === 'move' ? msg`이동` : msg`제거`;
             stockConfirm.classList.toggle('color-theme', mode === 'move');
             stockConfirm.classList.toggle('color-danger', mode === 'delete');
             resetQty();
@@ -753,10 +761,10 @@
                 applyUserData(data, {includeSettings:false});
                 syncCounter++;
                 if (data.operationResults?.length === requests.length && data.operationResults.every(r => r.status === 'success'))
-                    showToast(moving ? '카드를 이동했습니다.' : '카드를 제거했습니다.', '');
-                else showToast('처리되지 않은 카드가 있습니다. 보유 수량을 다시 확인해 주세요.', 'toast-warn');
+                    showToast(moving ? msg`카드를 이동했습니다.` : msg`카드를 제거했습니다.`, '');
+                else showToast(msg`처리되지 않은 카드가 있습니다. 보유 수량을 다시 확인해 주세요.`, 'toast-warn');
             } catch {
-                if (owner === UserStore.user) showToast('처리 결과를 확인하지 못했습니다. 보유 정보를 다시 확인해 주세요.', 'toast-warn');
+                if (owner === UserStore.user) showToast(msg`처리 결과를 확인하지 못했습니다. 보유 정보를 다시 확인해 주세요.`, 'toast-warn');
             } finally { savingStock = stockForm.inert = stockConfirm.disabled = false; }
         };
         const initialMode = fixedArtwork ? (move.disabled ? 'delete' : 'move') : null;
@@ -791,7 +799,7 @@
         };
     }
     const cardType = row => row[6] || row[0];
-    const kindLabel = place => place.isDeck ? '덱' : '보관함';
+    const kindLabel = place => place.isDeck ? msg`덱` : msg`보관함`;
 
     // 상세와 같은 CID 기준으로 합산한다. CID가 없는 기록은 카드명으로 구분한다.
     function moveTotals(rows, source, target) {
@@ -821,28 +829,28 @@
             return;
         }
         const result = moveTotals(AppBackend.getLocationRows(), location, destination);
-        function total(field, value, unit, delta) {
+        function total(field, value, delta) {
             const increase = document.createElement('span');
             increase.className = 'color-text-theme';
             increase.textContent = '(+' + count(delta) + ')';
-            field.replaceChildren(count(value) + unit, increase);
+            field.replaceChildren(cardQty(value), increase);
         }
-        total(types, result.types, '종', result.addedTypes);
-        total(amount, result.amount, '장', location.amount);
+        total(types, result.types, result.addedTypes);
+        total(amount, result.amount, location.amount);
     }
 
     function renderDetail(place) {
-        element('detail-title').textContent = place.name;
+        element('detail-title').textContent = locationLabel(place.name);
         const rows = AppBackend.getLocationRows().filter(row => row[10] === place.id);
         element('detail-kind').textContent = kindLabel(place);
         if (!editor?.inlineCard) selectKind(Boolean(place.isDeck));
-        element('detail-types').textContent = count(new Set(rows.map(cardType)).size) + '종';
-        element('detail-count').textContent = count(place.amount) + '장';
+        element('detail-types').textContent = cardQty(new Set(rows.map(cardType)).size);
+        element('detail-count').textContent = cardQty(place.amount);
         element('stock-empty').hidden = Boolean(place.amount);
         const container = element('stock-rows');
         container.hidden = !rows.length;
         OwnedCards.render(rows, container, {
-            contextKey: place.id, compareRarity,
+            contextKey: place.id, compareRarity, cardLabel: AppBackend.inventoryCardLabel,
             describeRarity: key => ({label:getLocalizedRarity(key)}),
             identifyRow: AppBackend.identifyOwnedRow,
             openStock
@@ -1006,16 +1014,16 @@
         add.disabled = !ready;
         element('manage-location-login').hidden = Boolean(user || backend?.restoringSession);
         let message = '';
-        if (syncStatus === 'error') message = '보유 정보를 불러오지 못했습니다. 동기화를 다시 시도해 주세요.';
-        else if (!ready) message = '현재 연결에서 보관 위치를 관리할 수 없습니다.';
-        else if (!nextLocations.length) message = '보관 위치가 없습니다. 위치를 추가해 주세요.';
+        if (syncStatus === 'error') message = msg`보유 정보를 불러오지 못했습니다. 동기화를 다시 시도해 주세요.`;
+        else if (!ready) message = msg`현재 연결에서 보관 위치를 관리할 수 없습니다.`;
+        else if (!nextLocations.length) message = msg`보관 위치가 없습니다. 위치를 추가해 주세요.`;
 
         if (status.textContent !== message) status.textContent = message;
         status.hidden = loading || !user || !message;
 
         if (!ready) footer.hidden = Boolean(user || loading);
         const nextRevision = ready ? backend.inventoryState.revision : null;
-        if (revision === nextRevision && nextLocations.length === locations.length &&
+        if (renderedLocale === UIStore.currentRegion && revision === nextRevision && nextLocations.length === locations.length &&
             nextLocations.every((l,i) => l.id === locations[i].id && l.name === locations[i].name &&
                 l.amount === locations[i].amount && l.isDeck === locations[i].isDeck)) {
             if (ready) syncRoute(animate);
@@ -1026,6 +1034,7 @@
             if (ready) showToast(changeMessages.INVENTORY_REVISION_CHANGED, 'toast-warn');
         }
         revision = nextRevision;
+        renderedLocale = UIStore.currentRegion;
         locations = nextLocations;
         if (current) {
             const next = locations.find(l => l.id === current.id);
@@ -1045,12 +1054,11 @@
                 label.textContent = kind;
             }
             const heading = card.querySelector('h3');
-            if (heading.textContent !== location.name) {
-                heading.textContent = location.name;
-                card.querySelector('.location-open').setAttribute('aria-label', location.name + ' 상세 보기');
-            }
+            const name = backend.demoLabel?.(location.name) ?? location.name;
+            if (heading.textContent !== name) heading.textContent = name;
+            card.querySelector('.location-open').setAttribute('aria-label', msg`${name} 상세 보기`);
             const amount = card.querySelector('strong');
-            const value = count(location.amount);
+            const value = cardQty(location.amount);
             if (amount.textContent !== value) amount.textContent = value;
             if (list.children[index] !== card) list.insertBefore(card, list.children[index] || null);
         });
@@ -1094,7 +1102,7 @@
         const backend = globalThis.AppBackend;
         const { revision, generation } = backend.inventoryState;
         if (action !== 'add' && (typeof revision !== 'string' || typeof generation !== 'string')) {
-            showToast('보유 정보 동기화가 필요합니다.', 'toast-warn');
+            showToast(msg`보유 정보 동기화가 필요합니다.`, 'toast-warn');
             return;
         }
 
@@ -1111,11 +1119,11 @@
         element('manage-location-dialog-title').textContent = actionLabels[action];
         nameField.hidden = !usesName;
         name.disabled = !usesName;
-        const fieldLabel = isMove ? '이동할 위치' : '위치 이름';
+        const fieldLabel = isMove ? msg`이동할 위치` : msg`위치 이름`;
         nameField.querySelector('label').textContent = fieldLabel;
         name.setAttribute('aria-label', fieldLabel);
-        name.placeholder = isMove ? '이동할 위치 선택' : '';
-        for (const options of [nameOptions, nameList]) options.setAttribute('aria-label', isMove ? '이동할 위치' : '위치 이름 추천');
+        name.placeholder = isMove ? msg`이동할 위치 선택` : '';
+        for (const options of [nameOptions, nameList]) options.setAttribute('aria-label', isMove ? msg`이동할 위치` : msg`위치 이름 추천`);
         name.classList.toggle('shape-capsule', inline);
         name.classList.toggle('shape-rounded002', !inline);
         name.autocomplete = 'off';
@@ -1132,7 +1140,7 @@
         }
         description.hidden = !isDelete;
         description.textContent = isDelete
-            ? `‘${location.name}’ 위치와 이곳에 보관된 카드 ${count(location.amount)}장의 기록을 삭제합니다. 삭제한 기록은 복구할 수 없습니다.`
+            ? msg`‘${locationLabel(location.name)}’ 위치와 보유 기록(${cardQty(location.amount)})을 삭제합니다. 삭제한 기록은 복구할 수 없습니다.`
             : '';
         if (description.hidden) dialog.removeAttribute('aria-describedby');
         else dialog.setAttribute('aria-describedby', description.id);
@@ -1146,7 +1154,7 @@
         cancel.classList.toggle('manage-location-button', inline);
         cancel.classList.toggle('shape-capsule', inline);
         setAction(confirm, sheet && isMove ? actionLabels.move : submitLabels[action], inline && 'check');
-        setAction(cancel, '취소', inline && 'close');
+        setAction(cancel, msg`취소`, inline && 'close');
         showError('');
         updateSubmit();
         if (isDelete) {
@@ -1163,8 +1171,8 @@
         }
         if (sheet) {
             editSheet.classList.toggle('is-moving', isMove);
-            element('location-edit-title').textContent = edit ? '위치 수정' : actionLabels[action];
-            element('location-edit-close').setAttribute('aria-label', isMove ? '일괄 이동 취소' : edit ? '수정 취소' : '추가 취소');
+            element('location-edit-title').textContent = edit ? msg`위치 수정` : actionLabels[action];
+            element('location-edit-close').setAttribute('aria-label', isMove ? msg`일괄 이동 취소` : edit ? msg`수정 취소` : msg`추가 취소`);
             sheetOptions.hidden = false;
             sheetKinds.forEach(button => button.disabled = false);
             selectKind(editor.isDeck, sheetKinds);
@@ -1246,7 +1254,7 @@
             const label = normalize(name.value);
             const target = locations.find(item => item.id !== location?.id && item.name === label);
             if (target && action === 'add') {
-                showError('이미 사용 중인 보관 위치 이름입니다.');
+                showError(msg`이미 사용 중인 보관 위치 이름입니다.`);
                 return;
             }
             if (target && editor.mergeTarget?.id !== target.id) {
@@ -1254,11 +1262,11 @@
                 editor.buttons.forEach(button => button.disabled = true);
                 if (editor.sheet) {
                     sheetOptions.hidden = true;
-                    confirm.textContent = '통합 확인';
+                    confirm.textContent = msg`통합 확인`;
                 }
-                confirm.setAttribute('aria-label', '통합 확인');
+                confirm.setAttribute('aria-label', msg`통합 확인`);
                 nameField.hidden = true;
-                showError(`${target.name}에 통합됩니다.\n확인을 한 번 더 누르세요.`);
+                showError(msg`${locationLabel(target.name)}에 통합됩니다.\n확인을 한 번 더 누르세요.`);
                 confirm.focus();
                 return;
             }
@@ -1303,7 +1311,7 @@
             syncCounter++;
             if (UIStore.mode === 'location') {
                 (current ? more : add).focus({preventScroll:true});
-                showToast(mergeTarget ? '보관 위치를 통합했습니다.' : successMessages[operation], '');
+                showToast(mergeTarget ? msg`보관 위치를 통합했습니다.` : successMessages[operation], '');
             }
         } catch (error) {
             if (UserStore.user !== owner) return;
@@ -1312,7 +1320,7 @@
             if (changeMessages[error.code]) {
                 closeEditor();
                 showToast(changeMessages[error.code], 'toast-warn');
-            } else showError(errorMessages[error.code] || '처리 결과를 확인하지 못했습니다. 다시 시도해 주세요.');
+            } else showError(errorMessages[error.code] || msg`처리 결과를 확인하지 못했습니다. 다시 시도해 주세요.`);
         } finally {
             savingEditor = cancel.disabled = form.inert = false;
             if (editor === active && active.inlineCard) kindOptions.inert = false;
@@ -1333,8 +1341,8 @@
         dialog.append(form);
         actions.dataset.overlaySize = 'compact';
         actions.removeAttribute('aria-describedby');
-        element('location-actions-title').textContent = current?.name || '';
-        actions.setAttribute('aria-label', element('location-actions-title').textContent + ' 위치 더보기');
+        element('location-actions-title').textContent = locationLabel(current?.name) || '';
+        actions.setAttribute('aria-label', element('location-actions-title').textContent + ' · ' + msg`위치 더보기`);
         actionMenu.hidden = false;
     }
     if (root.classList.contains('is-mobile-device')) {
@@ -1370,8 +1378,8 @@
         if (!current || editor || savingStock) return;
         restoreActionMenu();
         closeStock();
-        element('location-actions-title').textContent = current.name;
-        actions.setAttribute('aria-label', current.name + ' 위치 더보기');
+        element('location-actions-title').textContent = locationLabel(current.name);
+        actions.setAttribute('aria-label', locationLabel(current.name) + ' · ' + msg`위치 더보기`);
         actions.querySelector('[data-location-action="move"]').disabled = !current.amount || locations.length < 2;
         more.setAttribute('aria-expanded', 'true');
         showPanel(actions, actionsBackdrop, more, { rightBoundary: more });

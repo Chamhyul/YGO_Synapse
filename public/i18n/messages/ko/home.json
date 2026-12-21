@@ -1,0 +1,28 @@
+{
+  "home.title": "YGO Synapse — 유희왕 카드 관리",
+  "home.intro": "서비스 안내",
+  "home.about": "유희왕 {game} 실물 카드를 한곳에서 관리하세요.",
+  "home.description": "어떤 카드를 몇 장 갖고 있는지, 어디에 보관했는지 바로 확인할 수 있습니다.",
+  "home.landing": "서비스 둘러보기",
+  "home.data": "저장한 데이터는 서비스 제공에만 사용하며 제삼자에게 제공하지 않습니다.",
+  "home.policyBefore": "자세한 내용은 ",
+  "home.policyAfter": "에서 확인하세요.",
+  "home.signIn": "로그인 후 이용할 수 있는 기능",
+  "home.add": "카드 이름이나 번호로 등록하기",
+  "home.pack": "팩에 수록된 카드 한 번에 등록하기",
+  "home.deck": "유희왕 뉴런에서 덱 레시피 불러오기",
+  "home.storage": "보관함과 덱 사이에서 카드 옮기기",
+  "home.dashboard": "대시보드에서 보유 현황 확인하기",
+  "home.export": "보유 카드 목록을 CSV 파일로 내보내기",
+  "home.login": "로그인하기",
+  "home.summary": "보유 현황 요약",
+  "home.total": "보유 카드 수량",
+  "home.kinds": "보유 카드 종류",
+  "home.resources": "도움말 및 카드 보관 정보",
+  "home.resourceType": "도움말 종류",
+  "home.faq": "자주 묻는 질문 (FAQ)",
+  "home.tips": "카드 보관 팁",
+  "home.cardCount": {
+    "other": "{count}장"
+  }
+}

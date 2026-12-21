@@ -1,0 +1,28 @@
+{
+  "home.title": "YGO Synapse — 遊戯王カード管理",
+  "home.intro": "YGO Synapseとは",
+  "home.about": "遊戯王{game}の所持カードをまとめて管理。",
+  "home.description": "どのカードを何枚、どこに保管しているかをすぐに確認できます。",
+  "home.landing": "機能紹介",
+  "home.data": "保存したデータはサービスの提供にのみ使用し、第三者には提供しません。",
+  "home.policyBefore": "詳しくは",
+  "home.policyAfter": "をご覧ください。",
+  "home.signIn": "ログインしてできること",
+  "home.add": "カード名や番号で登録",
+  "home.pack": "パック単位で一括登録",
+  "home.deck": "遊戯王ニューロンからデッキを取り込み",
+  "home.storage": "ボックスとデッキの間でカードを移動",
+  "home.dashboard": "所持カードの内訳を確認",
+  "home.export": "所持カードをCSVで出力",
+  "home.login": "ログイン",
+  "home.summary": "所持状況",
+  "home.total": "所持枚数",
+  "home.kinds": "種類数",
+  "home.resources": "よくある質問と保管のコツ",
+  "home.resourceType": "ヘルプの種類",
+  "home.faq": "よくある質問",
+  "home.tips": "保管のコツ",
+  "home.cardCount": {
+    "other": "{count}枚"
+  }
+}

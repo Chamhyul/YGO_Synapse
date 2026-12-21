@@ -1,0 +1,29 @@
+{
+  "home.title": "YGO Synapse – Yu-Gi-Oh!-Karten verwalten",
+  "home.intro": "Über YGO Synapse",
+  "home.about": "Verwalte deine Sammlung für das Yu-Gi-Oh! {game}.",
+  "home.description": "Sieh auf einen Blick, welche Karten du wie oft hast und wo sie liegen.",
+  "home.landing": "So geht’s",
+  "home.data": "Wir nutzen deine Daten nur für YGO Synapse und geben sie nicht an Dritte weiter.",
+  "home.policyBefore": "Mehr dazu in unserer ",
+  "home.policyAfter": ".",
+  "home.signIn": "Sammlung verwalten",
+  "home.add": "Karten nach Name oder Nummer hinzufügen",
+  "home.pack": "Ganze Sets hinzufügen",
+  "home.deck": "Decks aus NEURON importieren",
+  "home.storage": "Karten zwischen Boxen und Decks verschieben",
+  "home.dashboard": "Statistiken ansehen",
+  "home.export": "Als CSV exportieren",
+  "home.login": "Anmelden",
+  "home.summary": "Deine Sammlung",
+  "home.total": "Karten gesamt",
+  "home.kinds": "Verschiedene Karten",
+  "home.resources": "FAQ und Aufbewahrungstipps",
+  "home.resourceType": "Hilfethemen",
+  "home.faq": "FAQ",
+  "home.tips": "Aufbewahrung",
+  "home.cardCount": {
+    "one": "{count} Karte",
+    "other": "{count} Karten"
+  }
+}

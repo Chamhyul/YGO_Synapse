@@ -324,7 +324,7 @@ input:placeholder-shown ~ .desktop-field-display > span { opacity: .82; }
 .stock-desktop.desktop-info-card--editable :is(.custom-select-wrapper, .desktop-qty-wrapper, .desktop-card-input) {
     height: 38px;
 }
-.stock-desktop :is(input.desktop-card-input, .desktop-field-display, .desktop-qty-wrapper > span) {
+.stock-desktop :is(input.desktop-card-input, .desktop-field-display) {
     font-size: 14px;
 }
 .stock-desktop .desktop-field-display {
@@ -341,9 +341,7 @@ input:placeholder-shown ~ .desktop-field-display > span { opacity: .82; }
 }
 .stock-desktop input:placeholder-shown ~ .desktop-field-display > span { color: var(--text-001); opacity: 1; }
 
-/* 수량 캡슐 전체가 입력 영역이며 단위는 숫자와 같은 서체로 표시한다. */
 .desktop-qty-wrapper {
-    --qty-end: 12px;
     display: flex;
     align-items: center;
     position: relative;
@@ -352,8 +350,7 @@ input:placeholder-shown ~ .desktop-field-display > span { opacity: .82; }
     flex-shrink: 0;
 }
 
-.desktop-qty-wrapper > .desktop-card-qty,
-.desktop-qty-wrapper > span {
+.desktop-qty-wrapper > .desktop-card-qty {
     font-size: 0.85rem;
     font-weight: 400;
     line-height: normal;
@@ -362,71 +359,26 @@ input:placeholder-shown ~ .desktop-field-display > span { opacity: .82; }
 .desktop-qty-wrapper > .desktop-card-qty,
 .desktop-qty-wrapper > .desktop-field-display {
     text-align: right;
-    padding-inline: 4px calc(var(--qty-end) + .84em);
+    padding-inline: 4px 12px;
     padding-block: 0;
 }
-
-.desktop-qty-wrapper > span {
-    position: absolute;
-    text-box-trim: trim-both;
-    text-box-edge: text;
-    inset-inline-end: var(--qty-end);
-    pointer-events: none;
-}
-
-.desktop-qty-wrapper > .desktop-card-qty:is([readonly], :placeholder-shown),
-.desktop-qty-wrapper > .desktop-card-qty:is([readonly], :placeholder-shown) ~ .desktop-field-display {
-    padding-inline-end: var(--qty-end);
-}
-
-.desktop-qty-wrapper > .desktop-card-qty:is([readonly], :placeholder-shown) + span { display: none; }
 
 /* 편집 중인 글자와 평상시 표시값, 수량 단위에 같은 글꼴 비례 보정을 사용한다. */
 :is(.custom-select-wrapper, .desktop-cards-list .desktop-qty-wrapper, #manage-location-name-field):has(> .desktop-field-display, > .desktop-card-choice) {
     --desktop-field-offset: -0.04em;
 }
 
-/* 위치 팝업은 숫자와 단위를 하나로 묶어 가운데 배치하므로 기존 보정을 유지한다. */
-.stock-desktop .desktop-qty-wrapper:has(> .desktop-field-display) {
-    --desktop-field-offset: .06em;
-}
-.stock-desktop .desktop-qty-wrapper :is(.desktop-card-qty, span) {
-    text-rendering: geometricPrecision;
-}
-
-.desktop-field-display > span,
-.desktop-qty-wrapper:has(> .desktop-field-display) > span {
+.desktop-field-display > span {
     translate: 0 var(--desktop-field-offset);
 }
 
-/* 팝업에서는 캡슐을 고정하고, 표시값의 실제 너비를 따라 단위를 함께 가운데 둔다. */
-@media (forced-colors: none) {
-    .stock-desktop .desktop-qty-wrapper:has(> .desktop-field-display) {
-        --qty-end: 0px;
-        justify-content: center;
-    }
-    .stock-desktop .desktop-qty-wrapper:has(> .desktop-field-display) > input {
-        position: absolute;
-        inset: 0;
-        text-align: center;
-        padding-inline: 0 .84em;
-        padding-block-start: .16em;
-    }
-    .stock-desktop .desktop-qty-wrapper > .desktop-card-qty:placeholder-shown {
-        padding-inline-end: 0;
-    }
-    .stock-desktop .desktop-qty-wrapper > .desktop-field-display {
-        position: relative;
-        padding: 0;
-        min-width: 0;
-    }
-    .stock-desktop .desktop-qty-wrapper:has(> .desktop-field-display) > span {
-        position: relative;
-        inset: auto;
-        order: 1;
-        flex: none;
-        width: .84em;
-    }
+.stock-desktop .desktop-qty-wrapper:has(> .desktop-field-display) {
+    --desktop-field-offset: .06em;
+}
+.stock-desktop .desktop-qty-wrapper > :is(.desktop-card-qty, .desktop-field-display) {
+    text-rendering: geometricPrecision;
+    text-align: center;
+    padding-inline: 0;
 }
 
 .desktop-info-card--editable .desktop-card-qty:is([readonly], :disabled),

@@ -2,6 +2,7 @@
 (function (root) {
     'use strict';
     function createSearchNavigation(env) {
+        const msg = root.YgoI18n?.text ?? String.raw;
         const { document, history, location } = env;
         const searchTransitionDuration = 300;
         const entries = new Map();
@@ -70,8 +71,8 @@
             const back = document.createElement('a');
             back.href = previous.hash;
             back.className = 'search-results__back ui-button ui-button--text color-text-001';
-            back.setAttribute('aria-label', '검색 결과로 돌아가기');
-            back.innerHTML = '<svg class="search-results__back-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span class="search-results__back-label">뒤로 가기</span>';
+            back.setAttribute('aria-label', msg`검색 결과로 돌아가기`);
+            back.innerHTML = '<svg class="search-results__back-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span class="search-results__back-label">' + msg`뒤로 가기` + '</span>';
             back.onclick = event => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                 event.preventDefault();

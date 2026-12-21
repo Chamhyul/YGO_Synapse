@@ -1,0 +1,28 @@
+{
+  "home.title": "YGO Synapse — 游戏王卡片管理",
+  "home.intro": "关于 YGO Synapse",
+  "home.about": "集中管理你的游戏王 {game} 实体卡。",
+  "home.description": "有哪些卡、各有几张、放在哪里，一看便知。",
+  "home.landing": "了解功能",
+  "home.data": "保存的数据仅用于提供本服务，不会提供给第三方。",
+  "home.policyBefore": "详情请查看",
+  "home.policyAfter": "。",
+  "home.signIn": "登录后可以",
+  "home.add": "按卡名或编号添加卡片",
+  "home.pack": "按卡包批量添加",
+  "home.deck": "从游戏王 NEURON 导入卡组",
+  "home.storage": "在收纳盒和卡组间移动卡片",
+  "home.dashboard": "查看收藏统计",
+  "home.export": "导出 CSV 清单",
+  "home.login": "登录",
+  "home.summary": "收藏概览",
+  "home.total": "卡片总数",
+  "home.kinds": "卡片种类",
+  "home.resources": "常见问题与收纳技巧",
+  "home.resourceType": "帮助主题",
+  "home.faq": "常见问题",
+  "home.tips": "收纳技巧",
+  "home.cardCount": {
+    "other": "{count}张"
+  }
+}

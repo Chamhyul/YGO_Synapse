@@ -1,6 +1,8 @@
 /* Individual card search artwork viewer. */
 (function (root) {
     'use strict';
+    const msg = globalThis.YgoI18n?.text ?? String.raw;
+
     const regions = ['한국', '일본', '아시아', '중국', '영어권', '독일', '프랑스', '이탈리아', '스페인', '포르투갈'];
     // These are the DB's locale ciid lists already included in the detail response.
     // Never infer release regions from an image source or an illustration count.
@@ -39,7 +41,7 @@
         button.type = 'button';
         button.className = 'search-art-toggle ui-button ui-button--text color-text-001';
         button.innerHTML = imageIcon;
-        button.setAttribute('aria-label', '카드 일러스트 보기');
+        button.setAttribute('aria-label', msg`카드 일러스트 보기`);
         button.setAttribute('aria-pressed', 'false');
         header.prepend(button);
         const gallery = document.createElement('div');
@@ -49,16 +51,16 @@
         let opened = false, switching = 0, heightAnimation = null, stripObserver = null;
         let syncStripEdges = () => {}, revealSelected = () => {}, stopStripScroll = () => {}, stopStripDrag = () => {};
         async function initialize() {
-            gallery.textContent = '일러스트를 불러오는 중…';
+            gallery.textContent = msg`일러스트를 불러오는 중…`;
             const items = sample ? [[sample.ciid,new Set(['한국'])]] : typeof root.IllustrationImages.galleryEntries === 'function'
                 ? await root.IllustrationImages.galleryEntries(cid)
                 : entries(info, await root.IllustrationImages.loadIndex(fetch, cid).catch(() => null), cid);
             if (!gallery.isConnected) return;
-            const labelArtwork = i => `일러스트 ${i + 1} / ${items.length}`;
+            const labelArtwork = i => msg`일러스트 ${i + 1} / ${items.length}`;
             const preloadArtwork = id => sample ? Promise.resolve(sample) : root.IllustrationImages.preload(cid, id, { gallery: true });
             gallery.replaceChildren();
-            if (!items.length) { gallery.textContent = '표시할 수 있는 일러스트가 없습니다.'; return; }
-            gallery.innerHTML = '<div class="search-art-picture"></div><div class="search-art-caption"><button type="button" class="search-art-prev" aria-label="이전 일러스트">❮</button><div class="search-art-region"><button type="button" class="ui-button ui-button--text color-text-000" aria-label="발매 지역" aria-expanded="false"><span>발매 지역</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg></button><div data-overlay-size="compact" class="search-art-popup ui-overlay__panel ui-overlay--popup color-surface-002 color-text-001 shape-rounded003" hidden></div></div><button type="button" class="search-art-next" aria-label="다음 일러스트">❯</button></div><div class="search-art-strip-row"><div class="search-art-thumbs" role="group" aria-label="일러스트 목록"></div></div>';
+            if (!items.length) { gallery.textContent = msg`표시할 수 있는 일러스트가 없습니다.`; return; }
+            gallery.innerHTML = '<div class="search-art-picture"></div><div class="search-art-caption"><button type="button" class="search-art-prev" aria-label="' + msg`이전 일러스트` + '">❮</button><div class="search-art-region"><button type="button" class="ui-button ui-button--text color-text-000" aria-label="' + msg`발매 지역` + '" aria-expanded="false"><span>' + msg`발매 지역` + '</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg></button><div data-overlay-size="compact" class="search-art-popup ui-overlay__panel ui-overlay--popup color-surface-002 color-text-001 shape-rounded003" hidden></div></div><button type="button" class="search-art-next" aria-label="' + msg`다음 일러스트` + '">❯</button></div><div class="search-art-strip-row"><div class="search-art-thumbs" role="group" aria-label="' + msg`일러스트 목록` + '"></div></div>';
             for (const selector of ['.search-art-prev', '.search-art-next']) {
                 gallery.querySelector(selector).className += ' ui-button color-type001 color-disabled ui-control--disabled shape-capsule';
             }
@@ -202,7 +204,7 @@
                     thumb.replaceChildren(img);
                     if (result.overframe) {
                         thumb.append(root.IllustrationImages.createOverframeChip(document));
-                        thumb.setAttribute('aria-label', `${labelArtwork(i)} 오버프레임`);
+                        thumb.setAttribute('aria-label', msg`${labelArtwork(i)} 오버프레임`);
                     }
                 });
                 return thumb;
@@ -220,17 +222,17 @@
                 for (const names of regionLines) {
                     const line = document.createElement('div');
                     line.className = 'search-art-region-line';
-                    line.textContent = names.join(', ');
+                    line.textContent = names.map(name => name === '영어권' ? msg`영어` : globalThis.YgoI18n?.label?.(name) ?? name).join(', ');
                     popup.append(line);
                 }
-                if (!regionLines.length) popup.textContent = '발매 지역 정보 없음';
+                if (!regionLines.length) popup.textContent = msg`발매 지역 정보 없음`;
                 showPopup(false);
                 thumbs.forEach((thumb, n) => thumb.setAttribute('aria-pressed', String(n === selected)));
                 revealSelected();
-                picture.textContent = '이미지를 불러오는 중…';
+                picture.textContent = msg`이미지를 불러오는 중…`;
                 const result = await preloadArtwork(id);
                 if (token !== request) return;
-                if (!result.url) { picture.textContent = '이미지를 불러올 수 없습니다.'; return; }
+                if (!result.url) { picture.textContent = msg`이미지를 불러올 수 없습니다.`; return; }
                 const img = document.createElement('img');
                 if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(img, result.url);
                 else img.src = result.url;
@@ -264,7 +266,7 @@
             box.dataset.artworkOpen = String(opened);
             const token = ++switching;
             button.setAttribute('aria-pressed', String(opened));
-            button.setAttribute('aria-label', opened ? '카드 정보 보기' : '카드 일러스트 보기');
+            button.setAttribute('aria-label', opened ? msg`카드 정보 보기` : msg`카드 일러스트 보기`);
             button.innerHTML = opened ? detailsIcon : imageIcon;
             const outgoing = opened ? content : gallery;
             const incoming = opened ? gallery : content;
@@ -306,7 +308,7 @@
             content.hidden = true;
             gallery.hidden = false;
             button.setAttribute('aria-pressed', 'true');
-            button.setAttribute('aria-label', '카드 정보 보기');
+            button.setAttribute('aria-label', msg`카드 정보 보기`);
             button.innerHTML = detailsIcon;
         }
         // 비동기 일러스트 선택지를 만든 뒤 같은 컨트롤로 초점을 복원할 수 있습니다.

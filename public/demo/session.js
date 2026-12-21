@@ -1,8 +1,19 @@
 // 공개 카탈로그에서 고른 한국어 판본만 포함한다. 세션마다 새 인벤토리를 만든다.
-export async function createDemo() {
+export async function createDemo({ tour = false } = {}) {
     const response = await fetch(new URL('./cards.json', import.meta.url), { credentials: 'omit' });
     if (!response.ok) throw Error('샘플 카드 로드 실패');
     const cards = await response.json();
+    // 안내 전용 세션은 복제한 예시만 번역한다. 일반 데모의 저장값과 원본 판본은 그대로 둔다.
+    const translate = value => globalThis.YgoI18n?.label?.(value) ?? value;
+    const example = value => tour ? translate(value) : value;
+    const sampleNames = new Set(['체험 계정', '컬렉션 바인더', '푸른 눈 덱', '교환용 박스', ...cards.map(card => card.name)]);
+    const label = value => sampleNames.has(value) ? translate(value) : value;
+    if (tour) {
+        for (const card of cards) {
+            card.name = example(card.name);
+            for (const variant of card.variants) variant.rarity = example(variant.rarity);
+        }
+    }
     const profile = { userId: 'portfolio-demo', nickname: '체험 계정', revision: '1', createdAt: '2026-01-01T00:00:00Z' };
     const preferences = { hideMembershipVerify: true };
     const membership = { status: 'inactive' };
@@ -37,9 +48,9 @@ export async function createDemo() {
             number: printing.number, locale: printing.locale }, location, quantity);
     }
 
-    const binder = place('컬렉션 바인더');
-    const deck = place('푸른 눈 덱', true);
-    const box = place('교환용 박스');
+    const binder = place(example('컬렉션 바인더'));
+    const deck = place(example('푸른 눈 덱'), true);
+    const box = place(example('교환용 박스'));
     for (const card of cards) {
         add(card, card.variants[0], binder, 1);
         if (['4007', '4842', '4342'].includes(card.cid)) add(card, card.variants[0], deck, card.cid === '4007' ? 3 : 1);
@@ -119,5 +130,5 @@ export async function createDemo() {
     }
 
     // 화면에서 응답을 수정해도 세션에 저장한 수량과 위치는 유지한다.
-    return { cards, request: (...args) => structuredClone({ success: true, ...handle(...args) }) };
+    return { cards, label, request: (...args) => structuredClone({ success: true, ...handle(...args) }) };
 }

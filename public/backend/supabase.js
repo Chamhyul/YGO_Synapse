@@ -171,7 +171,7 @@ const client=(()=>{
    applyAccount({membership:{status:'unknown'}});
    UserStore.claimsSyncStatus='error';
    if(claimsOnly)throw error;
-   if(typeof showToast==='function')showToast('멤버십과 계정 권한을 확인하지 못했습니다. 다시 확인해 주세요.','toast-warn');
+   if(typeof showToast==='function')showToast('멤버십과 계정 권한을 확인하지 못했습니다. 다시 확인해 주세요.','toast-warn', 'errors.claims');
   }).finally(()=>{
    if(membershipRequest===request)membershipRequest=null;
   });
@@ -191,6 +191,15 @@ const client=(()=>{
   if(typeof key!=='string')return;
   if(key.startsWith(unmatchedRarityPrefix))return key.slice(unmatchedRarityPrefix.length);
   return snapshot().inventoryDisplaySummary.rarityLabels.get(key);
+ }
+ // 화면에 보여 줄 이름만 선택한다. 필터 키와 CSV, 사용자가 가져온 원문은 유지한다.
+ function inventoryCardLabel(fields){
+  if(!fields[6] || state.items.get(fields[7])?.importDetails?.name)return fields[0];
+  const region=UIStore.currentRegion||'ko';
+  const entries=cardFor(fields[6])?.localizations;
+  return entries?.find(entry=>entry.locale===region)?.name ||
+   (region==='ae' && entries?.find(entry=>entry.locale==='en')?.name) ||
+   (portfolioDemo && state.demoSession?.label?.(fields[0])) || fields[0];
  }
  function inventoryCsvEntry(itemId){
   const item=state.items.get(itemId);
@@ -345,7 +354,7 @@ const client=(()=>{
   return {success:true,cid:card.cid,name:card.name,info,isFull:card.inventoryOnly!==true,cachedAt:Date.now(),linkData:{id:card.cid,locale:linkLocale,locales:cardLocales},sqlArtworks:card.artworks};
  }
  function searchResult(card,key,matchedNumber,printingId){
-  if(!card)return {success:false,isError:true,name:'카드 확인하세요',message:'카탈로그에서 카드를 찾을 수 없습니다.'};
+  if(!card)return {success:false,isError:true,code:'CARD_NOT_FOUND',name:'카드 확인하세요',message:'카탈로그에서 카드를 찾을 수 없습니다.'};
   if(matchedNumber){
    const exact=card.printings.filter(p=>p.number===matchedNumber&&card.variants.some(v=>v.printingId===p.id&&v.isActive!==false));
    if(exact.length===1)printingId=exact[0].id;
@@ -940,7 +949,7 @@ const client=(()=>{
   updateUserInfoCard(user,{Nickname:state.profile.nickname,createdAt:state.profile.createdAt});renderLinkedAccounts(user);showLoading(false);getAppModal(document.getElementById('auth-modal'))?.close();
   store.root.session.phase='ready';
   endRender?.(true);root.YgoLoginTiming?.current()?.checkpoint('inventory_ready');
-  if(!firebaseUser)showToast(portfolioDemo?'체험 모드입니다. 새로고침하면 샘플 데이터로 돌아갑니다.':'샘플 계정으로 연결했습니다.','');
+  if(!firebaseUser)showToast(portfolioDemo?'체험 모드입니다. 새로고침하면 샘플 데이터로 돌아갑니다.':'샘플 계정으로 연결했습니다.','',portfolioDemo?'common.demo':'common.sample');
   if(typeof OnboardingManager !== 'undefined')OnboardingManager.authChanged(true);return user;
  }
  async function command(input,pendingKey){
@@ -1315,7 +1324,7 @@ const client=(()=>{
   }
   return unavailable();
  }
- return {inventoryPrintingLabel,state,store,ready,login,loginFirebase,registration,dispatch,snapshot,inventoryRarityLabel,inventoryCsvEntry,metadata,artSlot,getCardNumberLocale,registrationOptions,registrationSuggestions,registrationNumberCards,registrationNumber,search,rememberSearchResults,catalogSuggestions,getCachedCardSuggestions,getCachedLocalCardSuggestions,getCachedMainSuggestions,resolveMainSuggestions,ensureCard,resolveDeckCardIds,lookupPhotoCardNames,prepareMembershipEntry,requestMembership,applyMembershipResult,packSuggestions,fetchPackPage,
+ return {inventoryCardLabel,inventoryPrintingLabel,state,store,ready,login,loginFirebase,registration,dispatch,snapshot,inventoryRarityLabel,inventoryCsvEntry,metadata,artSlot,getCardNumberLocale,registrationOptions,registrationSuggestions,registrationNumberCards,registrationNumber,search,rememberSearchResults,catalogSuggestions,getCachedCardSuggestions,getCachedLocalCardSuggestions,getCachedMainSuggestions,resolveMainSuggestions,ensureCard,resolveDeckCardIds,lookupPhotoCardNames,prepareMembershipEntry,requestMembership,applyMembershipResult,packSuggestions,fetchPackPage,
   isQualifiedNumber:value=>state.cards.some(card=>card.printings.some(printing=>matchesNumber(printing,value)))};
 })();
 let registrationAppCheck;
@@ -1913,7 +1922,7 @@ function openFirebaseSession(user){
   if(['AUTH_INVALID','PREVIEW_PRODUCTION_ACCOUNT_REQUIRED','auth/user-disabled','auth/user-token-expired','auth/invalid-user-token'].includes(error.code)){
    const failureRevision=authStateRevision;
    await root.firebase.auth().signOut().catch(()=>{
-    showToast('로그아웃하지 못했습니다. 다시 시도해 주세요.','toast-error');
+    showToast('로그아웃하지 못했습니다. 다시 시도해 주세요.','toast-error', 'errors.logout');
    });
    const active=root.firebase.auth().currentUser;
    if(active && (active!==user || authStateRevision!==failureRevision))return;
@@ -2015,7 +2024,7 @@ function initAuth() {
   authEnvironment=Promise.resolve(null);
   serviceUiReady.then(()=>client.login()).catch(()=>{
    showLoading(false);
-   showToast('체험 데이터를 불러오지 못했습니다. 새로고침해 주세요.','toast-warn');
+   showToast('체험 데이터를 불러오지 못했습니다. 새로고침해 주세요.','toast-warn', 'errors.demo');
   }).finally(()=>setSessionRestoring(false));
   return authEnvironment;
  }
@@ -2189,12 +2198,12 @@ function clearClientSession({preserveLogin=false}={}){
 async function signOut(){
  if(client.state.auth==='firebase'){
   try{const auth=await authEnvironment;await auth?.signOut();}
-  catch(_){showToast('로그아웃을 완료하지 못했습니다.','toast-warn');return;}
+  catch(_){showToast('로그아웃을 완료하지 못했습니다.','toast-warn', 'errors.logoutIncomplete');return;}
  }
  clearClientSession();
 }
 async function refreshInitialData() {await client.ready();UserStore.isInitialSyncDone=true;checkAndHideInitialLoading();}
-function notifyUnavailable() {showToast('이 기능은 아직 Supabase API에 연결되지 않았습니다.', 'toast-warn');}
+function notifyUnavailable() {showToast('이 기능은 아직 Supabase API에 연결되지 않았습니다.', 'toast-warn', 'errors.unavailable');}
 function unavailable() {return {success:false,isError:true,code:'FEATURE_NOT_CONNECTED',message:'이 기능은 아직 Supabase API에 연결되지 않았습니다.'};}
 
 // 같은 인벤토리를 읽는 동안 위치별 합계는 한 번만 계산한다.
@@ -2235,6 +2244,9 @@ root.AppBackend = Object.freeze({
  getLocationRows:()=>client.snapshot().allCards,
  getInventoryLocations,
  inventoryCsvEntry:client.inventoryCsvEntry,
+ inventoryCardLabel:client.inventoryCardLabel,
+ get demoNickname(){return portfolioDemo && client.state.profile?.nickname==='체험 계정' ? client.state.demoSession?.label?.('체험 계정') : undefined;},
+ demoLabel:portfolioDemo ? value=>client.state.demoSession?.label?.(value) ?? value : undefined,
  membershipEnabled:provider=>Boolean(client.state.firebaseUser && client.state.membershipProviders?.includes(provider)),
  identifyOwnedRow, inventoryArtworkInfo,
  buildAuthPayload: () => ({}), refreshInventory: () => applyUserData(client.snapshot()),

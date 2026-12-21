@@ -1,4 +1,5 @@
 (() => {
+    const msg = globalThis.YgoI18n?.text ?? String.raw;
     const section = document.getElementById('support-section');
     if (!section) return;
     const form = document.getElementById('support-form');
@@ -22,10 +23,12 @@
 
     function display(pending) {
         badge.hidden = document.getElementById('inquiry-alert').hidden = !pending;
-        bell.setAttribute('aria-label', pending ? '공지사항 열기, 미확인 문의 있음' : '공지사항 열기');
+        bell.setAttribute('aria-label', globalThis.YgoI18n?.value(bell, pending ? 'notice.inquiries' : 'notice.open', 'aria-label')
+            ?? (pending ? '공지사항 열기, 미확인 문의 있음' : '공지사항 열기'));
     }
     function update() {
-        document.getElementById('support-count').textContent = message.value.length.toLocaleString('ko-KR') + ' / 2,000자';
+        const number = globalThis.YgoI18n?.number ?? String;
+        document.getElementById('support-count').textContent = msg`${number(message.value.length)} / ${number(message.maxLength)}자`;
         send.disabled = message.readOnly || !message.value.trim();
     }
     function reset() {
@@ -66,29 +69,29 @@
         event.preventDefault();
         if (preview || !session || !modal?.isOpen || send.disabled) return;
         if (!session.request) {
-            result.textContent = '미리보기에서는 문의가 전송되지 않습니다.';
+            result.textContent = msg`미리보기에서는 문의가 전송되지 않습니다.`;
             return;
         }
         const {owner,request} = session;
         message.readOnly = true;
         update();
-        result.textContent = '보내는 중입니다.';
+        result.textContent = msg`보내는 중입니다.`;
         try {
             const data = await request(message.value.trim());
             if (!data.success) throw Error();
             if (owner !== session?.owner) return;
             message.value = '';
-            result.textContent = '문의가 접수되었습니다.';
+            result.textContent = msg`문의가 접수되었습니다.`;
             refresh();
         } catch (error) {
             if (owner === session?.owner) result.textContent = error.status === 429
-                ? '직전 문의를 보낸 뒤 30초 후에 다시 시도해 주세요.'
-                : '문의 접수를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+                ? msg`직전 문의를 보낸 뒤 30초 후에 다시 시도해 주세요.`
+                : msg`문의 접수를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.`;
         } finally {
             if (owner === session?.owner) { message.readOnly = false; update(); }
         }
     });
     document.addEventListener('visibilitychange', refresh);
     bell.addEventListener('click', refresh);
-    window.YgoInquiries = {connect,reset};
+    window.YgoInquiries = {connect,reset,refreshLanguage:update};
 })();

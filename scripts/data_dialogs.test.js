@@ -170,7 +170,7 @@ test('가져오기 결과는 같은 CID의 수록을 합산하고 구형 영수�
   const otherPrinting = { ...first, cardNo: 'TEST-JP002', name: '다른 언어 이름', qty: 3 };
   f.context.showMigrationResultModal({ importedItems: [first, otherPrinting] });
   const summary = f.element('migration-summary-body').innerHTML;
-  assert.match(summary, /가상 카드<\/span><span[^>]*>5장<\/span>/);
+  assert.match(summary, /가상 카드<\/span><span[^>]*>x5<\/span>/);
   assert.doesNotMatch(summary, /다른 언어 이름/);
   f.context.toggleMigrationResultView('detail');
   const details = f.element('migration-detail-body').innerHTML;
