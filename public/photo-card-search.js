@@ -492,11 +492,15 @@
     }
 
     async function readFile(file) {
+        if (!registrationActive(state)) return;
         if (!file || !file.type.startsWith('image/')) throw new Error('이미지 파일을 선택해주세요.');
         if (file.size > 12 * 1024 * 1024) throw new Error('사진은 12MB 이하여야 합니다.');
         const owner = state;
+        owner.ocrController?.abort();
+        owner.suggestionController?.abort();
+        owner.diagnostics = null;
         const revision = ++owner.revision;
-        const isCurrent = () => revision === owner.revision;
+        const isCurrent = () => revision === owner.revision && registrationActive(owner);
         owner.busy = false; owner.phase = 'detecting'; owner.image = null; owner.pixels = null;
         owner.analysisFailed = false;
         syncSearchControls(); keepDesktopPhotoPanelOpen(); render();
@@ -550,7 +554,103 @@
         };
     }
 
+    async function reviewNumbers(candidates, readings) {
+        if (!candidates.length || !root.PhotoCardOCR?.matchCandidates || !root.AppBackend?.photoNumberOptions) return null;
+        try {
+            const options = await root.AppBackend.photoNumberOptions(candidates.slice(0,3));
+            const match = root.PhotoCardOCR.matchCandidates(readings,options);
+            return {match,options:match ? null : options};
+        } catch {
+            // 일부 카드의 번호를 조회하지 못하면 직접 선택을 유지한다.
+            return {match:null,options:null};
+        }
+    }
+
+    function candidateSelection(region,index) {
+        const item = photoSelection(region.candidates[index]);
+        const match = region.numberReview?.match;
+        if (match?.index === index && match.number) item.printingNumber = match.number;
+        return item;
+    }
+
+    function startDiagnostics(owner, regions) {
+        if (owner.purpose !== 'register' || root.location?.port !== '5005' ||
+            !root.AppBackend?.capabilities?.photoOcrDiagnostics || !root.crypto?.randomUUID) return null;
+        const id = root.crypto.randomUUID();
+        let seq = 0, warned = false;
+        let pending = Promise.resolve();
+        const items = regions.map(() => {
+            const item = {raw:[],ocr:'unavailable',inputs:[]};
+            // 첫 컬러 영역과 마지막 보정 결과가 뒤늦게 와도 중복 이미지를 먼저 내보낸다.
+            const priorities = {wide:10,ink:9,directional:9,pattern:9,spectral:9,'source-pattern':8,source:8,
+                red:7,green:7,blue:7,plain:6,refined:6,pack:5,language:5,serial:5,basic:4};
+            const budget = Math.floor(1500000/regions.length);
+            const weights = new WeakMap();
+            let bytes=0;
+            item.capture = (canvas,stage) => {
+                const wide=stage==='wide';
+                if (wide ? canvas.width>232 || canvas.height>128 : canvas.width>512 || canvas.height>112) return;
+                const repeat=item.inputs.some(v=>v.stage===stage);
+                if (repeat && bytes>budget*.55) return;
+                try {
+                    let png=canvas.toDataURL('image/png').slice(22);
+                    if (wide && png.length>budget*.35) {
+                        const small=document.createElement('canvas');
+                        small.width=Math.max(64,Math.floor(canvas.width*Math.sqrt(budget*.31/png.length)));
+                        small.height=Math.round(canvas.height*small.width/canvas.width);
+                        small.getContext('2d').drawImage(canvas,0,0,small.width,small.height);
+                        png=small.toDataURL('image/png').slice(22);
+                    }
+                    if (png.length>budget || png.length>(wide?168000:stage.startsWith('source')?112000:64000)) return;
+                    const weight=repeat?0:priorities[stage]??2;
+                    const entry={stage,png};
+                    weights.set(entry,weight);
+                    bytes+=png.length;
+                    item.inputs.push(entry);
+                    while (bytes>budget || item.inputs.length>48) {
+                        const lowest=item.inputs.reduce((a,b)=>weights.get(a)<weights.get(b)?a:b);
+                        item.inputs.splice(item.inputs.indexOf(lowest),1);
+                        bytes-=lowest.png.length;
+                    }
+                    return entry;
+                } catch { /* 진단 수집 실패가 판독을 중단하지 않게 한다. */ }
+            };
+            return item;
+        });
+        const choice = value => value ? {rank:value.index+1,number:value.number} : null;
+        const warn = () => {
+            if (!warned) root.showToast?.('로컬 OCR 진단 기록을 저장하지 못했습니다.', 'toast-warn');
+            warned = true;
+        };
+        function save(stage) {
+            if (!registrationActive(owner) || owner.diagnostics?.id !== id) return;
+            const cards = regions.map((region,i) => {
+                const {inputs,capture,...item} = items[i];
+                if (seq===0) item.inputs=inputs;
+                if (stage === 'failed') return item;
+                const review = region.numberReview;
+                return {...item,readings:region.photoNumbers,
+                    candidates:region.candidates.slice(0,3).map(c=>({cid:String(c.cid),name:c.cardName})),
+                    catalog:review?.match ? (review.match.number ? 'matched' : 'ambiguous')
+                        : review?.options ? 'unmatched' : 'unavailable',
+                    match:choice(review?.match),
+                    shape:review?.suggestion ? 'suggested' : review?.shapeError ? 'error'
+                        : review?.suggestion === null ? 'none' : review?.options?.length ? 'pending' : 'skipped',
+                    suggestion:choice(review?.suggestion),
+                    manual:region.status === 'manual',
+                    selected:{cid:region.selected?.cid,number:region.selected?.printingNumber}};
+            });
+            const body = JSON.stringify({id,seq:++seq,stage,cards});
+            const send = () => root.fetch('/__local/photo-ocr',{method:'POST',credentials:'omit',redirect:'error',mode:'same-origin',
+                headers:{'Content-Type':'application/json'},body,keepalive:body.length<12000 && stage==='finished'})
+                .then(response=>{if (response.status!==204) warn();}).catch(warn);
+            pending = pending.then(send);
+        }
+        return {id,items,save};
+    }
+
     async function analyze() {
+        if (!registrationActive(state)) return;
         if (!state.image || state.busy) return;
         if (!state.regions.length) {
             if (typeof showToast === 'function') showToast('분석할 영역을 하나 이상 추가해주세요.', 'toast-warn');
@@ -558,11 +658,17 @@
         }
         const owner = state;
         const revision = owner.revision;
-        const isCurrent = () => revision === owner.revision;
+        const isCurrent = () => revision === owner.revision && registrationActive(owner);
         owner.analysisFailed = false;
         owner.busy = true; render();
         try {
             const regions = sortRegionsReadingOrder(owner.regions);
+            owner.diagnostics = startDiagnostics(owner, regions);
+            const controller = new AbortController();
+            owner.ocrController = controller;
+            const ocr = owner.purpose === 'register' && root.PhotoCardOCR
+                ? root.PhotoCardOCR.recognize(owner.image, regions.map(regionPolygon), controller.signal, owner.diagnostics?.items).catch(() => [])
+                : [];
             const searchCrops = regions.map(region => CARD_ART_CROPS.map(pattern => cropArtwork(owner.image, region, pattern)));
             const images = searchCrops.flat();
             const analyzedRegions = [];
@@ -592,14 +698,34 @@
                 if (!isCurrent()) return;
                 candidatesByRegion.push(candidates);
             }
+            const readings = await ocr;
+            if (!isCurrent()) return;
+            const reviews = [];
+            if (owner.purpose === 'register') {
+                for (const [index,candidates] of candidatesByRegion.entries()) {
+                    const review = await reviewNumbers(candidates,readings[index] || []);
+                    reviews.push(review);
+                    if (!isCurrent()) return;
+                    // 진단 모드는 화면을 넘기지 않은 카드도 같은 기준으로 평가한다.
+                    if (owner.diagnostics && review?.options?.length && root.PhotoCardOCR?.suggestNumber) {
+                        try {
+                            review.suggestion = await root.PhotoCardOCR.suggestNumber(owner.image,regionPolygon(regions[index]),
+                                review.options,controller.signal,owner.diagnostics.items[index],readings[index]) || null;
+                        } catch { review.shapeError = true; }
+                        if (!isCurrent()) return;
+                    }
+                }
+            }
             owner.regions = regions;
             regions.forEach((region, index) => {
                 const candidates = candidatesByRegion[index];
+                region.photoNumbers = readings[index] || [];
+                region.numberReview = reviews[index];
                 region.searchCrops = searchCrops[index];
                 region.candidates = candidates;
                 region.reviewed = false;
                 if (candidates.length) {
-                    region.selected = photoSelection(candidates[0]);
+                    region.selected = candidateSelection(region,region.numberReview?.match?.index ?? region.numberReview?.suggestion?.index ?? 0);
                     region.manualName = '';
                     region.status = 'matched';
                 } else {
@@ -608,30 +734,102 @@
                 }
             });
             if (!owner.selectedId) owner.selectedId = owner.regions[0]?.id || null;
+            owner.diagnostics?.save('analyzed');
         } catch (error) {
             if (isCurrent()) {
                 owner.analysisFailed = true;
+                owner.diagnostics?.save('failed');
                 if (state === owner && typeof showToast === 'function') showToast(error.message, 'toast-error');
             }
         } finally {
             if (isCurrent()) {
+                owner.ocrController?.abort();
                 owner.busy = false;
                 if (state === owner) render();
             }
         }
     }
 
-    function selectCandidate(region, candidate, button) {
+    function selectCandidate(region, button) {
         const host = state.root;
         const previousOptions = host.querySelector('.photo-editor-content');
         const top = previousOptions?.scrollTop || 0, left = previousOptions?.scrollLeft || 0;
-        region.selected = photoSelection(candidate);
+        region.selected = candidateSelection(region,Number(button.dataset.candidate));
+        if (region.numberReview) region.numberReview.userSelected = true;
         region.manualSelectionRequest = null;
-        region.manualName = ''; region.status = 'matched'; render();
+        region.manualName = ''; region.status = 'matched'; state.diagnostics?.save('review'); render();
         const content = host.querySelector('.photo-editor-content');
         content?.scrollTo({ top, left, behavior: 'instant' });
         const row = host.querySelector(`[data-candidate="${button.dataset.candidate}"]`)?.closest('.photo-candidate-row');
         focusCandidateNextAction(host, row);
+    }
+
+    async function showNumberReview(host,region) {
+        const owner = state;
+        owner.suggestionController?.abort();
+        const review = region.numberReview;
+        if (!review || region.status === 'manual') return;
+        const panel = host.querySelector('.photo-candidate-content');
+        const slot = document.createElement('div');
+        slot.className = 'photo-number-review';
+        slot.setAttribute('aria-live','polite');
+        if (review.match) {
+            if (!region.selected?.printingNumber) return;
+            slot.textContent = '수록 번호 ' + region.selected.printingNumber;
+            panel.append(slot);
+            return;
+        }
+        if (!review.options?.length || !root.PhotoCardOCR?.suggestNumber) return;
+        panel.append(slot);
+        if (review.suggestion === undefined) {
+            const controller = new AbortController();
+            owner.suggestionController = controller;
+            slot.textContent = '추천 번호 확인 중…';
+            try {
+                const suggestion = await root.PhotoCardOCR.suggestNumber(owner.image,regionPolygon(region),review.options,controller.signal,
+                    owner.diagnostics?.items[owner.regions.indexOf(region)],region.photoNumbers);
+                if (controller.signal.aborted || !slot.isConnected || region.numberReview !== review) return;
+                review.suggestion = suggestion || null;
+                if (suggestion && region.status === 'matched' && !region.manualSelectionRequest) {
+                    if (!review.userSelected) region.selected = candidateSelection(region,suggestion.index);
+                    owner.diagnostics?.save('review');
+                    render();
+                    return;
+                }
+                owner.diagnostics?.save('review');
+            } catch {
+                if (!controller.signal.aborted && region.numberReview === review) {
+                    review.shapeError = true;
+                    owner.diagnostics?.save('review');
+                }
+                slot.remove();
+                return;
+            }
+        }
+        if (!review.suggestion) { slot.remove(); return; }
+        const {index,number} = review.suggestion;
+        const applied = region.selected?.printingNumber === number;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'ui-button ui-button--text color-text-001';
+        button.dataset.photoNumber = number;
+        button.setAttribute('aria-pressed',String(applied));
+        const name = document.createElement('span');
+        name.textContent = region.candidates[index].cardName;
+        button.append(name,document.createTextNode('추천 번호 ' + number + (applied ? ' 취소' : ' 적용')));
+        button.onclick = () => {
+            if (applied) {
+                region.selected = review.previousSelection;
+            } else {
+                review.previousSelection = region.selected;
+                region.selected = {...candidateSelection(region,index),printingNumber:number};
+            }
+            region.manualSelectionRequest = null;
+            state.diagnostics?.save('review');
+            render();
+            host.querySelector('[data-photo-number]')?.focus({preventScroll:true});
+        };
+        slot.replaceChildren(button);
     }
 
     function focusCandidateNextAction(host, row) {
@@ -688,6 +886,7 @@
         region.selected = candidate.cid ? { cid: String(candidate.cid), cardName: name, artworkSlot: language?.[1]?.[0] } : null;
         region.manualName = name;
         region.status = 'manual';
+        owner.diagnostics?.save('review');
         region.reviewed = true;
         const focused = document.activeElement;
         const restoreFocus = owner.root?.contains(focused);
@@ -708,6 +907,7 @@
         region.manualSelectionRequest = null;
         region.selected = null;
         region.manualName = '';
+        state.diagnostics?.save('review');
         render();
         const selector = mobile ? '[data-mobile-manual-option]' : '[data-manual-name]';
         state.root?.querySelector(selector)?.focus();
@@ -748,7 +948,10 @@
     }
 
     function returnToRegionSetup() {
+        state.diagnostics = null;
+        state.suggestionController?.abort();
         state.regions.forEach(region => Object.assign(region, {
+            numberReview:null, photoNumbers:[],
             candidates: [], searchCrops: [], selected: null, manualName: '', manualSelectionRequest: null, status: 'unresolved', reviewed: false,
         }));
         state.selectedId = null; state.viewMode = 'all'; state.editDraft = null;
@@ -837,6 +1040,9 @@
     }
 
     async function finishRegistration() {
+        const accountId = state.accountId;
+        if (state.purpose === 'register' && !registrationActive(state)) return;
+        const accountChanged = () => accountId && accountId !== UserStore.user?.uid;
         const resolved = state.regions.map(region => region.selected || (region.manualName.trim() ? { cardName: region.manualName.trim(), ciid: 1 } : null));
         if (resolved.some(item => !item)) { showToast('모든 영역의 카드 이름을 확정해주세요.', 'toast-warn'); return; }
         const mobile = document.documentElement.classList.contains('is-mobile-device');
@@ -854,19 +1060,24 @@
                 : (mobile ? mobileAddEntry('add') : desktopAddEntry('add'));
             const nameInput = row?.querySelector('[data-field="name"]');
             if (nameInput) nameInput.value = item.cardName;
-            return { item, row, nameInput };
+            const region = state.regions[index];
+            const reviewed = region.numberReview && region.status !== 'manual';
+            const photoNumbers = reviewed ? (item.printingNumber ? [item.printingNumber] : []) : region.photoNumbers;
+            return { item, row, nameInput, photoNumbers, reviewed };
         });
+        state.diagnostics?.save('finished');
         closeRegistrationSheet();
-        await Promise.allSettled(prepared.map(async ({ item, row, nameInput }) => {
+        await Promise.allSettled(prepared.map(async ({ item, row, nameInput, photoNumbers, reviewed }) => {
             if (!row || !nameInput) return;
-            const number = item.artworkKey ? await root.AppBackend?.photoPrintingNumber?.(item) : null;
-            if (!row.isConnected || nameInput.value !== item.cardName) return;
+            const number = ((!reviewed && item.artworkKey) || photoNumbers?.length)
+                ? await root.AppBackend?.photoPrintingNumber?.(item, photoNumbers) : null;
+            if (accountChanged() || !row.isConnected || nameInput.value !== item.cardName) return;
             await fetchCardByName(nameInput, true, item.cid, false, number);
-            if (!row.isConnected || !nameInput.value.trim()) return;
+            if (accountChanged() || !row.isConnected || !nameInput.value.trim()) return;
             const fields = getActiveContainer(nameInput);
             const illustration = fields.querySelector('[data-field="illust"]');
             if (illustration && (item.artworkSlot || item.ciid) && root.AppBackend?.applyPhotoIllustration) {
-                root.AppBackend.applyPhotoIllustration(illustration,item);
+                root.AppBackend.applyPhotoIllustration(illustration,item, Boolean(number && photoNumbers?.length));
             } else if (illustration && item.artworkSlot) {
                 const options = JSON.parse(illustration.closest('.custom-select-wrapper')?.dataset.options || '[]');
                 if (options.some(option => String(option.val) === String(item.artworkSlot))) {
@@ -897,7 +1108,7 @@
         };
         host.classList.toggle('photo-card-ui', Boolean(ui));
         if (state.phase === 'detecting' || state.busy) {
-            host.innerHTML = `<div class="photo-detection-loading" role="status" aria-live="polite"><div class="photo-detection-spinner"></div><strong>${state.busy ? '일러스트를 비교하고 있습니다' : '사진에서 카드 영역을 찾고 있습니다'}</strong><span>분석이 완료되면 카드 후보를 표시합니다.</span></div>`;
+            host.innerHTML = `<div class="photo-detection-loading" role="status" aria-live="polite"><div class="photo-detection-spinner"></div><strong>${state.busy ? (state.purpose === 'register' ? '카드와 수록 번호를 확인하고 있습니다' : '일러스트를 비교하고 있습니다') : '사진에서 카드 영역을 찾고 있습니다'}</strong><span>분석이 완료되면 카드 후보를 표시합니다.</span></div>`;
             if (ui) ui.arrangeRegionEditor(host, mobileLayout);
             applyPresentation();
             return;
@@ -964,10 +1175,16 @@
         const visibleCandidates = selected.candidates.slice(0, isSearch ? 4 : 3);
         const noSearchCandidates = isSearch && !visibleCandidates.length
             ? '<p class="photo-candidate-empty color-text-001" role="status">카드 후보를 찾지 못했습니다.</p>' : '';
-        const candidates = visibleCandidates.map((candidate, index) => {
+        // 화면 순서만 변경하고 번호 대조와 일러스트에 쓰는 Draw2 인덱스는 보존한다.
+        const priority = isSearch ? undefined : selected.numberReview?.match?.index ?? selected.numberReview?.suggestion?.index;
+        const order = visibleCandidates.map((_,index) => index);
+        if (priority > 0 && priority < order.length) order.unshift(...order.splice(priority,1));
+        const candidates = order.map(index => {
+            const candidate = visibleCandidates[index];
             const candidateSelected = candidate.artworkKey
                 ? selected.selected?.artworkKey === candidate.artworkKey
-                : !selected.selected?.artworkKey && selected.selected?.passcode === candidate.passcode;
+                : !selected.selected?.artworkKey && selected.selected?.cid === String(candidate.cid)
+                    && selected.selected.passcode === candidate.passcode;
             return `<div class="photo-candidate-row"><button type="button" class="photo-candidate${candidateSelected ? ' selected' : ''}" data-candidate="${index}"${candidateSelected ? ' tabindex="-1"' : ''}><span class="photo-candidate-image" ${candidate.cid ? `data-cid="${candidate.cid}" data-ciid="${candidate.ciid}"` : ''}></span><strong class="photo-ui-candidate-name">${escapeHTML(candidate.cardName)}</strong></button>${!mobileLayout && candidateSelected ? regionNavigation('photo-candidate-navigation') : ''}</div>`;
         }).join('');
         const manualSelected = selected.status === 'manual';
@@ -995,6 +1212,7 @@
         const desktopSelectionMarkup = `<div class="photo-analysis-layout photo-candidate-layout desktop-photo-full-footer"><div class="photo-analysis-left">${leftContent}</div><section class="photo-candidate-panel">${editor}</section><div class="photo-analysis-actions">${selectionActions}</div></div>`;
         const mobileSelectionMarkup = `<div class="photo-analysis-layout photo-candidate-layout mobile-photo-candidate-layout"><div class="photo-analysis-left">${leftContent}</div><section class="photo-candidate-panel">${editor}<div class="photo-analysis-actions">${selectionActions}</div></section></div>`;
         host.innerHTML = mobileLayout ? mobileSelectionMarkup : desktopSelectionMarkup;
+        if (!isSearch) void showNumberReview(host,selected);
         if (ui) {
             ui.arrangeRegionEditor(host, mobileLayout);
             ui.prepareCandidates(host, selected, state.regions, mobileLayout);
@@ -1037,10 +1255,7 @@
             };
             if (ui) ui.bindManualName(manual, candidate => void confirmManualSelection(selected, candidate));
         }
-        host.querySelectorAll('[data-candidate]').forEach(button => button.onclick = () => {
-            const candidate = selected.candidates[Number(button.dataset.candidate)];
-            selectCandidate(selected, candidate, button);
-        });
+        host.querySelectorAll('[data-candidate]').forEach(button => button.onclick = () => selectCandidate(selected,button));
         host.querySelectorAll('[data-region-previous]').forEach(button => button.onclick = event => {
             event.preventDefault(); event.stopPropagation(); moveSelectedRegion(-1);
         });
@@ -1063,7 +1278,30 @@
         applyPresentation();
     }
 
+    function requireRegistrationLogin() {
+        if (root.AppBackend?.restoringSession || root.AppBackend?.initialAuthPending) {
+            root.showToast?.('로그인 상태를 확인하고 있습니다.', 'toast-warn');
+            return false;
+        }
+        if (root.checkAuthBeforeAction?.() !== true) return false;
+        if (!root.AppBackend?.capabilities?.photoRegistration) {
+            root.showToast?.('사진 등록은 로그인 후 이용할 수 있습니다.', 'toast-warn');
+            return false;
+        }
+        return Boolean(UserStore.user?.uid);
+    }
+
+    function registrationActive(owner) {
+        return owner.purpose !== 'register' || Boolean(owner.accountId && owner.accountId === UserStore.user?.uid);
+    }
+
     function openPicker(purpose, host) {
+        if (purpose === 'register' && !requireRegistrationLogin()) return;
+        mountPicker(purpose, host);
+    }
+
+    function mountPicker(purpose, host) {
+        if (purpose === 'register') states.register.accountId = UserStore.user.uid;
         state = states[purpose] || states.search;
         state.root = host;
         if (!state.image && state.phase !== 'detecting') state.phase = 'upload';
@@ -1073,6 +1311,9 @@
 
     function resetPhoto() {
         root.closePhotoNameInput?.();
+        state.ocrController?.abort();
+        state.suggestionController?.abort();
+        state.diagnostics = null;
         state.revision++; state.image = null; state.pixels = null; state.file = null;
         state.regions = []; state.busy = false; state.phase = 'upload'; state.analysisFailed = false;
         state.viewMode = 'all'; state.editDraft = null; state.editDirty = false; state.searchUiSuspended = false;
@@ -1191,7 +1432,15 @@
         window.openManagedSheet(sheet, { backdrop: sheet.querySelector('.photo-search-sheet-backdrop'), onDismiss: closePhotoSearch });
     }
 
+    function endRegistrationSession() {
+        if (!states.register.accountId) return;
+        const previous = state;
+        closeRegistrationSheet(false);
+        state = previous;
+    }
+
     function closeRegistrationSheet(restoreFocus = true) {
+        states.register.accountId = null;
         state = states.register;
         if (registrationInlineClose) {
             const onClose = registrationInlineClose;
@@ -1209,9 +1458,10 @@
     }
 
     function openInlineRegistration(host, onClose) {
+        if (!requireRegistrationLogin()) return;
         if (isDesktopPanelOpen()) hidePhotoSearchPreservingState();
         registrationInlineClose = onClose;
-        openPicker('register', host);
+        mountPicker('register', host);
     }
 
     function closeInlineRegistration(restoreFocus = true) {
@@ -1219,6 +1469,7 @@
     }
 
     function openRegistrationSheet() {
+        if (!requireRegistrationLogin()) return;
         let sheet = document.getElementById('photo-registration-sheet');
         if (!sheet) {
             sheet = document.createElement('div');
@@ -1234,7 +1485,7 @@
             sheet.querySelector('.photo-search-sheet-backdrop').onclick = () => closeRegistrationSheet();
             sheet.querySelector('.photo-sheet-close').onclick = () => closeRegistrationSheet();
         }
-        openPicker('register', sheet.querySelector('.photo-search-sheet-content'));
+        mountPicker('register', sheet.querySelector('.photo-search-sheet-content'));
         window.openManagedSheet(sheet, { backdrop: sheet.querySelector('.photo-search-sheet-backdrop'), onDismiss: closeRegistrationSheet });
     }
 
@@ -1308,7 +1559,7 @@
         }
     }
 
-    root.PhotoCardSearch = { init, refreshSearchControls: syncSearchControls, openPicker, openRegistrationSheet, openInlineRegistration, closeInlineRegistration, detectRegionsFromImageData, normalizeRegions, sortRegionsReadingOrder, orderQuad, getDetectorStatus: () => detectorStatus, isDesktopBusy: () => (states.search.phase === 'detecting' || states.search.busy) && states.search.root?.id === 'desktop-photo-search-panel', hasDesktopPhoto: () => hasSearchPhoto() && states.search.root?.id === 'desktop-photo-search-panel', CARD_ART_CROPS, MAX_REGIONS, ANALYSIS_BATCH_SIZE };
+    root.PhotoCardSearch = { init, requireRegistrationLogin, endRegistrationSession, refreshSearchControls: syncSearchControls, openPicker, openRegistrationSheet, openInlineRegistration, closeInlineRegistration, detectRegionsFromImageData, normalizeRegions, sortRegionsReadingOrder, orderQuad, getDetectorStatus: () => detectorStatus, isDesktopBusy: () => (states.search.phase === 'detecting' || states.search.busy) && states.search.root?.id === 'desktop-photo-search-panel', hasDesktopPhoto: () => hasSearchPhoto() && states.search.root?.id === 'desktop-photo-search-panel', CARD_ART_CROPS, MAX_REGIONS, ANALYSIS_BATCH_SIZE };
     if (typeof module === 'object' && module.exports) module.exports = { detectRegionsFromImageData, normalizeRegions, sortRegionsReadingOrder, orderQuad, iou, CARD_ART_CROPS, MAX_REGIONS, ANALYSIS_BATCH_SIZE };
     else document.addEventListener('DOMContentLoaded', init);
 })(typeof window !== 'undefined' ? window : globalThis);

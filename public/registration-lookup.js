@@ -140,7 +140,7 @@
     function openInline(kind, trigger) {
         if (!inlineViewport || !paneOrder.includes(kind) || isMobile()
             || UIStore.mode !== 'add') return;
-        if (kind === 'photo' && !window.PhotoCardSearch?.openInlineRegistration) return;
+        if (kind === 'photo' && !window.PhotoCardSearch?.requireRegistrationLogin?.()) return;
         if (inline?.kind === kind) {
             closeInline();
             return;

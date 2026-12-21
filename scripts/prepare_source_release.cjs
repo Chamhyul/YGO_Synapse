@@ -19,7 +19,7 @@ const BUNDLE_FILES = new Set(['LICENSE', '.firebaserc', 'firebase.json', 'firest
   'operations/user-storage/Dockerfile', 'operations/user-storage/Dockerfile.dockerignore', 'operations/user-storage/database.rules.json']);
 const OPERATOR_FILES = new Set(['functions.env.patch.json', 'functions.env.review.json', 'job.env.yaml',
   'target-registration.json', 'runtime-identity.review.json', 'deployment-review.json']);
-const VENDOR_BINARIES = new Set(['public/vendor/ygo-card-detector.onnx', 'public/vendor/ort-wasm-simd-threaded.wasm',
+const VENDOR_BINARIES = new Set(['public/vendor/ocr/eng.traineddata', 'public/vendor/ygo-card-detector.onnx', 'public/vendor/ort-wasm-simd-threaded.wasm',
   'public/vendor/ort-wasm-simd-threaded.jsep.wasm']);
 const SUPPLEMENTS = ['package.json', 'package-lock.json', 'card-service/package.json', 'card-service/manifest.json',
   'card-service/tools/export-compat.cjs', 'scripts/sync-card-service.cjs', 'scripts/admin_notice_editor.js',

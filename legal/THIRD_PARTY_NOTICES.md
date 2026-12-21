@@ -6,6 +6,7 @@
 
 | 구성요소 | 확인된 버전/출처 | 라이선스 및 고지 |
 | --- | --- | --- |
+| 사진 등록 수록 번호 OCR | [Tesseract.js 6.0.1](https://github.com/naptha/tesseract.js/tree/v6.0.1), [Tesseract.js-core 6.0.0](https://github.com/naptha/tesseract.js-core), [@tesseract.js-data/eng 1.0.0](https://www.npmjs.com/package/@tesseract.js-data/eng/v/1.0.0)의 4.0.0_best_int 모델 | [엔진 Apache-2.0](../public/legal/Tesseract-LICENSE.txt), [영문 모델 출처](https://github.com/naptha/tessdata), [브라우저 번들 고지](../public/legal/Tesseract-bundle.txt) |
 | ONNX Runtime Web | npm 1.21.0, public/vendor의 ort JS·WASM | MIT 및 포함 구성요소별 조건. [원문](../public/legal/ONNX-Runtime-LICENSE.txt), [제3자 원문](../public/legal/ONNX-Runtime-ThirdPartyNotices.txt), [소스](https://github.com/microsoft/onnxruntime/tree/v1.21.0) |
 | Tiptap·ProseMirror 공지 편집기 | @tiptap/core·@tiptap/pm·@tiptap/starter-kit 3.31.3, public/vendor/notice-editor.js | MIT. 하위 ProseMirror 패키지별 버전·저작권·[원문 모음](../public/legal/npm-license-texts.txt)은 [npm 목록](../public/legal/npm-inventory.json) 참조. 편집 원본은 scripts/admin_notice_editor.js이며 esbuild로 묶음 |
 | DRAW2 카드 검출 모델 및 참고 코드 | HichTala/draw2, 아래 상세 참조 | AGPL-3.0. [프로젝트](https://github.com/HichTala/draw2), [모델](https://huggingface.co/HichTala/draw2), [전문](../LICENSE) |

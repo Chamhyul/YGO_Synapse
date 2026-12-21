@@ -270,6 +270,35 @@ html.is-mobile-device .photo-card-ui .photo-candidate[data-candidate].selected {
     max-height: 100%;
     border-radius: 0;
 }
+.photo-number-review {
+    flex: 0 0 auto;
+    padding-block: 4px;
+    color: var(--text-001);
+    text-align: center;
+    font-size: .9rem;
+    overflow-wrap: anywhere;
+}
+.photo-number-review button.ui-button {
+    width: 100%;
+    min-height: 36px;
+    height: auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 8px;
+    white-space: normal;
+    line-height: 1.4;
+}
+.photo-number-review button span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.photo-number-review button[aria-pressed="true"] {
+    background: var(--theme-003);
+    color: var(--text-000);
+}
 .photo-ui-desktop-options {
     display: grid;
     grid-auto-rows: minmax(min-content, 1fr);
@@ -290,6 +319,24 @@ html.is-mobile-device .photo-card-ui .photo-candidate[data-candidate].selected {
     width: 30px;
     height: 30px;
     grid-template: 100% / 100%;
+}
+#photo-registration-root .photo-ui-desktop-options:not(.photo-ui-candidate-tiles) :is([data-candidate], .photo-ui-manual-result) {
+    padding-block: 0;
+    padding-inline-start: 0;
+    min-height: 48px;
+    box-sizing: border-box;
+}
+#photo-registration-root .photo-ui-desktop-options:not(.photo-ui-candidate-tiles) :is([data-candidate], .photo-ui-manual-result) .photo-candidate-image {
+    position: relative;
+    flex: 0 0 auto;
+    width: auto;
+    height: 100%;
+    aspect-ratio: 1;
+    border-radius: 9px 0 0 9px;
+}
+#photo-registration-root .photo-ui-desktop-options:not(.photo-ui-candidate-tiles) .photo-candidate-image img {
+    position: absolute;
+    inset: 0;
 }
 .photo-ui-desktop-options .photo-candidate strong {
     min-width: 0;

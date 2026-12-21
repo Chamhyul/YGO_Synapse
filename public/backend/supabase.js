@@ -346,9 +346,13 @@ const client=(()=>{
  }
  function searchResult(card,key,matchedNumber,printingId){
   if(!card)return {success:false,isError:true,name:'카드 확인하세요',message:'카탈로그에서 카드를 찾을 수 없습니다.'};
+  if(matchedNumber){
+   const exact=card.printings.filter(p=>p.number===matchedNumber&&card.variants.some(v=>v.printingId===p.id&&v.isActive!==false));
+   if(exact.length===1)printingId=exact[0].id;
+  }
   const matching=printingId ? [printingById(card,printingId)] : key ? registrationPrintings(card,key) : null;
-  const printings=card.printings.filter(p=>card.variants.some(v=>v.printingId===p.id)&&(matching ? matching.includes(p) : matchedNumber ? sameCatalogNumber(p.number,matchedNumber) : p.locale===UIStore.currentRegion)),variants=card.variants.filter(v=>printings.some(p=>p.id===v.printingId));
-  const number=p=>matchedNumber || (key && packNumberKey(p)===String(key).toUpperCase()) ? packNumberKey(p) : numberKey(p);
+  const printings=card.printings.filter(p=>card.variants.some(v=>v.printingId===p.id)&&(matching ? matching.includes(p) : p.locale===UIStore.currentRegion)),variants=card.variants.filter(v=>printings.some(p=>p.id===v.printingId));
+  const number=p=>(key && packNumberKey(p)===String(key).toUpperCase()) ? packNumberKey(p) : numberKey(p);
   const numberOptions=registrationNumberOptions(card,matching?card.printings.filter(p=>card.variants.some(v=>v.printingId===p.id)):printings);
   return {...metadata(card),numbers:printings.map(number),numberOptions,printingId:printings.length===1?printings[0].id:null,illustrations:[...new Set(variants.map(v=>artSlot(card,v)))],rarities:['레어도',...new Set(variants.map(v=>v.rarityId))],raritiesByNo:Object.fromEntries(printings.map(p=>[number(p),['레어도',...new Set(variants.filter(v=>v.printingId===p.id).map(v=>v.rarityId))]]))};
  }
@@ -1488,10 +1492,47 @@ function getPreviewPhotoAppCheckToken(signal){
 function photoArtworkSource(source,cid,ciid,key){
  return source.released && source.ciid===Number(ciid) && key===[cid,source.locale,source.ciid].join(':');
 }
-async function photoPrintingNumber(item){
- if(!item?.artworkKey||!item.cid)return null;
+function activePhotoPrintings(card){
+ const active=new Set(card.variants.filter(v=>v.isActive!==false).map(v=>v.printingId));
+ return card.printings.filter(p=>active.has(p.id)&&p.number);
+}
+function photoPrintingFits(card,printing,item){
+ return !item.artworkKey||card.variants.some(v=>v.printingId===printing.id&&v.isActive!==false&&
+  card.artworks.some(a=>a.sources.some(s=>s.id===v.artworkSourceId&&photoArtworkSource(s,card.cid,item.ciid,item.artworkKey))));
+}
+async function photoNumberOptions(candidates){
+ // 일부 후보 조회가 실패하면 나머지를 유일한 일치로 오인하지 않는다.
+ return Promise.all(candidates.slice(0,3).map(async(item,index)=>{
+  const card=await client.ensureCard(String(item.cid));
+  const numbers=new Set(),blocked=new Set();
+  for(const printing of activePhotoPrintings(card)){
+   const number=printing.number.toUpperCase();
+   if(numbers.has(number)||!photoPrintingFits(card,printing,item))blocked.add(number);
+   numbers.add(number);
+  }
+  return {index,cid:String(item.cid),numbers:[...numbers],blocked};
+ }));
+}
+async function photoPrintingNumber(item,readings=[]){
+ if(!item?.cid||(!item.artworkKey&&!readings.length))return null;
  const card=await client.ensureCard(String(item.cid)).catch(()=>null);
  if(!card)return null;
+ // 원본의 전체 번호가 선택한 CID의 활성 수록 한 건과 일치해야 한다.
+ if(readings.length){
+  const available=activePhotoPrintings(card);
+  let matches=available.filter(p=>readings.includes(p.number.toUpperCase()));
+  if(!matches.length){
+   const confirmed=root.PhotoCardOCR?.confirmNumber?.(readings,available.map(p=>p.number.toUpperCase()));
+   if(confirmed)matches=available.filter(p=>p.number.toUpperCase()===confirmed);
+  }
+  if(matches.length>1)return null;
+  if(matches.length===1){
+   const printing=matches[0];
+   if(!photoPrintingFits(card,printing,item))return null;
+   return printing.number;
+  }
+ }
+ if(!item.artworkKey)return null;
  const sources=card.artworks.flatMap(art=>art.sources)
   .filter(s=>photoArtworkSource(s,card.cid,item.ciid,item.artworkKey));
  if(sources.length!==1)return null;
@@ -1500,7 +1541,7 @@ async function photoPrintingNumber(item){
  const printing=card.printings.find(p=>ids.has(p.id));
  return printing?.locale===sources[0].locale ? printing.number||null : null;
 }
-function applyPhotoIllustration(input,item){
+function applyPhotoIllustration(input,item,preserveRarities=false){
  const card=client.state.cards.find(candidate=>candidate.cid===String(item.cid));
  if(!card)return;
  const container=getActiveContainer(input);
@@ -1512,6 +1553,12 @@ function applyPhotoIllustration(input,item){
       ? photoArtworkSource(source,card.cid,item.ciid,item.artworkKey)
       : source.imageCiid===Number(item.ciid)&&source.imageVariant==='base'));
  if(art.length!==1)return;
+ if(preserveRarities && rowData.registrationSelection?.printingId){
+  // 일러스트 추정으로 사용자가 선택할 수 있는 레어도를 줄이지 않는다.
+  const variants=card.variants.filter(v=>v.printingId===rowData.registrationSelection.printingId&&v.isActive!==false);
+  const available=new Set(variants.filter(v=>v.artworkId===art[0].id).map(v=>v.rarityId));
+  if(variants.some(v=>!available.has(v.rarityId)))return;
+ }
  applyPageCardDataToRows({...rowData,photoArtworkId:art[0].id},container);
 }
 const CATALOG_SEARCH_PAGE_SIZE = 100;
@@ -2170,6 +2217,8 @@ root.AppBackend = Object.freeze({
  get restoringSession(){return restoringSession;},
  capabilities: Object.freeze({
   notices: true,
+  get photoOcrDiagnostics(){return !portfolioDemo && !productionHost && location.port==='5005' && client.state.localInventory===true;},
+  get photoRegistration(){return !portfolioDemo && client.state.auth==='firebase';},
   get guestOnboardingTransfer(){return !portfolioDemo && client.state.auth==='firebase';},
   get advertising(){return productionHost && client.state.auth==='firebase';},
   get accountLinking(){return productionHost && client.state.auth==='firebase';},
@@ -2192,7 +2241,7 @@ root.AppBackend = Object.freeze({
  loadCatalog, prepareCatalogSearch, prepareSuggestions, rememberSuggestionCids, getCachedCardSuggestions:client.getCachedCardSuggestions,
  getCachedLocalCardSuggestions:client.getCachedLocalCardSuggestions, getCachedMainSuggestions:client.getCachedMainSuggestions, resolveRecentCardPresentation, preloadArtwork, preloadCard, inventoryArtworkUrl, inventoryArtworkPreview, getCardLinkData, getCardNumberLocale:client.getCardNumberLocale, galleryEntries, galleryLabel, onSelectionChange,applyPhotoIllustration,
  getRegistrationOptions:client.registrationOptions, registrationSuggestions:client.registrationSuggestions, registrationNumberCards:client.registrationNumberCards, registrationNumber:client.registrationNumber,
- resolveDeckCardIds:client.resolveDeckCardIds, lookupPhotoCardNames:client.lookupPhotoCardNames, photoPrintingNumber, prepareMembershipEntry:client.prepareMembershipEntry, discordReturnSession,
+ resolveDeckCardIds:client.resolveDeckCardIds, lookupPhotoCardNames:client.lookupPhotoCardNames, photoNumberOptions, photoPrintingNumber, prepareMembershipEntry:client.prepareMembershipEntry, discordReturnSession,
  isQualifiedNumber:client.isQualifiedNumber, packSuggestions:client.packSuggestions, fetchPackPage:client.fetchPackPage,
 });
 })(globalThis);

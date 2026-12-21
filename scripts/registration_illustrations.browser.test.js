@@ -329,20 +329,22 @@ for (const mobile of [false, true]) test(`수록번호별 일러스트와 선택
 
 // 표시 함수에 바로 자료를 넣지 않고 등록 진입점 → 실제 번호 조회 → 선택창을 연결한다.
 // 팩·덱은 같은 행 추가 함수를 쓰고 사진은 기기별 등록 함수를 직접 선택한다.
-for (const { entry, mobile } of [
+for (const { entry, mobile, ocr } of [
     { entry: 'general', mobile: false },
     { entry: 'pack', mobile: true },
     { entry: 'deck', mobile: false },
     { entry: 'photo', mobile: false },
     { entry: 'photo', mobile: true },
+    ...[false,true].flatMap(mobile => ['TEST-KR001','TEST-KR002','TEST-KR003','TEST-KR999']
+        .map(ocr => ({ entry:'photo', mobile, ocr }))),
 ]) {
-    test(`${entry}: 중복 수록번호 변경 후 실제 일러스트 선택 (${mobile ? '모바일' : '데스크톱'})`, async browser => {
+    test(`${entry} ${ocr ? "OCR " + ocr : "중복 수록번호 변경 후 실제 일러스트 선택"} (${mobile ? '모바일' : '데스크톱'})`, async browser => {
         let page;
         try {
             page = await createFixture(browser, mobile, { fixtureCard: rarityCard });
             const errors = [];
             page.on('pageerror', error => errors.push(error.message));
-            const initial = await page.evaluate(async ({ card, entry, finishPhotoRegistration }) => {
+            const initial = await page.evaluate(async ({ card, entry, finishPhotoRegistration, ocr }) => {
                 IllustrationImages.preload = async () => ({ status: 'missing' });
                 const mobile = document.documentElement.classList.contains('is-mobile-device');
                 const container = document.querySelector('[data-field="no"]').parentElement;
@@ -385,7 +387,7 @@ for (const { entry, mobile } of [
                     await pending;
                     window[handler] = fetchCard;
                 } else if (entry === 'photo') {
-                    const state = { regions: [{ selected: { cardName: card.name, cid: card.cid, ciid: 9 }, manualName: '' }] };
+                    const state = { regions: [{ photoNumbers: ocr ? [ocr] : [], selected: { cardName: card.name, cid: card.cid, ciid: 9 }, manualName: '' }] };
                     // 사진 분석 결과는 합성이고 완료→행 추가→이름 조회→그림 반영은 실제 함수다.
                     await new Function('state', 'root', 'closeRegistrationSheet', `return (${finishPhotoRegistration})()`)(state, window, () => {});
                 } else {
@@ -408,10 +410,27 @@ for (const { entry, mobile } of [
                 });
                 window.entryFixture.selectRare = value => { rare.value = value; rare.dataset.raw = value; };
                 return snapshot();
-            }, { card: rarityCard, entry, finishPhotoRegistration });
+            }, { card: rarityCard, entry, finishPhotoRegistration, ocr });
             const checkRare = async (options, value) => assert.deepEqual(
                 await page.evaluate(() => entryFixture.rareSnapshot()),
                 { options, value, single: options.length === 1, empty: options.length === 0 });
+            if (ocr) {
+                const selected = await page.evaluate(() => entryFixture.cardData().registrationSelection?.printingId);
+                if (ocr === 'TEST-KR003') {
+                    assert.equal(selected, '12');
+                    await checkRare(['3'], '3');
+                } else if (ocr === 'TEST-KR002') {
+                    assert.equal(selected, '11');
+                    await checkRare(['2','3','4'], '');
+                } else {
+                    assert.equal(selected == null, true);
+                    await checkRare([], '');
+                }
+                assert.equal(await page.locator('[data-field="no"]').evaluate(input =>
+                    JSON.parse(input.closest('.custom-select-wrapper').dataset.options).length), card.printings.length);
+                assert.deepEqual(errors, []);
+                return;
+            }
             await checkRare(entry === 'pack' ? ['1'] : [], entry === 'pack' ? '1' : '');
             assert.deepEqual(initial.options, entry === 'pack' ? ['1'] : []);
             if (entry === 'photo') {

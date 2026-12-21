@@ -660,6 +660,27 @@ test('사진 등록은 선택한 지역 원화의 수록 번호가 하나로 확
         variants:[...card.variants,{ ...card.variants[0], id:'31', printingId:'11' }],
     });
     assert.equal(await multi.backend.photoPrintingNumber(item), null);
+    assert.equal(await multi.backend.photoPrintingNumber(item, ['TEST-JP002']), 'TEST-JP002');
+    assert.equal(await multi.backend.photoPrintingNumber(item, ['TEST-JP001','TEST-JP002']), null);
+    assert.equal(await multi.backend.photoPrintingNumber({cid:'4007'}, ['TEST-JP00']), null);
+    assert.equal(await multi.backend.photoPrintingNumber({...item,artworkKey:'4007:ko:-1'}, ['TEST-JP002']), null);
+    multi.context.PhotoCardOCR = { confirmNumber: () => 'TEST-JP002' };
+    assert.equal(await multi.backend.photoPrintingNumber(item, ['TEST-JPOO2']), 'TEST-JP002');
+    assert.equal(await multi.backend.photoPrintingNumber(item, ['TEST-JP001']), 'TEST-JP001');
+    assert.equal(await multi.backend.photoPrintingNumber(item, ['TEST-JP001','TEST-JP002']), null);
+    assert.equal(await multi.backend.photoPrintingNumber({...item,artworkKey:'4007:ko:-1'}, ['TEST-JPOO2']), null);
+    const duplicate = fixture({ ...card,
+        printings:[...card.printings,{ ...card.printings[0],id:'11' }],
+        variants:[...card.variants,{ ...card.variants[0], id:'31', printingId:'11' }],
+    });
+    duplicate.context.PhotoCardOCR = { confirmNumber: () => 'TEST-JP001' };
+    assert.equal(await duplicate.backend.photoPrintingNumber(item,['TEST-JPOO1']),null);
+    const [blocked] = await duplicate.backend.photoNumberOptions([item]);
+    assert.deepEqual([...blocked.numbers],['TEST-JP001']);
+    assert.equal(blocked.blocked.has('TEST-JP001'),true);
+    const [allowed,wrongArtwork] = await multi.backend.photoNumberOptions([item,{...item,artworkKey:'4007:ko:-1'}]);
+    assert.equal(allowed.blocked.size,0);
+    assert.equal(wrongArtwork.blocked.size,2);
 });
 
 test('팩의 원화 미리 읽기는 동일 이미지 요청을 합치고 OF와 개별 판본 주소를 보존한다', async () => {

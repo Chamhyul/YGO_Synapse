@@ -1,7 +1,7 @@
 (function (root) {
     'use strict';
     // Map the unit card plane into the detected quadrilateral. No OpenCV on
-    // the main thread: a 320x220 artwork crop needs only bounded pixel sampling.
+    // the main thread. Draw2 and OCR share the same bilinear sampler.
     function cardQuad(points, width, height) {
         const p = points.map(point => ({ x: point.x * width, y: point.y * height }));
         const cx = p.reduce((s, v) => s + v.x, 0) / 4, cy = p.reduce((s, v) => s + v.y, 0) / 4;
@@ -23,9 +23,15 @@
     }
     function cropPixels(source, polygon, pattern, width=320, height=220) {
         const map=projectiveMap(cardQuad(polygon,source.width,source.height));
+        return sample(source, (u,v)=>map(pattern.x+u*pattern.width,pattern.y+v*pattern.height),width,height);
+    }
+    function sampleQuad(source,quad,width,height) {
+        return sample(source,projectiveMap(quad),width,height);
+    }
+    function sample(source,map,width,height) {
         const data=new Uint8ClampedArray(width*height*4);
         for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
-            const p=map(pattern.x+(x+.5)/width*pattern.width,pattern.y+(y+.5)/height*pattern.height);
+            const p=map((x+.5)/width,(y+.5)/height);
             const sx=Math.max(0,Math.min(source.width-1,p.x)),sy=Math.max(0,Math.min(source.height-1,p.y));
             const x0=Math.floor(sx),y0=Math.floor(sy),x1=Math.min(x0+1,source.width-1),y1=Math.min(y0+1,source.height-1),fx=sx-x0,fy=sy-y0;
             for(let c=0;c<3;c++) data[(y*width+x)*4+c]=(source.data[(y0*source.width+x0)*4+c]*(1-fx)+source.data[(y0*source.width+x1)*4+c]*fx)*(1-fy)+(source.data[(y1*source.width+x0)*4+c]*(1-fx)+source.data[(y1*source.width+x1)*4+c]*fx)*fy;
@@ -33,6 +39,6 @@
         }
         return {data,width,height};
     }
-    root.PhotoCardGeometry={cardQuad,projectiveMap,cropPixels};
+    root.PhotoCardGeometry={cardQuad,projectiveMap,cropPixels,sampleQuad};
     if(typeof module==='object'&&module.exports) module.exports=root.PhotoCardGeometry;
 })(typeof window!=='undefined'?window:globalThis);

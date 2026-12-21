@@ -3846,7 +3846,7 @@ async function fetchCardByName(input, force = false, confirmedCid = null, unreso
 
         const numbers = res.numbers || [];
 
-        setupNumberDropdownAndUnlock(noInput, res.numberOptions || numbers, container, (selectedInput) => {
+        const selectNumber = (selectedInput) => {
             if (mode === 'add') {
                 handleCardNoInput(selectedInput);
                 const selNo = selectedInput.value;
@@ -3870,9 +3870,17 @@ async function fetchCardByName(input, force = false, confirmedCid = null, unreso
             } else {
                 handleCardNoInput(selectedInput);
             }
-        });
+        };
+        setupNumberDropdownAndUnlock(noInput, res.numberOptions || numbers, container, selectNumber);
 
-        if (numbers.length === 1) {
+        const photoOption = matchedNumber && res.printingId && res.numberOptions?.find(option =>
+            option.val === `printing:${res.printingId}` && option.matchValue === matchedNumber);
+        if (photoOption) {
+            // 수록 번호를 직접 선택했을 때와 같은 판본·레어도 처리를 거친다.
+            noInput.value = photoOption.text;
+            noInput.dataset.raw = photoOption.val;
+            selectNumber(noInput);
+        } else if (numbers.length === 1) {
             noInput.value = res.numberOptions?.[0]?.text ?? numbers[0];
             if (res.numberOptions?.[0]) noInput.dataset.raw = res.numberOptions[0].val;
             noInput.setAttribute('readonly', true);
@@ -10283,6 +10291,7 @@ function applyServiceAuthState(user, initialData, initialAccount) {
     if (typeof OnboardingManager !== 'undefined') OnboardingManager.authChanged();
     loadUserTheme(undefined, true);
     if (previousOwner !== (user?.uid || null)) {
+        globalThis.PhotoCardSearch?.endRegistrationSession?.();
         userDataSyncSerial++;
         userDataSyncTask = null;
         UserStore.accountRevision++;
