@@ -5,6 +5,7 @@
     else root.AppManagementResults = api;
 })(typeof window === 'object' ? window : globalThis, function () {
     'use strict';
+    const formatNumber = globalThis.YgoI18n?.number ?? String;
     const cardQty = globalThis.YgoI18n?.quantity ?? (value => 'x' + value);
     const msg = globalThis.YgoI18n?.text ?? String.raw;
 
@@ -81,7 +82,7 @@
         const summaryItem = (name, count, error = false) =>
             `<li class="color-surface-002 color-text-001 shape-rounded002"><span${error ? ' class="color-text-red"' : ''}>${escape(name)}</span><span class="${error ? 'color-text-red' : 'color-text-theme'}">${escape(count)}</span></li>`;
         const summaryHTML = totals.summary.map(item => summaryItem(item.name, cardQty(item.qty))).join('')
-            + totals.failures.map(item => summaryItem(item.reason, msg`${item.count}건`, true)).join('');
+            + totals.failures.map(item => summaryItem(item.reason, msg`${formatNumber(item.count)}건`, true)).join('');
         return { ...totals, summaryHTML };
     }
 
@@ -95,8 +96,8 @@
             const locationError = ['no_loc', 'no_target_loc'].includes(reason);
             const illustration = item.illustration ?? item.another;
             const qty = fail ? item.moveQty ?? item.qty : item.processedQty ?? item.moveQty ?? item.qty;
-            const quantity = item.status === 'partial' ? msg`${qty}장 중 ${item.processedQty}장 처리`
-                : Number.isFinite(Number(qty)) ? cardQty(qty) : '-';
+            const quantity = item.status === 'partial' ? msg`${formatNumber(qty)}장 중 ${formatNumber(item.processedQty)}장 처리`
+                : Number.isFinite(Number(qty)) ? formatNumber(qty) : '-';
             const location = operation === 'move' ? `${item.currentLoc || msg`미선택`} → ${item.targetLoc || msg`미선택`}` : item.loc || '-';
             const illustrationText = illustrationError ? msg`미선택` : formatIllustration?.(illustration) || '-';
             return `<tr>${cell('sequence', item.no || index + 1)}${cell('name', item.name ?? item.cardName ?? '-')}`
@@ -128,11 +129,11 @@
         icon.textContent = unconfirmed || (result.failCount && result.successCount) ? 'info' : result.failCount ? 'cancel' : 'check_circle';
         // 완료 제목과 중복되는 동사만 생략한다. 부분 성공은 제목에 작업명이 없다.
         const compact = !result.failCount && ['en', 'de', 'fr', 'it', 'es', 'pt'].includes(modal.ownerDocument?.documentElement.lang);
-        const summary = compact ? msg`총 ${result.cardCount}종 · ${result.totalQty}장`
-            : msg`총 ${result.cardCount}종 · ${result.totalQty}장 ${label}`;
+        const summary = compact ? msg`총 ${formatNumber(result.cardCount)}종 · ${formatNumber(result.totalQty)}장`
+            : msg`총 ${formatNumber(result.cardCount)}종 · ${formatNumber(result.totalQty)}장 ${label}`;
         query('[data-result-status]').textContent = unconfirmed ? msg`처리 결과를 확인할 수 없습니다.`
-            : !result.successCount ? msg`${result.failCount}건을 처리하지 못했습니다.`
-            : result.failCount ? summary + ' · ' + msg`${result.failCount}건 실패` : summary;
+            : !result.successCount ? msg`${formatNumber(result.failCount)}건을 처리하지 못했습니다.`
+            : result.failCount ? summary + ' · ' + msg`${formatNumber(result.failCount)}건 실패` : summary;
         const notice = query('[data-result-notice]');
         const serverFailure = items.some(item => item.failReason === 'server_error');
         notice.hidden = !(unconfirmed || serverFailure || options.errorMessage);
@@ -142,7 +143,7 @@
         query('.ui-result-list').innerHTML = result.summaryHTML;
         const rest = query('[data-result-rest]');
         rest.hidden = !result.restQty;
-        rest.textContent = result.restQty ? msg`그 외 ${result.restQty}장` : '';
+        rest.textContent = result.restQty ? msg`그 외 ${formatNumber(result.restQty)}장` : '';
         const detailBody = query('[data-result-detail] tbody');
         if (deferDetails) {
             detailBody.textContent = '';

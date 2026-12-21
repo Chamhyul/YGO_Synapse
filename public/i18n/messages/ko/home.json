@@ -7,13 +7,13 @@
   "home.data": "저장한 데이터는 서비스 제공에만 사용하며 제삼자에게 제공하지 않습니다.",
   "home.policyBefore": "자세한 내용은 ",
   "home.policyAfter": "에서 확인하세요.",
-  "home.signIn": "로그인 후 이용할 수 있는 기능",
-  "home.add": "카드 이름이나 번호로 등록하기",
-  "home.pack": "팩에 수록된 카드 한 번에 등록하기",
-  "home.deck": "유희왕 뉴런에서 덱 레시피 불러오기",
-  "home.storage": "보관함과 덱 사이에서 카드 옮기기",
-  "home.dashboard": "대시보드에서 보유 현황 확인하기",
-  "home.export": "보유 카드 목록을 CSV 파일로 내보내기",
+  "home.signIn": "로그인하여 아래의 기능을 이용할 수 있습니다.",
+  "home.add": "카드 등록: 카드의 이름 혹은 일련 번호를 통해 보유한 카드를 등록할 수 있습니다.",
+  "home.pack": "팩 단위 등록: 팩 이름으로 검색하여 수록된 카드를 일괄적으로 등록할 수 있습니다.",
+  "home.deck": "덱 불러오기: Yu-Gi-Oh! NEURON에 등록한 덱 레시피를 불러올 수 있습니다.",
+  "home.storage": "위치 관리: 보관함과 덱별로 카드를 확인하고 다른 위치로 일괄 이동할 수 있습니다.",
+  "home.dashboard": "요약 정보 제공: 대시보드를 통해 사용자가 등록한 카드 정보를 요약하여 제공합니다.",
+  "home.export": "데이터 내보내기: 사용자가 등록한 카드 리스트를 스프레드시트 형태로 내보낼 수 있습니다.",
   "home.login": "로그인하기",
   "home.summary": "보유 현황 요약",
   "home.total": "보유 카드 수량",
@@ -21,8 +21,5 @@
   "home.resources": "도움말 및 카드 보관 정보",
   "home.resourceType": "도움말 종류",
   "home.faq": "자주 묻는 질문 (FAQ)",
-  "home.tips": "카드 보관 팁",
-  "home.cardCount": {
-    "other": "{count}장"
-  }
+  "home.tips": "카드 보관 팁"
 }

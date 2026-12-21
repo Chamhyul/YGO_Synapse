@@ -7,13 +7,13 @@
   "home.data": "保存したデータはサービスの提供にのみ使用し、第三者には提供しません。",
   "home.policyBefore": "詳しくは",
   "home.policyAfter": "をご覧ください。",
-  "home.signIn": "ログインしてできること",
-  "home.add": "カード名や番号で登録",
-  "home.pack": "パック単位で一括登録",
-  "home.deck": "遊戯王ニューロンからデッキを取り込み",
-  "home.storage": "ボックスとデッキの間でカードを移動",
-  "home.dashboard": "所持カードの内訳を確認",
-  "home.export": "所持カードをCSVで出力",
+  "home.signIn": "ログインすると、次の機能が使えます。",
+  "home.add": "カード登録 — カード名やカード番号で検索して、所持カードを登録できます。",
+  "home.pack": "パック単位の登録 — パック名で検索して、収録カードをまとめて登録できます。",
+  "home.deck": "デッキの読み込み — 遊戯王ニューロンに登録したデッキレシピを読み込めます。",
+  "home.storage": "保管場所の管理 — ボックスやデッキごとにカードを確認し、別の場所にまとめて移動できます。",
+  "home.dashboard": "所持状況の確認 — 「統計」で登録したカードの内訳を確認できます。",
+  "home.export": "データの書き出し — 登録したカードの一覧を、表計算ソフトで開けるCSVファイルに書き出せます。",
   "home.login": "ログイン",
   "home.summary": "所持状況",
   "home.total": "所持枚数",
@@ -21,8 +21,5 @@
   "home.resources": "よくある質問と保管のコツ",
   "home.resourceType": "ヘルプの種類",
   "home.faq": "よくある質問",
-  "home.tips": "保管のコツ",
-  "home.cardCount": {
-    "other": "{count}枚"
-  }
+  "home.tips": "保管のコツ"
 }

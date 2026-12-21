@@ -127,5 +127,9 @@
   "errors.logoutIncomplete": "Disconnessione incompleta.",
   "errors.unavailable": "Funzione non ancora disponibile.",
   "auth.accountVerify": "Impostazioni account. Verifica l’abbonamento.",
-  "auth.standard": "Standard"
+  "auth.standard": "Standard",
+  "common.cardCount": {
+    "one": "{count} carta",
+    "other": "{count} carte"
+  }
 }

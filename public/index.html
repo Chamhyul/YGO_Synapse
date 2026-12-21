@@ -27,7 +27,7 @@
     <script id="card-autocomplete-matching" src="card-name-autocomplete.js?v=20261209-shared-priority" defer></script>
     <script src="i18n/locales.js?v=5" defer></script>
     <script src="i18n/core.js?v=2" defer></script>
-    <script src="i18n/browser.js?v=7" defer></script>
+    <script src="i18n/browser.js?v=9" defer></script>
     <script src="inquiries.js?v=20261221-i18n6" defer></script>
     <script src="artwork-access.js?v=20261218-preview1" defer></script>
     <script src="backend/supabase.js?v=20261221-i18n7" defer></script>
@@ -103,7 +103,7 @@
             document.head.append(controllerScript);
         })();
     </script>
-    <link rel="preload" as="script" href="script.js?v=20261221-i18n7" fetchpriority="high">
+    <link rel="preload" as="script" href="script.js?v=20261221-i18n8" fetchpriority="high">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
@@ -285,11 +285,11 @@
     <link rel="stylesheet" href="styles/desktop-card-fields.css?v=20261221-i18n6">
     <link rel="stylesheet" href="styles/card-row-actions.css?v=20261221-i18n-all2">
     <link rel="stylesheet" href="styles/settings.css?v=20261221-i18n-all2">
-    <link rel="stylesheet" href="styles/dashboard.css?v=20261219-stat-spacing">
+    <link rel="stylesheet" href="styles/dashboard.css?v=20261221-i18n8">
     <link rel="stylesheet" href="styles/search.css?v=20261220-help-shared">
     <link rel="stylesheet" href="styles/photo-card-ui.css?v=20261221-photo-login">
     <link rel="stylesheet" href="styles/search-results.css?v=20261220-help-shared">
-    <link rel="stylesheet" href="styles/home.css?v=20261221-i18n">
+    <link rel="stylesheet" href="styles/home.css?v=20261221-signin">
     <link rel="stylesheet" href="styles/layout.css?v=20261221-i18n-all2">
     <link rel="stylesheet" href="styles/overlays.css?v=20261218-scrollbar">
     <link rel="stylesheet" href="styles/card-info-sheet.css?v=20261220-sheet-buttons">
@@ -561,31 +561,31 @@
                         <button type="button" class="onboarding-mobile-help" data-help-mode="home"></button>
                         <section id="home-unauth-content" class="home-signin color-surface-001 shape-rounded-lg" aria-labelledby="home-signin-title">
                             <div class="home-signin__description">
-                                <h2 id="home-signin-title" class="home-signin__title color-text-000" data-i18n="home.signIn">로그인 후 이용할 수 있는 기능</h2>
+                                <h2 id="home-signin-title" class="home-signin__title color-text-000" data-i18n="home.signIn">로그인하여 아래의 기능을 이용할 수 있습니다.</h2>
                                 <ul class="home-signin__features" role="list">
                                     <li>
                                         <span class="home-signin__marker color-text-theme" aria-hidden="true">•</span>
-                                        <span data-i18n="home.add">카드 이름이나 번호로 등록하기</span>
+                                        <span data-i18n="home.add">카드 등록: 카드의 이름 혹은 일련 번호를 통해 보유한 카드를 등록할 수 있습니다.</span>
                                     </li>
                                     <li>
                                         <span class="home-signin__marker color-text-theme" aria-hidden="true">•</span>
-                                        <span data-i18n="home.pack">팩에 수록된 카드 한 번에 등록하기</span>
+                                        <span data-i18n="home.pack">팩 단위 등록: 팩 이름으로 검색하여 수록된 카드를 일괄적으로 등록할 수 있습니다.</span>
                                     </li>
                                     <li>
                                         <span class="home-signin__marker color-text-theme" aria-hidden="true">•</span>
-                                        <span data-i18n="home.deck">유희왕 뉴런에서 덱 레시피 불러오기</span>
+                                        <span data-i18n="home.deck">덱 불러오기: Yu-Gi-Oh! NEURON에 등록한 덱 레시피를 불러올 수 있습니다.</span>
                                     </li>
                                     <li>
                                         <span class="home-signin__marker color-text-theme" aria-hidden="true">•</span>
-                                        <span data-i18n="home.storage">보관함과 덱 사이에서 카드 옮기기</span>
+                                        <span data-i18n="home.storage">위치 관리: 보관함과 덱별로 카드를 확인하고 다른 위치로 일괄 이동할 수 있습니다.</span>
                                     </li>
                                     <li>
                                         <span class="home-signin__marker color-text-theme" aria-hidden="true">•</span>
-                                        <span data-i18n="home.dashboard">대시보드에서 보유 현황 확인하기</span>
+                                        <span data-i18n="home.dashboard">요약 정보 제공: 대시보드를 통해 사용자가 등록한 카드 정보를 요약하여 제공합니다.</span>
                                     </li>
                                     <li>
                                         <span class="home-signin__marker color-text-theme" aria-hidden="true">•</span>
-                                        <span data-i18n="home.export">보유 카드 목록을 CSV 파일로 내보내기</span>
+                                        <span data-i18n="home.export">데이터 내보내기: 사용자가 등록한 카드 리스트를 스프레드시트 형태로 내보낼 수 있습니다.</span>
                                     </li>
                                 </ul>
                             </div>
@@ -828,7 +828,7 @@
                                                             <span class="manage-registration-add__quantity-inner">
                                                                 <span class="qty-control-box color-type000" onclick="event.stopPropagation()">
                                                                     <span class="ctrl-btn" onclick="adjustAddCount(-1)">-</span>
-                                                                    <span id="add-count-desktop" class="ctrl-val">x1</span>
+                                                                    <span id="add-count-desktop" class="ctrl-val">1</span>
                                                                     <span class="ctrl-btn" onclick="adjustAddCount(1)">+</span>
                                                                 </span>
                                                             </span>
@@ -886,7 +886,7 @@
                                                 <span class="manage-add-row-label"><i class="material-icons" aria-hidden="true">add</i><span>입력란 추가</span></span>
                                                 <span class="qty-control-box color-type000" onclick="event.stopPropagation()">
                                                     <span class="ctrl-btn" onclick="adjustMoveCount(-1)">-</span>
-                                                    <span id="add-move-count-desktop" class="ctrl-val">x1</span>
+                                                    <span id="add-move-count-desktop" class="ctrl-val">1</span>
                                                     <span class="ctrl-btn" onclick="adjustMoveCount(1)">+</span>
                                                 </span>
                                             </button>
@@ -913,7 +913,7 @@
                                                 <span class="manage-add-row-label"><i class="material-icons" aria-hidden="true">add</i><span>입력란 추가</span></span>
                                                 <span class="qty-control-box color-type000" onclick="event.stopPropagation()">
                                                     <span class="ctrl-btn" onclick="adjustDiscardCount(-1)">-</span>
-                                                    <span id="add-discard-count-desktop" class="ctrl-val">x1</span>
+                                                    <span id="add-discard-count-desktop" class="ctrl-val">1</span>
                                                     <span class="ctrl-btn" onclick="adjustDiscardCount(1)">+</span>
                                                 </span>
                                             </button>
@@ -1049,11 +1049,11 @@
                                 <div class="dashboard-details">
                                     <section class="dash-section" aria-labelledby="inv-location-heading">
                                         <div class="manage-location-heading">
-                                            <h3 id="inv-location-heading">보관 위치별 수량</h3>
+                                            <h3 id="inv-location-heading">보관 위치별 카드 종류</h3>
                                             <a class="ui-button ui-button--text color-text-theme color-highlight-theme" href="#location">위치 관리</a>
                                         </div>
                                         <div id="inv-location-stats" data-session-panel class="stat-list color-surface-001 shape-rounded-lg">
-                                            <div class="loading-spinner-small color-theme-002" role="img" aria-label="보관 위치별 수량 불러오는 중"></div>
+                                            <div class="loading-spinner-small color-theme-002" role="img" aria-label="보관 위치별 카드 종류 불러오는 중"></div>
                                             <div data-stat-content hidden></div>
                                         </div>
                                     </section>
@@ -1649,7 +1649,7 @@
             <p>보유 카드와 위치 유형을 CSV 파일로 저장합니다. 빈 위치는 수량이 0인 행으로 저장합니다.</p>
             <dl class="ui-stat color-surface-002 shape-rounded003">
                 <dt class="ui-stat__label color-text-001">전체 보유 카드</dt>
-                <dd id="export-total-qty" class="ui-stat__value color-text-theme">x0</dd>
+                <dd id="export-total-qty" class="ui-stat__value color-text-theme">0</dd>
             </dl>
         </div>
         <footer class="ui-overlay__footer">
@@ -1842,7 +1842,7 @@
 
     <script src="feedback.js?v=20261221-i18n" defer></script>
     <script src="help-button.js?v=20261221-i18n" defer></script>
-    <script src="onboarding.js?v=20261221-i18n6" defer></script>
+    <script src="onboarding.js?v=20261221-i18n8" defer></script>
     <script src="illustration-images.js?v=20261220-signed-cid" defer></script>
     <script src="illustration-picker.js?v=20261221-i18n6" defer></script>
     <script src="photo-card-geometry.js?v=2" defer></script>
@@ -1853,7 +1853,7 @@
     <script src="catalog-filters.js?v=3-type-labels" defer></script>
     <script src="filter-editor.js?v=5-type-labels" defer></script>
     <script src="search-navigation.js?v=20261212-search-recent-kinds" defer></script>
-    <script src="management-results.js?v=20261221-i18n7" defer></script>
+    <script src="management-results.js?v=20261221-i18n8" defer></script>
     <script src="data-transfer.js?v=20261220-signed-cid2" defer></script>
     <script src="import-attempt.js?v=2" defer></script>
     <script src="spreadsheet-loader.js?v=1" defer></script>
@@ -1866,9 +1866,9 @@
     <script src="documents.js?v=3-document-list-overlay" defer></script>
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
-    <script src="registration-lookup.js?v=20261221-i18n6" defer></script>
-    <script src="script.js?v=20261221-i18n7" defer></script>
-    <script src="management-locations.js?v=20261221-i18n6" defer></script>
+    <script src="registration-lookup.js?v=20261221-i18n8" defer></script>
+    <script src="script.js?v=20261221-i18n8" defer></script>
+    <script src="management-locations.js?v=20261221-i18n8" defer></script>
   <template id="manage-location-card">
       <li class="manage-location-card color-surface-001 shape-rounded003 shadow-medium">
           <span class="manage-location-card__icon color-surface-002 color-text-theme shape-rounded002" aria-hidden="true">

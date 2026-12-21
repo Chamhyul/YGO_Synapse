@@ -84,9 +84,9 @@ test('데스크톱 온보딩은 데모 초기값을 사용하고 자동 위치�
     });
     assert.deepEqual(result.highlights,[false,true,false]);
     assert.equal(result.beforeTotal,22);
-    assert.deepEqual(result.filtered,[['x1','컬렉션 바인더'],['x3','푸른 눈 덱']]);
-    assert.deepEqual(result.totals,['x21','x10']);
-    assert.deepEqual(result.places,['x10','x3','x3']);
+    assert.deepEqual(result.filtered,[['1','컬렉션 바인더'],['3','푸른 눈 덱']]);
+    assert.deepEqual(result.totals,['21','10']);
+    assert.deepEqual(result.places,['10','3','3']);
     assert.ok(result.restoredInventory && result.unchanged);
     for (const check of result.checks) assert.deepEqual(check,{mode:check.mode,covered:true,inside:true,restored:true});
 });

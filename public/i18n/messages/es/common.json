@@ -127,5 +127,9 @@
   "errors.logoutIncomplete": "No se pudo cerrar sesión.",
   "errors.unavailable": "Función aún no disponible.",
   "auth.accountVerify": "Ajustes de cuenta. Verifica tu membresía.",
-  "auth.standard": "Estándar"
+  "auth.standard": "Estándar",
+  "common.cardCount": {
+    "one": "{count} carta",
+    "other": "{count} cartas"
+  }
 }

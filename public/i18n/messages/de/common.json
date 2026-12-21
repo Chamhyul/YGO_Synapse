@@ -127,5 +127,9 @@
   "errors.logoutIncomplete": "Abmeldung nicht abgeschlossen.",
   "errors.unavailable": "Noch nicht verfügbar.",
   "auth.accountVerify": "Kontoeinstellungen. Bestätige deine Mitgliedschaft.",
-  "auth.standard": "Standard"
+  "auth.standard": "Standard",
+  "common.cardCount": {
+    "one": "{count} Karte",
+    "other": "{count} Karten"
+  }
 }

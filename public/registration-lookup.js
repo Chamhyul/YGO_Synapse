@@ -1,6 +1,6 @@
 (() => {
     'use strict';
-    const cardQty = globalThis.YgoI18n?.quantity ?? (value => 'x' + value);
+    const cardCount = globalThis.YgoI18n?.cardCount ?? (value => value + '장');
     const msg = globalThis.YgoI18n?.text ?? String.raw;
 
     const sheet = document.getElementById('registration-lookup-sheet');
@@ -189,7 +189,7 @@
     }
 
     function setPackEdition(session, edition) {
-        const { packSummary, packEditions, packDetail, packRegion, packCount, packReset, addButton } = session.view;
+        const { packSummary, packEditions, packDetail, packReset, addButton } = session.view;
         session.edition = edition;
         packSummary.hidden = false;
         packEditions.hidden = Boolean(edition);
@@ -197,12 +197,15 @@
         packReset.hidden = !edition || session.result.editions.length < 2;
         addButton.disabled = !edition;
         setStatus(session, '');
-        if (!edition) return;
+        if (edition) renderPackDetail(session.view, edition);
+    }
+
+    function renderPackDetail({ packRegion, packCount }, edition) {
         packRegion.textContent = globalThis.YgoI18n?.label?.(regionMap[edition.locale]) || regionMap[edition.locale] || edition.locale;
         const hasCount = Number.isInteger(edition.totalCards) && edition.totalCards >= 0;
         packCount.hidden = !hasCount;
         packCount.previousElementSibling.hidden = !hasCount;
-        packCount.lastElementChild.textContent = hasCount ? cardQty(edition.totalCards) : '';
+        packCount.lastElementChild.textContent = hasCount ? cardCount(edition.totalCards) : '';
     }
 
     function editionLabel(edition, editions) {
@@ -538,7 +541,7 @@
         if (!active.inline) title.textContent = label(titles[active.kind]);
         if (active.packTrigger && !active.input.value) active.packTrigger.textContent = active.input.placeholder;
         if (active.statusKey) active.view.status.textContent = label(active.statusKey);
-        if (active.edition) active.view.packRegion.textContent = label(regionMap[active.edition.locale]) || active.edition.locale;
+        if (active.edition) renderPackDetail(active.view, active.edition);
         for (const button of active.view.packEditions.children) {
             const editions = active.result.editions;
             button.textContent = editionLabel(editions[button.value], editions);

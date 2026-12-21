@@ -2503,7 +2503,7 @@ function renderInventoryBatch(isInitial = false, grid = inventoryGridState) {
             <td>${escapeHTML(globalThis.AppBackend?.inventoryCardLabel?.(row) ?? row[0])}</td>
             <td>${escapeHTML(row[1])}</td>
             <td>${escapeHTML(getLocalizedRarity(row[2]))}</td>
-            <td>${escapeHTML(globalThis.YgoI18n?.quantity(row[3]) ?? 'x' + row[3])}</td>
+            <td>${escapeHTML(globalThis.YgoI18n?.number?.(row[3]) ?? String(row[3]))}</td>
             <td>${escapeHTML(globalThis.AppBackend?.demoLabel?.(row[4]) ?? row[4])}</td>
             <td>${escapeHTML(formatInventoryIllustration(row[5]))}</td>
         `;
@@ -2943,7 +2943,7 @@ function adjustAddCount(delta) {
     const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     FormRowStore.addCount = Math.max(1, FormRowStore.addCount + delta);
     const count = document.getElementById('add-count-desktop');
-    if (count) count.innerText = YgoI18n.quantity(FormRowStore.addCount);
+    if (count) count.innerText = YgoI18n.number(FormRowStore.addCount);
 }
 
 function addMultipleRows(e) {
@@ -2996,7 +2996,7 @@ function adjustDiscardCount(delta) {
     const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     FormRowStore.discardCount = Math.max(1, FormRowStore.discardCount + delta);
     const count = document.getElementById('add-discard-count-desktop');
-    if (count) count.innerText = YgoI18n.quantity(FormRowStore.discardCount);
+    if (count) count.innerText = YgoI18n.number(FormRowStore.discardCount);
 }
 
 function addMultipleDiscardRows(e) {
@@ -5808,7 +5808,7 @@ function refreshScreenLanguage() {
     globalThis.RegistrationLookup?.refreshLanguage?.();
     // 수량 휠은 닫았다 다시 열어도 기존 행을 재사용한다.
     for (const item of document.querySelectorAll('#qty-picker-scroll-area .qty-picker-item')) {
-        item.setAttribute('aria-label', text`${item.dataset.val}장`);
+        item.setAttribute('aria-label', YgoI18n.cardCount(item.dataset.val));
     }
     const auto = document.getElementById('auto-location-input');
     const trigger = document.getElementById('auto-location-trigger');
@@ -5835,7 +5835,7 @@ function refreshScreenLanguage() {
         for (const row of manage.querySelectorAll('.mobile-info-card')) updateMobileCardDisplay(row);
         for (const [id, count] of [['add', FormRowStore.addCount], ['add-move', FormRowStore.moveCount], ['add-discard', FormRowStore.discardCount]]) {
             const node = document.getElementById(id + '-count-desktop');
-            if (node) node.textContent = YgoI18n.quantity(count);
+            if (node) node.textContent = YgoI18n.number(count);
         }
         const primary = document.querySelector('#manage-primary-btn span');
         const action = { add: '등록', move: '이동', discard: '제거' }[UIStore.mode];
@@ -7708,7 +7708,7 @@ function adjustMoveCount(delta) {
     const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     FormRowStore.moveCount = Math.max(1, FormRowStore.moveCount + delta);
     const count = document.getElementById('add-move-count-desktop');
-    if (count) count.innerText = YgoI18n.quantity(FormRowStore.moveCount);
+    if (count) count.innerText = YgoI18n.number(FormRowStore.moveCount);
 }
 
 
@@ -9845,7 +9845,7 @@ function renderDashboardStatList(panelId, entries) {
         name.textContent = label;
         const badge = document.createElement('span');
         badge.className = 'stat-cnt ui-chip color-tint-theme shape-capsule';
-        badge.textContent = globalThis.YgoI18n?.quantity(count) ?? 'x' + count;
+        badge.textContent = globalThis.YgoI18n?.number?.(count) ?? String(count);
         row.append(name, badge);
         (index < 3 ? rows : extra).append(row);
     }
@@ -9888,9 +9888,9 @@ function updateDashboardStats() {
 
     const invTotalElem = document.getElementById('inv-total-cards');
     const invKindElem = document.getElementById('inv-kind-cards');
-    const cardQty = globalThis.YgoI18n?.quantity ?? (value => 'x' + value);
-    if (invTotalElem) invTotalElem.textContent = cardQty(cardCacheInstance.getAmount());
-    if (invKindElem) invKindElem.textContent = cardQty(cardCacheInstance.getInventoryKindCount?.() ?? cardCacheInstance.getOwnedNumbers().length);
+    const formatNumber = globalThis.YgoI18n?.number ?? String;
+    if (invTotalElem) invTotalElem.textContent = formatNumber(cardCacheInstance.getAmount());
+    if (invKindElem) invKindElem.textContent = formatNumber(cardCacheInstance.getInventoryKindCount?.() ?? cardCacheInstance.getOwnedNumbers().length);
 
     const locations = Object.entries(cardCacheInstance.getLocationsMap())
         .sort((a, b) => b[1].length - a[1].length)
@@ -12604,7 +12604,7 @@ function openExportModal() {
     const qtyElem = document.getElementById('export-total-qty');
     if (qtyElem) {
         const totalAmount = cardCacheInstance.getAmount() || 0;
-        qtyElem.textContent = globalThis.YgoI18n?.quantity(totalAmount) ?? 'x' + totalAmount;
+        qtyElem.textContent = globalThis.YgoI18n?.number?.(totalAmount) ?? String(totalAmount);
     }
     const modalElem = document.getElementById('export-modal');
     if (modalElem) getAppModal(modalElem).open();
@@ -14222,7 +14222,6 @@ function setQtyPickerItemSelected(item, selected) {
 }
 
 function openQtyOverlay(currentVal) {
-    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const overlay = document.getElementById('mobile-sheet-qty-overlay');
     const picker = document.getElementById('qty-picker-scroll-area');
 
@@ -14254,7 +14253,7 @@ function openQtyOverlay(currentVal) {
         }
         item.dataset.val = i;
         item.setAttribute('role', 'button');
-        item.setAttribute('aria-label', appMsg`${i}장`);
+        item.setAttribute('aria-label', globalThis.YgoI18n?.cardCount?.(i) ?? i + '장');
         item.tabIndex = -1;
         picker.appendChild(item);
     }

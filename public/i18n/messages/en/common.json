@@ -127,5 +127,9 @@
   "errors.logoutIncomplete": "Couldn’t finish signing out.",
   "errors.unavailable": "This feature isn’t available yet.",
   "auth.accountVerify": "My account settings. Verify your membership.",
-  "auth.standard": "Standard"
+  "auth.standard": "Standard",
+  "common.cardCount": {
+    "one": "{count} card",
+    "other": "{count} cards"
+  }
 }

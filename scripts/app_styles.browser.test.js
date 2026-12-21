@@ -172,7 +172,7 @@ test('모바일 검색 배경은 키보드가 입력 영역을 줄여도 화면 
     assert.ok(covered);
 }));
 
-test('보관 위치별 수량 제목과 밑줄 없는 위치 관리 버튼의 세로 중심이 일치한다', () => withMobileStyles(async page => {
+test('보관 위치별 카드 종류 제목과 밑줄 없는 위치 관리 버튼의 세로 중심이 일치한다', () => withMobileStyles(async page => {
     const heading = page.locator('.manage-location-heading');
     const result = await heading.evaluate(row => {
         const title = row.querySelector('h3').getBoundingClientRect();

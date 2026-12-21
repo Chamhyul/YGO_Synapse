@@ -1,6 +1,6 @@
 // 예시 화면은 앱의 번역과 색상 토큰을 공유한다. 스크립트가 없으면 기존 캡처를 유지한다.
 YgoI18n.standalone.then(region => {
-  const { label: t, text: msg, quantity } = YgoI18n;
+  const { label: t, text: msg, quantity, number: formatNumber, cardCount } = YgoI18n;
   const blue = t('푸른 눈의 백룡');
   const binder = t('컬렉션 바인더');
   const deck = t('푸른 눈 덱');
@@ -29,12 +29,12 @@ YgoI18n.standalone.then(region => {
     const detail = box('sample-card',
       row('1 ｜', title(blue), box('sample-number', number), icon('library_add'), icon('delete')),
       row('3rd', rarity, box('sample-location', moving ? deck + ' → ' + binder : deck), quantity(adding ? 3 : 1)));
-    const addRow = box('sample-add', row('+ ' + t('입력란 추가'), box('sample-input', '−　x1　+')));
+    const addRow = box('sample-add', row('+ ' + t('입력란 추가'), box('sample-input', '−　1　+')));
     if (adding) {
       addRow.append(options());
       const editor = box('sample-panel sample-editor', header('카드 정보'), field('카드 이름', blue),
         field('카드 번호', number), row(field('일러스트', '3rd'), field('레어도', rarity)),
-        row(field('보관 위치', deck), field('수량', 'x3')), box('sample-center', '‹　 1 / 1　 +'));
+        row(field('보관 위치', deck), field('수량', quantity(3))), box('sample-center', '‹　 1 / 1　 +'));
       return box('sample-registration', detail, addRow, editor);
     }
     return box('sample-registration', detail, addRow);
@@ -54,15 +54,6 @@ YgoI18n.standalone.then(region => {
       : box('sample-lookup', row(box('sample-input', t(kind === 'deck' ? '뉴런 덱 코드' : '팩 이름 검색')), chip(icon('search'))), chip(t('추가')));
     return box('sample-tools', box('sample-add', '+ ' + t('입력란 추가')), options(kind),
       box('sample-panel', header(photo ? '사진 등록' : kind === 'pack' ? '팩 검색' : '덱코드'), content));
-  }
-
-  function dashboard() {
-    const total = (key, n) => box('sample-total', t(key), title(quantity(n)));
-    const stats = (key, rows) => box('sample-stats', title(key),
-      box('sample-panel', ...rows.map(([label, n]) => row(label, chip(quantity(n))))));
-    return box('sample-dashboard', total('보유 카드 수량', 21), total('보유 카드 종류', 10),
-      stats('보관 위치별 수량', [[binder, 10], [deck, 3], [trade, 3]]),
-      stats('레어도별 수량', [[t('레어'), 1], [t('노멀'), 5], [t('울트라 레어'), 11], [rarity, 4]]));
   }
 
   function inventory() {
@@ -86,7 +77,7 @@ YgoI18n.standalone.then(region => {
       ['블랙홀', 'QCCU-KR195', '울트라 레어', 1, binder],
       ['블랙홀', 'QCCU-KR195', '울트라 레어', 1, deck],
       ['게일 도그라', 'SD41-KR021', '노멀', 1, binder]
-    ]) table.append(line(t(name), code, t(type), quantity(amount), place));
+    ]) table.append(line(t(name), code, t(type), formatNumber(amount), place));
     return table;
   }
 
@@ -113,7 +104,7 @@ YgoI18n.standalone.then(region => {
       row(chip(t('파일 선택')), 'Excel · CSV'),
       t('수량 열이 없으면 행마다 1장으로 가져옵니다. 위치 유형 열이 없으면 새 위치는 보관함으로 만들고, 기존 위치는 유형을 유지합니다.'));
     else panel.append(t('보유 카드와 위치 유형을 CSV 파일로 저장합니다. 빈 위치는 수량이 0인 행으로 저장합니다.'),
-      box('sample-total', t('전체 보유 카드'), title(quantity(21))));
+      box('sample-total', t('전체 보유 카드'), title(formatNumber(21))));
     panel.append(row(t('취소'), action(importing ? '가져오기' : '내보내기')));
     return panel;
   }
@@ -126,8 +117,7 @@ YgoI18n.standalone.then(region => {
       case 'direct': case 'move': case 'discard': return card(kind);
       case 'location': return box('sample-places', ...[[binder, 10], [deck, 5], [trade, 6]].map(([name, n]) =>
         box('sample-panel', icon(name === deck ? 'style' : 'inventory_2'), title(name),
-          t(name === deck ? '덱' : '보관함') + ' • ' + quantity(n))));
-      case 'dashboard': return dashboard();
+          t(name === deck ? '덱' : '보관함') + ' • ' + cardCount(n))));
       case 'list': return inventory();
       case 'import': case 'export': return transfer(kind);
     }

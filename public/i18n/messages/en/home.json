@@ -7,13 +7,13 @@
   "home.data": "We only use your data to run YGO Synapse. We don’t share it with third parties.",
   "home.policyBefore": "See our ",
   "home.policyAfter": ".",
-  "home.signIn": "Manage your collection",
-  "home.add": "Add cards by name or number.",
-  "home.pack": "Add entire sets.",
-  "home.deck": "Import decks from NEURON.",
-  "home.storage": "Move cards between boxes and decks.",
-  "home.dashboard": "View collection stats.",
-  "home.export": "Export to CSV.",
+  "home.signIn": "Sign in to use the following features.",
+  "home.add": "Add cards — Find cards by name or set number and add them to your collection.",
+  "home.pack": "Add a full set — Search by set name and add all the cards in that set at once.",
+  "home.deck": "Import decks — Import deck lists you’ve saved in Yu-Gi-Oh! NEURON.",
+  "home.storage": "Manage locations — See what’s in each box and deck, and move cards to another location in bulk.",
+  "home.dashboard": "Collection overview — See a summary of your collection on the dashboard.",
+  "home.export": "Export data — Export your card list as a CSV file for use in a spreadsheet.",
   "home.login": "Sign in",
   "home.summary": "Your collection",
   "home.total": "Total cards",
@@ -21,9 +21,5 @@
   "home.resources": "FAQ and storage tips",
   "home.resourceType": "Help topics",
   "home.faq": "FAQ",
-  "home.tips": "Storage tips",
-  "home.cardCount": {
-    "one": "{count} card",
-    "other": "{count} cards"
-  }
+  "home.tips": "Storage tips"
 }

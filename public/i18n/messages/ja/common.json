@@ -127,5 +127,8 @@
   "errors.logoutIncomplete": "ログアウトが完了しませんでした。",
   "errors.unavailable": "この機能はまだ利用できません。",
   "auth.accountVerify": "アカウント設定。メンバーシップ認証が必要です。",
-  "auth.standard": "一般"
+  "auth.standard": "一般",
+  "common.cardCount": {
+    "other": "{count}枚"
+  }
 }

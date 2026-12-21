@@ -127,5 +127,8 @@
   "errors.logoutIncomplete": "로그아웃을 완료하지 못했습니다.",
   "errors.unavailable": "이 기능은 아직 Supabase API에 연결되지 않았습니다.",
   "auth.accountVerify": "내 계정: 멤버십 인증 필요, 환경설정으로 이동",
-  "auth.standard": "일반"
+  "auth.standard": "일반",
+  "common.cardCount": {
+    "other": "{count}장"
+  }
 }

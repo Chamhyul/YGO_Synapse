@@ -263,7 +263,7 @@ test('공통 결과 표시는 원본·식별자를 보존하고 실패 열과 �
   assert.match(html, /&lt;검증용 카드&gt;/);
   assert.match(html, /data-column="illustration">2nd/);
   assert.match(html, /시크릿 레어/);
-  assert.match(html, /x2<br>이동 위치 미선택/);
+  assert.match(html, />2<br>이동 위치 미선택/);
   assert.match(html, /data-column="sequence">7/);
   assert.doesNotMatch(html, /style=|no_target_loc/);
   results.setView(modal, 'detail');

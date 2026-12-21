@@ -95,7 +95,7 @@ const ONBOARDING_STEPS = {
         ['#manage-location-list .manage-location-card','위치별 카드 확인','‘컬렉션 바인더’ 옆의 10장은 이곳에 보관한 카드의 총수량입니다. 위치를 누르면 카드 목록이 열립니다.'],
         ['#location-detail .location-summary','보관 위치 상세','이곳에는 서로 다른 카드 10종이 한 장씩 있습니다. 아래 목록에서 카드별 수록번호와 수량을 확인하세요.','detail'],
         ['#stock-rows .owned-card__toggle','수록번호 확인','‘푸른 눈의 백룡’ 옆의 ‘자세히’를 누르면 수록번호와 레어도별 수량이 표시됩니다.','detail'],
-        ['#stock-rows .stock-printing button','판본별 카드 관리','‘패러렐(노멀) • 1장’ 버튼을 누르면 해당 판본만 다른 위치로 옮기거나 보유 목록에서 뺄 수 있습니다.','printing'],
+        ['#stock-rows .stock-printing button','판본별 카드 관리','‘패러렐(노멀) • x1’ 버튼을 누르면 해당 판본만 다른 위치로 옮기거나 보유 목록에서 뺄 수 있습니다.','printing'],
         ['#stock-popup','일러스트별 수량','먼저 ‘목록’에서 일러스트와 수량을 확인하세요. 바인더에는 한글판 3rd 백룡이 1장 있습니다.','stock-list'],
         ['#stock-popup','카드 옮기기','‘이동’을 선택하고 목적지와 수량을 지정하세요. 이대로 옮기면 ‘푸른 눈 덱’의 백룡이 3장에서 4장으로 늘어납니다.','stock-move'],
         ['#stock-popup','카드 제거','옮기지 않고 보유 목록에서 빼려면 ‘제거’를 선택하세요. 바인더에서 1장을 빼도 덱의 3장은 그대로입니다.','stock-delete'],
@@ -204,7 +204,7 @@ function mountOnboardingPage(page, undo, example) {
             const item = find('#manage-location-card').content.firstElementChild.cloneNode(true);
             item.querySelector('h3').textContent = name;
             item.querySelector('.location-kind').textContent = isDeck ? tourMsg`덱` : tourMsg`보관함`;
-            item.querySelector('strong').textContent = YgoI18n.quantity(amount);
+            item.querySelector('strong').textContent = YgoI18n.cardCount(amount);
             const icon = item.querySelector('i');
             icon.dataset.symbol = '채움';
             icon.textContent = isDeck ? 'playing_cards' : 'package_2';
@@ -220,8 +220,8 @@ function mountOnboardingPage(page, undo, example) {
             button.classList.toggle('color-text-002',!selected);
             button.querySelector('i').classList.toggle('color-text-theme',selected);
         }
-        find('#detail-types').textContent = YgoI18n.quantity(binder.kinds);
-        find('#detail-count').textContent = YgoI18n.quantity(binder.amount);
+        find('#detail-types').textContent = YgoI18n.number(binder.kinds);
+        find('#detail-count').textContent = YgoI18n.number(binder.amount);
         find('#stock-empty').hidden = true;
         const stock = find('#stock-rows');
         stock.hidden = false;
@@ -318,7 +318,7 @@ function mountOnboardingPage(page, undo, example) {
             name.disabled = false;
             syncFieldLabels(field);
             description.hidden = !remove;
-            description.textContent = tourMsg`‘${binder.name}’ 위치와 보유 기록(${YgoI18n.quantity(binder.amount)})을 삭제합니다. 삭제한 기록은 복구할 수 없습니다.`;
+            description.textContent = tourMsg`‘${binder.name}’ 위치와 보유 기록(${YgoI18n.cardCount(binder.amount)})을 삭제합니다. 삭제한 기록은 복구할 수 없습니다.`;
             error.hidden = !merge;
             error.textContent = merge ? tourMsg`${deck.name}에 통합됩니다.\n확인을 한 번 더 누르세요.` : '';
             enable(confirm);
@@ -333,8 +333,8 @@ function mountOnboardingPage(page, undo, example) {
                 find('#move-to-kind').hidden = preview.querySelector('.location-move-arrow').hidden = false;
                 find('#move-to-kind').textContent = tourMsg`덱`;
                 const types = new Set([...binder.entries,...deck.entries].map(row=>row[6])).size;
-                find('#move-types').textContent = YgoI18n.quantity(types)+' (+'+(types-deck.kinds)+')';
-                find('#move-amount').textContent = YgoI18n.quantity(deck.amount+binder.amount)+' (+'+binder.amount+')';
+                find('#move-types').textContent = YgoI18n.number(types)+' (+'+(types-deck.kinds)+')';
+                find('#move-amount').textContent = YgoI18n.number(deck.amount+binder.amount)+' (+'+binder.amount+')';
             }
             if (mobile) {
                 sheet.classList.toggle('is-moving',bulk);
@@ -445,7 +445,7 @@ function mountOnboardingPage(page, undo, example) {
                     const detail = content.querySelector('.registration-lookup__pack-detail');
                     detail.hidden = detail.parentElement.hidden = false;
                     detail.querySelector('dd').textContent = tourMsg`한국`;
-                    detail.querySelector('dd:last-child span:last-child').textContent = YgoI18n.quantity(printing.reportedCardCount);
+                    detail.querySelector('dd:last-child span:last-child').textContent = YgoI18n.cardCount(printing.reportedCardCount);
                     if (mobile) {
                         input.hidden = true;
                         const trigger = form.querySelector('[data-pack-trigger]') || form.querySelector('.registration-lookup__pack-trigger');
@@ -535,8 +535,8 @@ function mountOnboardingPage(page, undo, example) {
     if (page === 'inventory') {
         replace('#inventory-mode-forms');
         replace('#app-page-inventory .ui-segment');
-        find('#inv-total-cards').textContent = YgoI18n.quantity(total);
-        find('#inv-kind-cards').textContent = YgoI18n.quantity(kinds);
+        find('#inv-total-cards').textContent = YgoI18n.number(total);
+        find('#inv-kind-cards').textContent = YgoI18n.number(kinds);
         renderDashboardStatList('inv-location-stats',places.map(p=>[p.name,p.kinds]));
         renderDashboardStatList('inv-rarity-stats',[...rarities].sort(([a],[b])=>compareRarity(b,a)));
         find('#grid-status-area').hidden = true;

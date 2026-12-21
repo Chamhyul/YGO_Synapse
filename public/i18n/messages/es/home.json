@@ -7,13 +7,13 @@
   "home.data": "Solo usamos tus datos para prestar el servicio y no los compartimos con terceros.",
   "home.policyBefore": "Consulta nuestra ",
   "home.policyAfter": ".",
-  "home.signIn": "Gestiona tu colección",
-  "home.add": "Añade cartas por nombre o número.",
-  "home.pack": "Añade expansiones completas.",
-  "home.deck": "Importa mazos desde NEURON.",
-  "home.storage": "Mueve cartas entre cajas y mazos.",
-  "home.dashboard": "Consulta las estadísticas.",
-  "home.export": "Exporta en CSV.",
+  "home.signIn": "Inicia sesión para usar estas funciones.",
+  "home.add": "Añadir cartas — Busca tus cartas por nombre o número y añádelas a tu colección.",
+  "home.pack": "Añadir una expansión — Busca una expansión por su nombre y añade todas sus cartas de una vez.",
+  "home.deck": "Importar mazos — Importa las listas de mazos que guardaste en Yu-Gi-Oh! NEURON.",
+  "home.storage": "Gestionar ubicaciones — Consulta las cartas de cada caja y mazo y mueve varias a la vez a otra ubicación.",
+  "home.dashboard": "Ver estadísticas — Consulta los datos de tu colección en la pestaña «Resumen».",
+  "home.export": "Exportar datos — Exporta tu lista de cartas en formato CSV para abrirla en una hoja de cálculo.",
   "home.login": "Entrar",
   "home.summary": "Tu colección",
   "home.total": "Cartas en total",
@@ -21,9 +21,5 @@
   "home.resources": "Preguntas frecuentes y consejos de almacenamiento",
   "home.resourceType": "Temas de ayuda",
   "home.faq": "Preguntas frecuentes",
-  "home.tips": "Conservación",
-  "home.cardCount": {
-    "one": "{count} carta",
-    "other": "{count} cartas"
-  }
+  "home.tips": "Conservación"
 }

@@ -75,6 +75,7 @@
     const actionLabels = { get add() { return msg`추가하기`; }, get edit() { return msg`수정`; }, get move() { return msg`일괄 이동`; }, get delete() { return msg`위치 삭제`; } };
     const submitLabels = { get add() { return msg`추가`; }, get edit() { return msg`완료`; }, get move() { return msg`이동`; }, get delete() { return msg`삭제`; } };
     const count = globalThis.YgoI18n?.number ?? String;
+    const cardCount = globalThis.YgoI18n?.cardCount ?? (value => value + '장');
     const normalize = value => value.normalize('NFC').trim();
     function paintSymbol(icon, place) {
         icon.dataset.symbol = '채움';
@@ -833,7 +834,7 @@
             const increase = document.createElement('span');
             increase.className = 'color-text-theme';
             increase.textContent = '(+' + count(delta) + ')';
-            field.replaceChildren(cardQty(value), increase);
+            field.replaceChildren(count(value), increase);
         }
         total(types, result.types, result.addedTypes);
         total(amount, result.amount, location.amount);
@@ -844,8 +845,8 @@
         const rows = AppBackend.getLocationRows().filter(row => row[10] === place.id);
         element('detail-kind').textContent = kindLabel(place);
         if (!editor?.inlineCard) selectKind(Boolean(place.isDeck));
-        element('detail-types').textContent = cardQty(new Set(rows.map(cardType)).size);
-        element('detail-count').textContent = cardQty(place.amount);
+        element('detail-types').textContent = count(new Set(rows.map(cardType)).size);
+        element('detail-count').textContent = count(place.amount);
         element('stock-empty').hidden = Boolean(place.amount);
         const container = element('stock-rows');
         container.hidden = !rows.length;
@@ -1058,7 +1059,7 @@
             if (heading.textContent !== name) heading.textContent = name;
             card.querySelector('.location-open').setAttribute('aria-label', msg`${name} 상세 보기`);
             const amount = card.querySelector('strong');
-            const value = cardQty(location.amount);
+            const value = cardCount(location.amount);
             if (amount.textContent !== value) amount.textContent = value;
             if (list.children[index] !== card) list.insertBefore(card, list.children[index] || null);
         });
@@ -1140,7 +1141,7 @@
         }
         description.hidden = !isDelete;
         description.textContent = isDelete
-            ? msg`‘${locationLabel(location.name)}’ 위치와 보유 기록(${cardQty(location.amount)})을 삭제합니다. 삭제한 기록은 복구할 수 없습니다.`
+            ? msg`‘${locationLabel(location.name)}’ 위치와 보유 기록(${cardCount(location.amount)})을 삭제합니다. 삭제한 기록은 복구할 수 없습니다.`
             : '';
         if (description.hidden) dialog.removeAttribute('aria-describedby');
         else dialog.setAttribute('aria-describedby', description.id);

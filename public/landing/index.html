@@ -83,9 +83,10 @@
   <script src="/card-name-autocomplete.js?v=20261209-shared-priority" defer></script>
   <script src="/card-suggestion-usage.js?v=20261209-local-bootstrap" defer></script>
   <script src="/i18n/locales.js?v=5" defer></script>
-    <script src="/i18n/browser.js?v=7" data-standalone defer></script>
-    <script src="/landing/landing.js?v=20261221-i18n6" defer></script>
-  <script src="/landing/previews.js?v=1" defer></script>
+  <script src="/i18n/core.js?v=2" defer></script>
+  <script src="/i18n/browser.js?v=8" data-standalone defer></script>
+  <script src="/landing/landing.js?v=20261221-i18n8" defer></script>
+  <script src="/landing/previews.js?v=2" defer></script>
   <script src="/landing/search.js?v=20261220-signed-cid" defer></script>
   <script src="/keyboard-focus.js?v=20261202" defer></script>
 </head>
@@ -420,11 +421,32 @@
         </fieldset>
         <div id="dashboard">
           <h3>내가 가진 카드는 총 몇 장일까요?</h3>
-          <p>보유 카드 수량과 종류를 확인하고, 보관 위치와 레어도별 통계를 살펴보세요.</p>
-          <picture class="demo-screen phone-frame" data-screen="dashboard">
-            <source media="(max-width: 600px)" srcset="/landing/screens/dashboard-mobile-light.png?v=3">
-            <img loading="lazy" src="/landing/screens/dashboard-desktop-light.png?v=3" alt="카드 21장, 10종의 보관 위치별·레어도별 통계">
-          </picture>
+          <p>보관 위치별로 몇 종류인지, 레어도별로 몇 장인지 확인하세요.</p>
+          <div class="demo-screen phone-frame" data-screen="dashboard" role="img" aria-label="카드 21장, 10종의 보관 위치별·레어도별 통계">
+            <div class="sample-ui">
+              <div class="sample-dashboard">
+                <div class="sample-total">보유 카드 수량<div class="sample-title">21</div></div>
+                <div class="sample-total">보유 카드 종류<div class="sample-title">10</div></div>
+                <div class="sample-stats">
+                  <div class="sample-title">보관 위치별 카드 종류</div>
+                  <div class="sample-panel">
+                    <div class="sample-row"><div>컬렉션 바인더</div><div class="sample-chip">10</div></div>
+                    <div class="sample-row"><div>푸른 눈 덱</div><div class="sample-chip">3</div></div>
+                    <div class="sample-row"><div>교환용 박스</div><div class="sample-chip">3</div></div>
+                  </div>
+                </div>
+                <div class="sample-stats">
+                  <div class="sample-title">레어도별 수량</div>
+                  <div class="sample-panel">
+                    <div class="sample-row"><div>레어</div><div class="sample-chip">1</div></div>
+                    <div class="sample-row"><div>노멀</div><div class="sample-chip">5</div></div>
+                    <div class="sample-row"><div>울트라 레어</div><div class="sample-chip">11</div></div>
+                    <div class="sample-row"><div>패러렐(노멀)</div><div class="sample-chip">4</div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
         <div id="list" hidden>
           <h3>필요한 카드만 골라서 확인하세요.</h3>

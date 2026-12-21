@@ -127,5 +127,9 @@
   "errors.logoutIncomplete": "Não foi possível concluir a saída.",
   "errors.unavailable": "Recurso ainda indisponível.",
   "auth.accountVerify": "Configurações da conta. Confirme a assinatura.",
-  "auth.standard": "Padrão"
+  "auth.standard": "Padrão",
+  "common.cardCount": {
+    "one": "{count} carta",
+    "other": "{count} cartas"
+  }
 }

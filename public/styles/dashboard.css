@@ -23,7 +23,16 @@
   margin: 0 0 8px;
 }
 
+.dash-section .manage-location-heading {
+  flex-wrap: nowrap;
+}
+
+.dash-section .manage-location-heading > a {
+  flex: none;
+}
+
 .dash-section h3 {
+  text-wrap: balance;
   display: flex;
   align-items: center;
   min-height: 1.9rem;

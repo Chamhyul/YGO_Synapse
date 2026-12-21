@@ -7,13 +7,13 @@
   "home.data": "Vos données servent uniquement au fonctionnement de YGO Synapse. Nous ne les transmettons pas à des tiers.",
   "home.policyBefore": "Consultez notre ",
   "home.policyAfter": ".",
-  "home.signIn": "Gérer votre collection",
-  "home.add": "Ajoutez des cartes par nom ou numéro.",
-  "home.pack": "Ajoutez des extensions entières.",
-  "home.deck": "Importez des decks depuis NEURON.",
-  "home.storage": "Déplacez vos cartes entre boîtes et decks.",
-  "home.dashboard": "Consultez vos statistiques.",
-  "home.export": "Exportez au format CSV.",
+  "home.signIn": "Connectez-vous pour accéder aux fonctionnalités suivantes.",
+  "home.add": "Ajout de cartes — Recherchez vos cartes par nom ou par numéro et ajoutez-les à votre collection.",
+  "home.pack": "Ajout par extension — Recherchez une extension par son nom et ajoutez toutes ses cartes en une seule fois.",
+  "home.deck": "Importation de decks — Importez vos listes de decks enregistrées dans Yu-Gi-Oh! NEURON.",
+  "home.storage": "Gestion des emplacements — Consultez le contenu de chaque boîte ou deck et déplacez plusieurs cartes à la fois vers un autre emplacement.",
+  "home.dashboard": "Aperçu de la collection — Retrouvez un récapitulatif de vos cartes dans l’onglet « Stats ».",
+  "home.export": "Exportation de données — Exportez la liste de vos cartes au format CSV pour l’ouvrir dans un tableur.",
   "home.login": "Connexion",
   "home.summary": "Votre collection",
   "home.total": "Total des cartes",
@@ -21,9 +21,5 @@
   "home.resources": "FAQ et conseils de rangement",
   "home.resourceType": "Rubriques d’aide",
   "home.faq": "FAQ",
-  "home.tips": "Rangement",
-  "home.cardCount": {
-    "one": "{count} carte",
-    "other": "{count} cartes"
-  }
+  "home.tips": "Rangement"
 }

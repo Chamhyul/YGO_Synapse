@@ -7,13 +7,13 @@
   "home.data": "Wir nutzen deine Daten nur für YGO Synapse und geben sie nicht an Dritte weiter.",
   "home.policyBefore": "Mehr dazu in unserer ",
   "home.policyAfter": ".",
-  "home.signIn": "Sammlung verwalten",
-  "home.add": "Karten nach Name oder Nummer hinzufügen",
-  "home.pack": "Ganze Sets hinzufügen",
-  "home.deck": "Decks aus NEURON importieren",
-  "home.storage": "Karten zwischen Boxen und Decks verschieben",
-  "home.dashboard": "Statistiken ansehen",
-  "home.export": "Als CSV exportieren",
+  "home.signIn": "Melde dich an, um diese Funktionen zu nutzen.",
+  "home.add": "Karten hinzufügen — Suche nach Namen oder Setnummer und füge die Karten deiner Sammlung hinzu.",
+  "home.pack": "Ganze Sets hinzufügen — Suche nach dem Setnamen und füge alle enthaltenen Karten auf einmal hinzu.",
+  "home.deck": "Decks importieren — Importiere deine in Yu-Gi-Oh! NEURON gespeicherten Decklisten.",
+  "home.storage": "Orte verwalten — Prüfe den Inhalt deiner Boxen und Decks und verschiebe mehrere Karten auf einmal an einen anderen Ort.",
+  "home.dashboard": "Statistiken — Unter „Übersicht“ findest du die wichtigsten Zahlen zu deiner Sammlung.",
+  "home.export": "Daten exportieren — Exportiere deine Kartenliste als CSV-Datei für die Tabellenkalkulation.",
   "home.login": "Anmelden",
   "home.summary": "Deine Sammlung",
   "home.total": "Karten gesamt",
@@ -21,9 +21,5 @@
   "home.resources": "FAQ und Aufbewahrungstipps",
   "home.resourceType": "Hilfethemen",
   "home.faq": "FAQ",
-  "home.tips": "Aufbewahrung",
-  "home.cardCount": {
-    "one": "{count} Karte",
-    "other": "{count} Karten"
-  }
+  "home.tips": "Aufbewahrung"
 }

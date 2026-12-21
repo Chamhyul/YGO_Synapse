@@ -7,13 +7,13 @@
   "home.data": "保存的数据仅用于提供本服务，不会提供给第三方。",
   "home.policyBefore": "详情请查看",
   "home.policyAfter": "。",
-  "home.signIn": "登录后可以",
-  "home.add": "按卡名或编号添加卡片",
-  "home.pack": "按卡包批量添加",
-  "home.deck": "从游戏王 NEURON 导入卡组",
-  "home.storage": "在收纳盒和卡组间移动卡片",
-  "home.dashboard": "查看收藏统计",
-  "home.export": "导出 CSV 清单",
+  "home.signIn": "登录后即可使用以下功能。",
+  "home.add": "添加卡片 — 按卡名或卡片编号搜索，将持有的卡片添加到收藏中。",
+  "home.pack": "按卡包添加 — 搜索卡包名称，一次添加该卡包收录的所有卡片。",
+  "home.deck": "导入卡组 — 导入你在游戏王 NEURON 中保存的卡组清单。",
+  "home.storage": "管理存放位置 — 查看各个收纳盒和卡组中的卡片，并将卡片批量移至其他位置。",
+  "home.dashboard": "查看收藏概况 — 在“统计”中查看已添加卡片的汇总信息。",
+  "home.export": "导出数据 — 将收藏清单导出为 CSV 文件，可用电子表格软件打开。",
   "home.login": "登录",
   "home.summary": "收藏概览",
   "home.total": "卡片总数",
@@ -21,8 +21,5 @@
   "home.resources": "常见问题与收纳技巧",
   "home.resourceType": "帮助主题",
   "home.faq": "常见问题",
-  "home.tips": "收纳技巧",
-  "home.cardCount": {
-    "other": "{count}张"
-  }
+  "home.tips": "收纳技巧"
 }

@@ -127,5 +127,9 @@
   "errors.logoutIncomplete": "Déconnexion incomplète.",
   "errors.unavailable": "Fonction pas encore disponible.",
   "auth.accountVerify": "Paramètres du compte. Validez votre abonnement.",
-  "auth.standard": "Standard"
+  "auth.standard": "Standard",
+  "common.cardCount": {
+    "one": "{count} carte",
+    "other": "{count} cartes"
+  }
 }

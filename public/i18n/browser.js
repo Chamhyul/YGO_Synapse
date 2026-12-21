@@ -54,7 +54,7 @@ globalThis.YgoI18n = (() => {
     const renderMarkup = bindMarkup(document);
 
     function load(locale, group) {
-        const path = '/i18n/messages/' + locale + '/' + group + '.json?v=6';
+        const path = '/i18n/messages/' + locale + '/' + group + '.json?v=8';
         if (!cache.has(path)) {
             const pending = fetch(path, { signal: AbortSignal.timeout(10000) }).then(response => {
                 if (!response.ok) throw new Error(path);
@@ -187,6 +187,7 @@ globalThis.YgoI18n = (() => {
             commonNodes.length ? load(language, 'common') : null
         ]).then(([ui, common]) => {
             messages = ui;
+            if (common) current = createTranslator(language, [common]);
             document.documentElement.lang = language;
             renderMarkup();
             for (const node of commonNodes) {
@@ -198,6 +199,7 @@ globalThis.YgoI18n = (() => {
     }
 
     return { prepare, apply, value, inline, label, text, bindMarkup, standalone, t: (key, args) => current?.t(key, args),
+        cardCount: value => current?.t('common.cardCount', { count: Number(value) }) ?? value + '장',
         quantity: value => 'x' + (current?.number(value) ?? value),
         number: value => current?.number(value) ?? String(value) };
 })();

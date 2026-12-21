@@ -14,17 +14,32 @@ test('공통·홈·화면·FAQ 9개 언어와 HTML 번역 키', () => {
 });
 
 test('정적 생성 환경의 변수·숫자·복수형·한국 시간·대체 언어', () => {
-    const en = require('../public/i18n/messages/en/home.json');
-    const ko = require('../public/i18n/messages/ko/home.json');
+    const en = require('../public/i18n/messages/en/common.json');
+    const ko = require('../public/i18n/messages/ko/common.json');
     const enUI = createTranslator('en', [en, { test: '{name}' }]);
-    assert.equal(enUI.t('home.cardCount', { count: 1 }), '1 card');
-    assert.equal(enUI.t('home.cardCount', { count: 2000 }), '2,000 cards');
+    assert.equal(enUI.t('common.cardCount', { count: 1 }), '1 card');
+    assert.equal(enUI.t('common.cardCount', { count: 2000 }), '2,000 cards');
     assert.equal(enUI.t('test', { name: '$&' }), '$&');
     assert.equal(enUI.date(new Date('2026-01-01T16:00:00Z')), '1/2/2026');
-    assert.equal(createTranslator('ko', [ko]).t('home.cardCount', { count: 2 }), '2장');
+    assert.equal(createTranslator('ko', [ko]).t('common.cardCount', { count: 2 }), '2장');
     const fallback = createTranslator('de', [{}, en, { other: '기타' }]);
-    assert.equal(fallback.t('home.summary'), en['home.summary']);
+    assert.equal(fallback.t('nav.home'), en['nav.home']);
     assert.equal(fallback.t('other'), '기타');
+});
+
+test('카드 매수는 언어별 단위와 복수형을 적용한다', () => {
+    const units = {
+        ko: ['장'], ja: ['枚'], 'zh-Hans': ['张'], en: [' card', ' cards'],
+        de: [' Karte', ' Karten'], es: [' carta', ' cartas'], fr: [' carte', ' cartes'],
+        it: [' carta', ' carte'], pt: [' carta', ' cartas']
+    };
+    for (const [lang, [one, other = one]] of Object.entries(units)) {
+        const ui = createTranslator(lang, [require(`../public/i18n/messages/${lang}/common.json`)]);
+        for (const count of [0, 1, 2, 10000]) {
+            const singular = count === 1 || (count === 0 && ['fr', 'pt'].includes(lang));
+            assert.equal(ui.t('common.cardCount', { count }), ui.number(count) + (singular ? one : other));
+        }
+    }
 });
 
 test('기존 지역 우선, 영어권 카드 지역 구분, 간체 및 기본 언어', () => {

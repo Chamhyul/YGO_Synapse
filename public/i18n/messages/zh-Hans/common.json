@@ -127,5 +127,8 @@
   "errors.logoutIncomplete": "未能退出登录。",
   "errors.unavailable": "此功能暂不可用。",
   "auth.accountVerify": "我的账号设置，请验证会员身份。",
-  "auth.standard": "普通用户"
+  "auth.standard": "普通用户",
+  "common.cardCount": {
+    "other": "{count}张"
+  }
 }

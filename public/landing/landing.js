@@ -6,8 +6,8 @@ const themeButton = document.querySelector('#theme-theme-toggle-btn');
 const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
 let previewRegion = '';
 const screenVersions = {
-  desktop: { direct: 4, move: 4, discard: 4, dashboard: 3 },
-  mobile: { direct: 4, dashboard: 3 },
+  desktop: { direct: 4, move: 4, discard: 4 },
+  mobile: { direct: 4 },
 };
 let overridden = false;
 function setTheme(dark) {

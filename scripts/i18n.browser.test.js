@@ -118,9 +118,35 @@ test('비로그인 첫 방문·기존 지역 복원·실패 후 재시도·늦�
     await page.evaluate(() => selectRegion('en'));
     assert.deepEqual(await page.evaluate(() => [UIStore.currentRegion, localStorage.getItem(REGION_KEY), document.documentElement.lang]), ['ko','ko','ko']);
     await page.evaluate(() => selectRegion('en'));
-    assert.equal(await page.locator('#home-signin-title').textContent(), 'Manage your collection');
+    assert.equal(await page.locator('#home-signin-title').textContent(), 'Sign in to use the following features.');
     await page.evaluate(() => Promise.all([selectRegion('ja'), selectRegion('ko')]));
     assert.deepEqual(await page.evaluate(() => [UIStore.currentRegion, document.documentElement.lang]), ['ko','ko']);
+    assert.deepEqual(errors, []);
+});
+
+test('비로그인 홈의 기능 안내 6개는 지역 전환과 글자 확대 후에도 카드 안에 표시된다', async browser => {
+    const { page, errors } = await setup(browser, 320, 'ko-KR', false);
+    const card = page.locator('#home-unauth-content');
+    const keys = ['signIn', 'add', 'pack', 'deck', 'storage', 'dashboard', 'export', 'login'];
+    for (const region of await page.locator('#region-dropdown [data-region]').evaluateAll(nodes => nodes.map(n => n.dataset.region))) {
+        await page.evaluate(code => selectRegion(code), region);
+        const language = await page.locator('html').getAttribute('lang');
+        const home = JSON.parse(fs.readFileSync(path.join(root, 'i18n/messages', language, 'home.json')));
+        assert.deepEqual(await card.locator('[data-i18n]').allTextContents(), keys.map(key => home['home.' + key]));
+        assert.equal(await card.getByRole('listitem').count(), 6);
+        assert.ok(await card.evaluate(node => {
+            const root = document.documentElement;
+            const original = root.style.fontSize;
+            const fits = [16, 24, 32].every(size => {
+                root.style.fontSize = size + 'px';
+                return node.scrollWidth <= node.clientWidth + 1;
+            });
+            root.style.fontSize = original;
+            return fits;
+        }), region);
+    }
+    await card.getByRole('button').click();
+    await page.locator('#auth-modal').waitFor();
     assert.deepEqual(errors, []);
 });
 
@@ -173,6 +199,9 @@ for (const [locale, region, language] of firstVisits) {
         }
         await page.locator('[data-mode=inventory]:visible').first().click();
         await fits('label[for=inv-mode-dashboard]');
+        await fits('#inv-location-heading');
+        assert.ok(await page.locator('#inv-location-heading').evaluate(title =>
+            title.getBoundingClientRect().right < title.nextElementSibling.getBoundingClientRect().left));
         await page.locator('label[for=inv-mode-list]:visible').click();
         for (const col of ['card-name', 'card-no', 'qty', 'loc']) {
             await fits('.inventory-table .col-' + col + ' .header-text');
@@ -265,16 +294,25 @@ for (const width of [390, 1280]) for (const [language, copy] of Object.entries(c
             assert.deepEqual(await legal(), before);
         }
         await click('[data-mode=inventory]');
+        await click('label[for=inv-mode-dashboard]');
+        const heading = await page.evaluate(() => YgoI18n.label('보관 위치별 카드 종류'));
+        assert.equal(await page.locator('#inv-location-heading').textContent(), heading);
+        assert.deepEqual(await page.locator('#inv-total-cards,#inv-kind-cards').allTextContents(), ['21', '10']);
         await click('label[for=inv-mode-list]');
         assert.equal(await page.locator('[for=inv-mode-list]').textContent(), copy.list);
+        await page.locator('#inventory-grid-body tr td:nth-child(4)').first().waitFor();
+        const amounts = await page.locator('#inventory-grid-body tr td:nth-child(4)').allTextContents();
+        assert.ok(amounts.includes('3') && amounts.every(value => /^\d+$/.test(value)));
         await click('[data-mode=settings]');
         assert.equal(await page.locator('[data-account=nickname]').textContent(), copy.account);
         await click('[data-mode=manage]');
         await click('label[for=tab-mode-location]');
+        const count = await page.evaluate(() => YgoI18n.cardCount(10));
+        assert.ok((await page.locator('#manage-location-list').innerText()).includes(count));
         await click('.location-open');
         await page.locator('#stock-rows .owned-card__number').first().waitFor();
         assert.match(await page.locator('#stock-rows').innerText(), copy.card);
-        assert.match(await page.locator('#detail-count').innerText(), /^x\d+$/);
+        assert.match(await page.locator('#detail-count').innerText(), /^\d+$/);
         assert.match(await page.locator('#stock-rows .owned-card__quantity').first().textContent(), /^x\d+$/);
         await change('ko');
         assert.equal(await page.locator('[data-account=nickname]').textContent(), '체험 계정');
@@ -292,6 +330,11 @@ for (const width of [390, 1280]) for (const [language, copy] of Object.entries(c
             if (route.startsWith('landing')) {
                 assert.equal(await page.locator('[for=preview-tab-mode-add]').textContent(), copy.add);
                 assert.equal(await page.locator('.sample-ui').count(), 14);
+                assert.ok((await page.locator('[data-screen=location] .sample-ui').first().textContent()).includes(count));
+                const dashboard = page.locator('[data-screen=dashboard] .sample-ui');
+                assert.equal(await dashboard.locator('.sample-stats .sample-title').first().textContent(), heading);
+                assert.deepEqual(await dashboard.locator('.sample-total .sample-title, .sample-chip').allTextContents(),
+                    ['21', '10', '10', '3', '3', '1', '5', '11', '4']);
                 assert.doesNotMatch((await page.locator('.sample-ui').allTextContents()).join(''), /[가-힣]|undefined/);
                 for (const theme of ['light', 'dark']) {
                     await page.evaluate(dark => setTheme(dark), theme === 'dark');
@@ -319,7 +362,7 @@ test('모바일 수량 휠을 다시 열면 기존 행의 읽기용 이름도 �
     const { page, errors } = await setup(browser, 390);
     await page.locator('[data-mode=manage]:visible').first().click();
     const first = page.locator('#qty-picker-scroll-area .qty-picker-item').first();
-    for (const [region, label] of [['ko', '1장'], ['ja', '1枚'], ['cn', '1张'], ['en', '×1']]) {
+    for (const [region, label] of [['ko', '1장'], ['ja', '1枚'], ['cn', '1张'], ['en', '1 card']]) {
         await page.evaluate(code => selectRegion(code), region);
         await page.locator('.mobile-info-card:visible').first().click();
         await page.locator('#sheet-card-qty-button').click();

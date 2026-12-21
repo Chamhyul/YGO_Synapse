@@ -92,6 +92,14 @@ html:not(.is-mobile-device) .home-page > .page-transition-inner {
   margin-top: 10px;
 }
 
+#home-unauth-content .home-signin__description {
+  overflow-wrap: anywhere;
+}
+
+#home-unauth-content:where(:lang(ja), :lang(zh)) .home-signin__description {
+  word-break: normal;
+}
+
 .home-signin__marker {
   flex-shrink: 0;
 }
