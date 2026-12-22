@@ -1514,6 +1514,29 @@ function refreshGoogleConnections(){
   lastGoogleConnection=performance.now();
  }catch(_){} // 연결 힌트는 선택 사항이다.
 }
+const authHelperHints=new Map();
+function prefetchAuthHelpers(){
+ // 인증 문서나 사용자별 URL은 요청하지 않는다. 동일 출처의 공개 스크립트만 HTTP 캐시에 준비한다.
+ try{
+  if(root.navigator?.connection?.saveData)return;
+  const now=performance.now();
+  for(const name of ['iframe.js','experiments.js','handler.js']){
+   const previous=authHelperHints.get(name);
+   if(previous && now-previous.at<30*60*1000)continue;
+   const link=document.createElement('link');
+   link.rel='prefetch';
+   link.href=root.location.origin+'/__/auth/'+name;
+   link.referrerPolicy='no-referrer';
+   link.onerror=()=>{
+    if(authHelperHints.get(name)?.link===link)authHelperHints.delete(name);
+    link.remove();
+   };
+   previous?.link.remove();
+   document.head.append(link);
+   authHelperHints.set(name,{link,at:now});
+  }
+ }catch(_){} // 힌트 지원 여부와 무관하게 Firebase의 기본 로딩 경로를 유지한다.
+}
 async function prepareGooglePopup(auth){
  if(typeof root.gapi?.load!=='function')await loadFirebaseScript(googleApiLoaderUrl);
  if(loginInProgress || auth.currentUser || serviceLoginFailureCode || googleModulePending ||
@@ -1546,6 +1569,7 @@ function prepareSignIn(){
    if(productionHost && !loginInProgress){
     refreshGoogleConnections();
     void prepareGooglePopup(auth).catch(()=>{});
+    prefetchAuthHelpers();
    }
    return prepareRegistrationAppCheck();
   }
