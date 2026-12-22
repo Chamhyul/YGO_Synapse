@@ -7,6 +7,9 @@ const afterDb=require('../transition/api/db.cjs').createDatabase,afterRepo=requi
 const {createServer}=require('../transition/api/server.cjs');
 for(const key of ['DATABASE_URL','TEST_ADMIN_DATABASE_URL']){const u=new URL(process.env[key]);assert.equal(u.hostname,'database-test');assert.equal(u.pathname,'/demo_synapse_transition_test');}
 const admin=new Pool({connectionString:process.env.TEST_ADMIN_DATABASE_URL}),users=new Map(),systems={},records=[];
+const compact=process.argv.includes('--compact-items');
+const delays=compact?[0]:[0,5];
+const sessions=compact?['first','reused']:['reused'];
 const root=process.env.TEST_ARTIFACT_DIR,median=values=>[...values].sort((a,b)=>a-b)[Math.floor(values.length/2)];
 const plain=value=>JSON.parse(JSON.stringify(value));
 function recordFile(name,value){if(root){fs.mkdirSync(root,{recursive:true});fs.writeFileSync(path.join(root,name),JSON.stringify(value,null,2)+'\n');}}
@@ -20,6 +23,10 @@ function countDatabase(db,measurement){const clients=new WeakSet();db.pool.on('a
 });}
 async function prepare(){
  await seed(admin);
+ if(compact){
+  while((await admin.query('select catalog.refresh_login_cards_v1() as n')).rows[0].n>0){}
+  await admin.query('analyze catalog.login_cards_v1');
+ }
  await admin.query("create role roundtrip_member_test login password 'local_test_only' in role synapse_membership_writer");
  for(const count of [0,1,64,1000]){
   const uid='synthetic-roundtrip-'+count;users.set(count,uid);
@@ -36,7 +43,8 @@ async function prepare(){
  await admin.query('analyze app.user_subjects;analyze app.user_profiles;analyze app.inventory_heads;analyze app.inventory_items;analyze app.storage_locations;analyze app.user_preferences');
  for(const mode of ['before','after']){
   const createDb=mode==='before'?beforeDb:afterDb,measurement={active:false,calls:0,delay:0};
-  const db=createDb(process.env.DATABASE_URL),url=new URL(process.env.DATABASE_URL);url.username='roundtrip_member_test';
+  const db=compact?createDb(process.env.DATABASE_URL,1,'synapse_transition_api',{prepareCatalog:true}):createDb(process.env.DATABASE_URL);
+  const url=new URL(process.env.DATABASE_URL);url.username='roundtrip_member_test';
   const member=createDb(url.href,2);countDatabase(db,measurement);countDatabase(member,measurement);await db.ready();
   const repo=(mode==='before'?beforeRepo:afterRepo)(db);
   const app=createServer({config:{mode:'firebase',environment:'production',webRoot:'/missing'},database:{...db,close:async()=>{}},repository:repo,
@@ -48,7 +56,8 @@ async function request(mode,count,locale){
  const system=systems[mode],uid=users.get(count),route='/api/v2/registration?includeUserData=true&initialView=inventory-v1&inventoryLocale='+locale;
  return new Promise((resolve,reject)=>{const req=http.request({hostname:'127.0.0.1',port:system.app.server.address().port,path:route,headers:{Authorization:'Bearer '+uid,'X-Firebase-AppCheck':'synthetic-proof','Accept-Encoding':'gzip'}},res=>{
   const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>{const wire=Buffer.concat(chunks),raw=res.headers['content-encoding']==='gzip'?gunzipSync(wire):wire;
-   resolve({status:res.statusCode,body:JSON.parse(raw),wireBytes:wire.length,decodedBytes:raw.length});});});req.on('error',reject);req.end();});
+   const phases=Object.fromEntries((res.headers['server-timing']||'').split(',').map(pair=>pair.trim().split(';dur=')));
+   resolve({readMs:Number(phases.db_read_batch),inventoryMs:Number(phases.inventory_read),status:res.statusCode,body:JSON.parse(raw),wireBytes:wire.length,decodedBytes:raw.length});});});req.on('error',reject);req.end();});
 }
 async function load(mode,count,delay=0,locale='ko'){
  const m=systems[mode].measurement;m.calls=0;m.delay=delay;m.active=true;
@@ -65,15 +74,23 @@ async function finish(){
   for(const count of users.keys())for(const locale of ['ko','ja','ae','cn','en','de','fr','it','es','pt']){
    const a=await load('before',count,0,locale),b=await load('after',count,0,locale);assert.deepEqual(b.body,a.body);assert.equal(b.wireBytes,a.wireBytes);assert.equal(b.decodedBytes,a.decodedBytes);equalCases++;
   }
-  for(const delay of [0,5])for(const count of users.keys()){
+  for(const session of sessions)for(const delay of delays)for(const count of users.keys()){
    await load('before',count,delay);await load('after',count,delay);
    for(let round=0;round<7;round++)for(const mode of round%2?['after','before']:['before','after']){
-    const {body,...r}=await load(mode,count,delay);records.push({...r,round});
+    if(session==='first'){
+     // 운영과 같은 공개 카드 준비까지 끝낸 새 연결에서 첫 개인 조회만 잰다.
+     const pool=systems[mode].db.pool;
+     (await pool.connect()).release(true);
+     (await pool.connect()).release();
+    }
+    const {body,...r}=await load(mode,count,delay);
+    if(compact)assert.equal(r.calls,count?4:3);
+    records.push({...r,round,session});
    }
   }
-  const summary=[];for(const delay of [0,5])for(const count of users.keys())for(const mode of ['before','after']){
-   const rows=records.filter(r=>r.mode===mode&&r.count===count&&r.delay===delay);assert(rows.every(r=>r.calls===rows[0].calls));
-   summary.push({mode,count,injectedDelayPerQueryMs:delay,medianHttpMs:median(rows.map(r=>r.ms)),dbQuerySubmissions:rows[0].calls,wireBytes:rows[0].wireBytes,decodedBytes:rows[0].decodedBytes});
+  const summary=[];for(const session of sessions)for(const delay of delays)for(const count of users.keys())for(const mode of ['before','after']){
+   const rows=records.filter(r=>r.session===session&&r.mode===mode&&r.count===count&&r.delay===delay);assert(rows.every(r=>r.calls===rows[0].calls));
+   summary.push({session,mode,count,injectedDelayPerQueryMs:delay,medianHttpMs:median(rows.map(r=>r.ms)),medianReadMs:median(rows.map(r=>r.readMs)),medianInventoryMs:median(rows.map(r=>r.inventoryMs)),dbQuerySubmissions:rows[0].calls,wireBytes:rows[0].wireBytes,decodedBytes:rows[0].decodedBytes});
   }
   const result={method:'isolated Docker PostgreSQL17; actual restricted UID/RLS and HTTP gzip; exact task-start modules vs candidate; synthetic0/1/64/1000-card accounts;40 whole response/order/byte comparisons; warmup plus7 alternating pairs; measured DB client.query submissions, not server SQL statement count; delay0 is local actual transport, delay5 adds synthetic5ms before each query and is not production RTT; identity/AppCheck provider exchanges synthetic and not timed',equal:true,equalCases,summary,records};
   recordFile('roundtrip-benchmark.json',result);console.log(JSON.stringify({equal:true,equalCases,summary}));

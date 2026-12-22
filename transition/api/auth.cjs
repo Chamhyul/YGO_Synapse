@@ -15,6 +15,13 @@ function createAuthentication(config, {
     const { initializeApp, applicationDefault } = require('firebase-admin/app');
     return firebaseApp ||= initializeApp({ projectId: config.projectId, credential: applicationDefault() }, 'synapse-transition');
   }
+  // SDK와 검증기만 준비한다. 사용자 토큰·계정·권한은 요청마다 확인한다.
+  function prepare(){
+    if(config.mode!=='firebase')return;
+    const app=getApp();
+    firebaseAuth(app);
+    firebaseAppCheck(app);
+  }
   async function verifyAppCheck(token) {
     if (config.mode === 'demo') return;
     if (!token) throw Object.assign(Error('APPCHECK_REQUIRED'), { status: 401 });
@@ -83,6 +90,6 @@ function createAuthentication(config, {
     ? require('../../functions/services/supabaseMembershipClaimsDispatch').createMembershipClaimsEnqueue(
       () => require('firebase-admin/functions').getFunctions(getApp()), config)
     : undefined;
-  return { createDemoSession, verify, verifyAppCheck, currentAccount, prepareMembershipAccount, enqueueMembershipClaims };
+  return { prepare, createDemoSession, verify, verifyAppCheck, currentAccount, prepareMembershipAccount, enqueueMembershipClaims };
 }
 module.exports = { createAuthentication };

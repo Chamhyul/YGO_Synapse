@@ -66,7 +66,20 @@ const bootstrapStateSql=`
 const loginStateSql=`select subject.*,
   coalesce(has_table_privilege(to_regclass('catalog.login_cards_v1'),'SELECT'),false) as "loginCache"
   from (${bootstrapStateSql}) subject`;
-const loginReadQueries=require('./login-read.cjs').createLoginReadQueries(loginStateSql,itemSelect);
+// 로그인은 같은 스냅샷의 카탈로그에서 이름·팩·그림·레어도를 한 번만 읽는다.
+// 미매칭 원문과 가져오기 번호의 우선순위는 일반 보유 조회와 같다.
+const loginItemsSql=`select i.id,i.variant_id::text as "variantId",v.rarity_id::text as "rarityId",
+  i.location_id as "locationId",i.quantity::text,p.cid::text,p.id::text as "printingId",
+  coalesce(i.import_details->>'number',p.number,i.unresolved_details->>'number') as number,
+  p.number_status as "numberStatus",p.locale,
+  case when i.import_key is not null then coalesce(i.import_details,i.unresolved_details) end as "importDetails",
+  coalesce(i.unresolved_details->>'name','미확인 카드') as name,
+  coalesce(i.unresolved_details->>'rarity','미확인') as rarity,
+  v.artwork_source_id::text as "artworkSourceId",v.is_active as "isActive",s.name as "locationName"
+  from app.inventory_items i join app.storage_locations s on s.id=i.location_id
+  left join catalog.printing_variants v on v.id=i.variant_id
+  left join catalog.card_printings p on p.id=v.printing_id`;
+const loginReadQueries=require('./login-read.cjs').createLoginReadQueries(loginStateSql,loginItemsSql);
 function createRepository(db) {
   const sheetImports = new Map();
   async function accountState(client, uid) {
@@ -290,7 +303,7 @@ function createRepository(db) {
     if(typeof db.withUserRead!=='function')return db.withUser(uid,async client=>require('./login-view.cjs').projectLogin(client,await readBootstrap(client,uid,timing),locale,{timing}),{readOnly:true,onTiming});
     return db.withUserRead(uid,loginReadQueries,async(client,[subject,inventory])=>{
       const state=subject.rows[0];if(!state?.registered)throw fail('REGISTRATION_REQUIRED',403);
-      return require('./login-view.cjs').projectLogin(client,bootstrapData(state,inventory.rows),locale,{timing,loginCache:state.loginCache});
+      return require('./login-view.cjs').projectLogin(client,bootstrapData(state,inventory.rows),locale,{timing,loginCache:state.loginCache,compactItems:true});
     },{onTiming});
   }
   async function createDemo(uid) {

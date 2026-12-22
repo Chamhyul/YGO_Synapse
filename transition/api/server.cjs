@@ -661,7 +661,7 @@ async function verifyMembershipWriter(writer) {
 }
 
 // 기동 시 한 번만 실행한다. 다른 작업이 실패해도 진행 중인 연결과 검증이 끝난 뒤 정리한다.
-async function prepareStartup({database,writer,packPreviewDatabase,previewInventoryDatabase,loadArtwork}, phases) {
+async function prepareStartup({database,writer,packPreviewDatabase,previewInventoryDatabase,loadArtwork,prepareAuth}, phases) {
   async function run(name, work) {
     const start = performance.now();
     const phase = {startMs:Math.round(start)};
@@ -680,7 +680,9 @@ async function prepareStartup({database,writer,packPreviewDatabase,previewInvent
   if (writer) checks.push(run('membership', () => verifyMembershipWriter(writer)));
   if (packPreviewDatabase) checks.push(run('packs', () => packPreviewDatabase.ready()));
   if (previewInventoryDatabase) checks.push(run('inventory', () => previewInventoryDatabase.ready()));
-  const results = await Promise.allSettled([run('artwork', loadArtwork), ...checks]);
+  const artwork=run('artwork',loadArtwork);
+  if(prepareAuth)checks.push(run('auth',prepareAuth));
+  const results = await Promise.allSettled([artwork,...checks]);
   const failure = results.find(result => result.status === 'rejected');
   if (failure) throw failure.reason;
   return results[0].value;
@@ -708,7 +710,9 @@ async function start() {
     writer=config.membershipDatabaseUrl ? createDatabase(config.membershipDatabaseUrl,2,undefined,{prepareMembership:true}) : null;
     packPreviewDatabase=createPackPreviewDatabase(config.environment,process.env.TRANSITION_PACK_PREVIEW_DB);
     previewInventoryDatabase=createPreviewInventoryDatabase(config,process.env.TRANSITION_PREVIEW_INVENTORY_DB);
+    const authentication=createAuthentication(config);
     const artworkAssets=await prepareStartup({
+      prepareAuth:config.mode==='firebase'?authentication.prepare:undefined,
       database, writer, packPreviewDatabase, previewInventoryDatabase,
       loadArtwork:()=>loadArtworkAssets(config,async object=>{
         const start=performance.now();
@@ -721,7 +725,7 @@ async function start() {
     }
     const startServer=performance.now();
     const membershipWriter=writer ? {database:writer,providers:createMembershipProviders({database:writer,discord:config.discord})} : undefined;
-    app=createServer({config,database,membershipWriter,packPreviewDatabase,previewInventoryDatabase,artworkAssets,readArtworkObject});
+    app=createServer({config,database,authentication,membershipWriter,packPreviewDatabase,previewInventoryDatabase,artworkAssets,readArtworkObject});
     app.server.listen(config.port,'0.0.0.0');
     await once(app.server,'listening');
     phases.listen={startMs:Math.round(startServer),durationMs:Math.round(performance.now()-startServer)};

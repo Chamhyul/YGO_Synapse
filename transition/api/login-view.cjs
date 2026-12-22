@@ -41,7 +41,28 @@ async function readCatalog(client,params,loginCache){
  return (await client.query(catalogSql,params)).rows[0];
 }
 const nameColumn=model.columns.cards.indexOf('name');
-async function projectLogin(client,data,locale,{timing=(_name,work)=>work(),loginCache=false}={}){
+// 로그인 응답의 기존 항목 형식과 순서를 유지한다. 화면 언어와 무관하게
+// 보유 이름은 한국어, 레어도는 한국어 → 수록 언어 → 표시 코드 순이다.
+function restoreItems(items,catalog){
+ const names=new Map();
+ for(const [cid,language,name] of catalog.localizations)if(language==='ko')names.set(cid,name);
+ const sources=new Map(catalog.sources.map(row=>[row[1],row]));
+ const packs=new Map(catalog.printings.map(row=>[row[1],row[6]]));
+ const rarities=new Map(catalog.rarities.map(row=>[row[0],row]));
+ return items.map(item=>{
+  const source=sources.get(item.artworkSourceId),rare=rarities.get(item.rarityId);
+  if(item.variantId!==null && (!source||source[0]!==item.cid||!rare||!packs.has(item.printingId))){
+   throw Error('INCOMPLETE_LOGIN_CATALOG');
+  }
+  const labels=rare?.[3];
+  const {artworkSourceId,isActive,locationName,...fields}=item;
+  return {...fields,name:names.get(item.cid)??item.name,
+   rarity:labels?.ko??labels?.[item.locale]??rare?.[1]??item.rarity,
+   artworkId:source?(source[4]??'source:'+artworkSourceId):null,artworkSourceId,
+   sourceCiid:source?.[3]??null,isActive,locationName,packName:packs.get(item.printingId)??null};
+ });
+}
+async function projectLogin(client,data,locale,{timing=(_name,work)=>work(),loginCache=false,compactItems=false}={}){
  const ids=[...new Set(data.items.map(i=>i.cid).filter(Boolean))],printingIds=[...new Set(data.items.map(i=>i.printingId).filter(Boolean))],rarityIds=[...new Set(data.items.map(i=>i.rarityId).filter(Boolean))];
  const catalog=ids.length ? await timing('db_catalog_sql',()=>readCatalog(client,[ids,printingIds,rarityIds],loginCache)) : Object.fromEntries(Object.keys(model.columns).map(key=>[key,[]]));
  // localizations는 기존 SQL의 cid·locale 순서다. 첫 언어를 대체값으로 쓰고 요청 언어가 있으면 우선한다.
@@ -49,7 +70,8 @@ async function projectLogin(client,data,locale,{timing=(_name,work)=>work(),logi
  const names=new Map();
  for(const [cid,language,name] of catalog.localizations)if(!names.has(cid)||language===locale)names.set(cid,name);
  for(const card of catalog.cards)card[nameColumn]=names.get(card[0])??null;
+ const items=compactItems?restoreItems(data.items,catalog):data.items;
  return {version:1,rulesVersion:1,complete:true,locale,profile:data.profile,hasProfile:data.hasProfile,inventoryState:data.inventoryState,generation:data.generation,
-  preferences:data.preferences||{},locations:data.locations,items:data.items,itemCount:data.items.length,summary:data.summary,catalog};
+  preferences:data.preferences||{},locations:data.locations,items,itemCount:items.length,summary:data.summary,catalog};
 }
 module.exports={projectLogin};

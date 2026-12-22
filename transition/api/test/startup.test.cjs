@@ -65,3 +65,18 @@ test('덱 파서는 서버 준비와 잘못된 요청에서 로드하지 않고 
   assert.deepEqual((await read()).cards,[{name:'카드'}]);
   assert.equal(require.cache[parser],loaded);
 });
+
+test('DB와 일러스트 준비가 끝나기 전에 인증 SDK를 초기화하고 완료를 기다린다',async()=>{
+ const phases={},started=[];
+ let release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const pending=prepareStartup({
+  database:{ready:()=>{started.push('db');return gate;}},
+  loadArtwork:()=>{started.push('artwork');return gate;},
+  prepareAuth:()=>{started.push('auth');return gate;},
+ },phases);
+ assert.deepEqual(started,['db','artwork','auth']);
+ release('ready');
+ assert.equal(await pending,'ready');
+ assert.ok(phases.auth.durationMs>=0);
+});
