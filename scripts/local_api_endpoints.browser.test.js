@@ -92,6 +92,30 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
     const browser = await chromium.launch({ headless: true, args: [`--host-resolver-rules=MAP ${mdnsHost} 127.0.0.1`] });
     t.after(() => browser.close());
 
+    await t.test('허용된 HTTPS Bonjour에서 사진 검색이 정책 버전이 있는 검출 워커를 사용한다', async t => {
+        const page = await browser.newPage({ ignoreHTTPSErrors: true, serviceWorkers: 'block' });
+        t.after(() => page.close());
+        await page.goto(mdnsOrigin + '/robots.txt');
+        const policies = await page.evaluate(async () => {
+            const html = await (await fetch('/search?photo=1')).text();
+            const search = html.match(/\/_page\/[a-f0-9]{24}\/photo-card-search\.js/)[0];
+            const script = await (await fetch(search)).text();
+            const workers = script.match(/\/_page\/[a-f0-9]{24}\/photo-card-(?:model-)?worker\.js\?policy=[\w.-]+/g) || [];
+            return Promise.all(workers.map(async url => {
+                const response = await fetch(url, { method: 'HEAD' });
+                return [url, response.status, response.headers.get('content-security-policy')];
+            }));
+        });
+        assert.equal(new Set(policies.map(([url]) => new URL(url, mdnsOrigin).pathname)).size, 2);
+        for (const [url, status, policy] of policies) {
+            assert.equal(status, 200);
+            const model = url.includes('model-worker');
+            assert.match(policy, model ? /script-src 'self' 'wasm-unsafe-eval';/ : /script-src 'self' 'unsafe-eval';/);
+            assert.match(policy, model ? /connect-src 'self';/ : /connect-src 'none';/);
+            assert.match(policy, /worker-src 'none'/);
+        }
+    });
+
     await t.test('포트폴리오 데모는 인증과 쓰기 요청 없이 동작하고 새로고침하면 초기화된다', async t => {
         const page = await browser.newPage({ ignoreHTTPSErrors: true });
         t.after(() => page.close());

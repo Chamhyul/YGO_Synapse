@@ -49,13 +49,16 @@ const detectorWorkerPermissions = new Map([
   ['/photo-card-model-worker.js', "'wasm-unsafe-eval'"],
   ['/photo-card-worker.js', "'unsafe-eval'"],
 ]);
-function localContentSecurityPolicy(pathname, host) {
-  const policy = contentSecurityPolicy(pathname).replace(
+function localContentSecurityPolicy(pathname, host, bonjour = false) {
+  const permission = (localPhotoPreviewHosts.has(host) || bonjour) && detectorWorkerPermissions.get(pathname);
+  if (permission) {
+    // OpenCV는 JS 내부에 WASM을 포함한다. 학습형만 같은 출처에서 모델을 읽는다.
+    const connect = pathname === '/photo-card-worker.js' ? "'none'" : "'self'";
+    return `default-src 'none'; script-src 'self' ${permission}; connect-src ${connect}; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'`;
+  }
+  return contentSecurityPolicy(pathname).replace(
     'connect-src ', 'connect-src https://content-firebaseappcheck.googleapis.com ',
   );
-  const permission = localPhotoPreviewHosts.has(host) && detectorWorkerPermissions.get(pathname);
-  // 실행 권한을 검출 워커 응답으로 한정하고, 워커는 같은 출처의 스크립트만 불러온다.
-  return permission ? policy.replace(/script-src [^;]+/, `script-src 'self' ${permission}`) : policy;
 }
 
 const timeMark = () => ({ epoch: Date.now(), monotonic: performance.now() });
@@ -345,7 +348,12 @@ function createLocalPreview({
   const localCardCandidates = createLocalCardCandidates(findAsset, findStartupIndex, readPriorityAsset);
   const appStyles = createAppStyles(findAsset);
   const pageAssets = require('./page-assets.cjs');
-  const pages = pageAssets.previewPageAssets(webRoot, findAsset, assetSignature);
+  const pages = pageAssets.previewPageAssets(webRoot, async pathname => {
+    const file = await findAsset(pathname);
+    // 워커 본문이 같아도 이전 실행 정책이 캐시에 남지 않도록 로컬 주소만 구분한다.
+    if (!file || !detectorWorkerPermissions.has(pathname)) return file;
+    return { ...file, detectorPath: pathname, query: '?policy=5005-v1' };
+  }, assetSignature);
   const readCardWorker = createCardWorker(findAsset);
   const sendStatic = createStaticSender();
   // 5005 서명과 운영 서명은 분리한다. 이미지나 App Check 증명은 저장하지 않는다.
@@ -353,6 +361,8 @@ function createLocalPreview({
   const admin = tlsOptions && process.env.TRANSITION_LOCAL_ADMIN === '1'
     ? require('./local-admin.cjs').createLocalAdmin({ allowedOrigins, fetchImpl }) : null;
   const handleRequest = async (req, res) => {
+    const host = req.headers.host;
+    const bonjour = !!req.socket.encrypted && host?.endsWith('.local:5005') && allowedOrigins.includes('https://' + host);
     const received = timeMark();
     let remoteController, remoteDeadline;
     let traceId, upstreamStarted, upstreamHeaders;
@@ -439,6 +449,9 @@ function createLocalPreview({
       if (url.pathname.startsWith(pageAssets.prefix) && ['GET', 'HEAD'].includes(req.method)) {
         const asset = pages.get(url.pathname);
         if (!asset) return json(404, 'NOT_FOUND');
+        if (asset.detectorPath) {
+          res.setHeader('Content-Security-Policy', localContentSecurityPolicy(asset.detectorPath, host, bonjour));
+        }
         res.setHeader('Cache-Control', pageAssets.immutable);
         return await sendStatic(req, res, asset.type, asset.body);
       }
@@ -452,7 +465,7 @@ function createLocalPreview({
       const appPage = /^\/(?:search|inventory|manage|settings)\/?$/.test(url.pathname);
       const published = suggestions?.find(url.pathname);
       const file = ['GET', 'HEAD'].includes(req.method) ? published || await findAsset(appPage ? '/index.html' : url.pathname) : null;
-      res.setHeader('Content-Security-Policy', localContentSecurityPolicy(url.pathname, file && req.headers.host));
+      res.setHeader('Content-Security-Policy', localContentSecurityPolicy(url.pathname, file && host, !!file && bonjour));
       if (file) {
         if (published) {
           for (const [name, value] of Object.entries(file.attributes)) res.setHeader(name, value);

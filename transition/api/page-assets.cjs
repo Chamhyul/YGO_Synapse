@@ -57,7 +57,7 @@ function pageFiles(find) {
     const key = prefix + contentHash(body) + '/' + name;
     if (!pageAsset.test(key)) throw Error('화면 파일 경로를 확인해 주세요. ' + name);
     files.set(key, { ...file, body });
-    return key;
+    return key + (file.query || '');
   }
   function url(name) {
     if (!urls.has(name)) urls.set(name, publish(name));

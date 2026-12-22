@@ -291,13 +291,26 @@ test('공개 고지 Markdown은 원본 바이트를 제공하고 비공개 경�
   assert.equal(f.requests.length, 0);
 });
 
-test('5005의 로컬 사진 검출 워커에만 실행 권한을 부여한다', async t => {
-  const f = await fixture(t);
+test('5005의 로컬 사진 검출 워커에만 실행 권한과 정책 버전을 부여한다', async t => {
+  const f = await fixture(t, undefined, undefined, undefined, { allowedOrigins: ['https://example.local:5005'] });
   const workers = [
     ['/photo-card-model-worker.js', "script-src 'self' 'wasm-unsafe-eval'"],
     ['/photo-card-worker.js', "script-src 'self' 'unsafe-eval'"],
   ];
-  for (const [pathname] of workers) await fs.writeFile(path.join(f.webRoot, pathname.slice(1)), '');
+  await fs.mkdir(path.join(f.webRoot, 'i18n/messages'), { recursive: true });
+  await fs.mkdir(path.join(f.webRoot, 'vendor'));
+  for (const name of ['opencv.js', 'ort.min.js']) await fs.writeFile(path.join(f.webRoot, 'vendor', name), '');
+  await fs.writeFile(path.join(f.webRoot, 'photo-card-worker.js'), "importScripts('vendor/opencv.js')");
+  await fs.writeFile(path.join(f.webRoot, 'photo-card-model-worker.js'), "importScripts('vendor/ort.min.js')");
+  await fs.writeFile(path.join(f.webRoot, 'index.html'),
+    '<html data-page-build="local"><script id="page-dictionaries" type="application/json">{}</script>' +
+    workers.map(([name]) => `<script src="${name}"></script>`).join('') +
+    '<script src="/vendor/opencv.js"></script>');
+  const html = await (await fetch(f.origin)).text();
+  const hashed = name => Array.from(html.matchAll(/src="([^"]+)"/g), m => m[1])
+    .find(url => url.startsWith('/_page/') && url.split('?')[0].endsWith(name));
+  assert.doesNotMatch(hashed('/vendor/opencv.js'), /[?]/);
+  for (const [pathname] of workers) assert.ok(hashed(pathname).endsWith('?policy=5005-v1'));
   const scriptPolicy = async (pathname, host) => {
     const response = await new Promise((resolve, reject) => {
       const request = http.request(new URL(pathname, f.origin), { method: 'HEAD', headers: { host } }, resolve);
@@ -311,9 +324,18 @@ test('5005의 로컬 사진 검출 워커에만 실행 권한을 부여한다', 
   for (const hostname of ['localhost', '127.0.0.1']) {
     const host = `${hostname}:5005`;
     assert.doesNotMatch(await scriptPolicy('/', host), /unsafe-eval/);
-    for (const [pathname, expected] of workers) assert.equal(await scriptPolicy(pathname + '?v=2', host), expected);
+    assert.doesNotMatch(await scriptPolicy(hashed('/vendor/opencv.js'), host), /unsafe-eval/);
+    for (const [pathname, expected] of workers) {
+      assert.equal(await scriptPolicy(pathname + '?v=2', host), expected);
+      assert.equal(await scriptPolicy(hashed(pathname), host), expected);
+    }
   }
-  for (const [pathname] of workers) assert.doesNotMatch(await scriptPolicy(pathname, 'localhost:5060'), /unsafe-eval/);
+  for (const [pathname] of workers) {
+    for (const host of ['localhost:5060', 'example.local:5005']) {
+      assert.doesNotMatch(await scriptPolicy(pathname, host), /unsafe-eval/);
+      assert.doesNotMatch(await scriptPolicy(hashed(pathname), host), /unsafe-eval/);
+    }
+  }
 });
 
 test('검색 준비는 검색과 동일한 시험 서버의 공개 환경만 요청한다', async t => {
