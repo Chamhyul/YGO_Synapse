@@ -1,6 +1,25 @@
 'use strict';
 const { randomBytes,createHmac,timingSafeEqual } = require('node:crypto');
 const { prepareFirebaseAccountCheck } = require('../../functions/services/requestAccount');
+const { AsyncLocalStorage } = require('node:async_hooks');
+const { channel } = require('node:diagnostics_channel');
+
+// 로그인 신원 확인 중인 SDK 요청만 관찰한다. 헤더, 주소, 토큰은 보관하지 않는다.
+const identityTiming = new AsyncLocalStorage();
+channel('http.client.request.start').subscribe(({request}) => {
+  const durations = identityTiming.getStore();
+  if (!durations || request.protocol !== 'https:') return;
+  let name;
+  if (request.host === 'www.googleapis.com') name = 'identity_keys';
+  else if (request.host === 'identitytoolkit.googleapis.com') {
+    name = request.reusedSocket ? 'identity_lookup_reused' : 'identity_lookup_new';
+  } else return;
+  const start = performance.now();
+  request.once('response', () => {
+    durations[name] = (durations[name] || 0) + performance.now() - start;
+  });
+});
+
 const idToken = header => /^Bearer ([A-Za-z0-9._~-]+)$/.exec(header || '')?.[1];
 const unauthorized = () => Object.assign(Error('UNAUTHORIZED'), { status: 401 });
 function createAuthentication(config, {
@@ -22,6 +41,10 @@ function createAuthentication(config, {
     firebaseAuth(app);
     firebaseAppCheck(app);
   }
+  // SDK가 보유한 서버 자격 증명만 준비한다. 반환 토큰은 앱에서 저장하지 않는다.
+  async function prepareCredential() {
+    await getApp().options.credential.getAccessToken();
+  }
   async function verifyAppCheck(token) {
     if (config.mode === 'demo') return;
     if (!token) throw Object.assign(Error('APPCHECK_REQUIRED'), { status: 401 });
@@ -38,7 +61,7 @@ function createAuthentication(config, {
     if(signing){const data=Buffer.from(JSON.stringify(session)).toString('base64url');token=data+'.'+mac(data);}else{token=randomBytes(32).toString('base64url');sessions.set(token,session);}
     return { ...session, token };
   }
-  async function verify(header) {
+  async function verify(header, durations) {
     const token = idToken(header);
     if (!token || token.length > 8192) throw Object.assign(Error('UNAUTHORIZED'), { status: 401 });
     if (config.mode === 'demo') {
@@ -48,7 +71,8 @@ function createAuthentication(config, {
       if (!session || session.expiresAt < Date.now()) throw Object.assign(Error('UNAUTHORIZED'), { status: 401 });
       return session.uid;
     }
-    try { return (await firebaseAuth(getApp()).verifyIdToken(token, true)).uid; }
+    const verifyToken = () => firebaseAuth(getApp()).verifyIdToken(token, true);
+    try { return (await (durations ? identityTiming.run(durations, verifyToken) : verifyToken())).uid; }
     catch (_) { throw Object.assign(Error('UNAUTHORIZED'), { status: 401 }); }
   }
   async function readAccountRecord(uid) {
@@ -90,6 +114,6 @@ function createAuthentication(config, {
     ? require('../../functions/services/supabaseMembershipClaimsDispatch').createMembershipClaimsEnqueue(
       () => require('firebase-admin/functions').getFunctions(getApp()), config)
     : undefined;
-  return { prepare, createDemoSession, verify, verifyAppCheck, currentAccount, prepareMembershipAccount, enqueueMembershipClaims };
+  return { prepare, prepareCredential, createDemoSession, verify, verifyAppCheck, currentAccount, prepareMembershipAccount, enqueueMembershipClaims };
 }
 module.exports = { createAuthentication };

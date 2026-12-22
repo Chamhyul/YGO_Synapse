@@ -14,7 +14,9 @@ async function fixture(t,{preview=false}={}){
  const app=createServer({config:{mode:'firebase',environment:preview?'preview':'production',webRoot:'/missing'},
   database:{close:async()=>{},writesReady:async()=>!preview},
   authentication:{
-   verify:async header=>{calls.verify++;if(!/^Bearer synthetic-[ab]$/.test(header||''))throw Object.assign(Error('UNAUTHORIZED'),{status:401});return header.slice(7);},
+   verify:async (header,details)=>{
+    if(details)Object.assign(details,{identity_keys:3,identity_lookup_new:4,identity_lookup_reused:NaN,PRIVATE:5});
+    calls.verify++;if(!/^Bearer synthetic-[ab]$/.test(header||''))throw Object.assign(Error('UNAUTHORIZED'),{status:401});return header.slice(7);},
    verifyAppCheck:async token=>{calls.appCheck++;if(token!=='synthetic-check')throw Object.assign(Error(token?'APPCHECK_INVALID':'APPCHECK_REQUIRED'),{status:401});},
    currentAccount:async uid=>{calls.account++;if(control.accountError)throw control.accountError;return{uid,customClaims:{role:control.role}};},
   },
@@ -186,4 +188,17 @@ test('공개 서버 준비는 인증·DB 읽기·쓰기를 실행하지 않고 �
  await f.get('/api/v2/environment',{token:null,appCheck:null});f.control.role='none';
  assert.equal((await f.get(route)).body.initialData.accountRole,'none');
  f.control.accountError=Object.assign(Error('UNAUTHORIZED'),{status:401});assert.equal((await f.get(route)).status,401);
+});
+
+test('인증 세부 시간은 정상 로그인 응답에만 고정 이름과 숫자로 제공한다',async t=>{
+ const f=await fixture(t);
+ const path='/api/v2/registration?includeUserData=true&initialView=inventory-v1';
+ const header=async (...args)=>(await f.get(...args)).headers.get('server-timing');
+ const success=await header(path);
+ assert.match(success,/identity_keys;dur=3.0,identity_lookup_new;dur=4.0/);
+ assert.doesNotMatch(success,/PRIVATE|identity_lookup_reused/);
+ assert.doesNotMatch(await header('/api/v2/registration?includeUserData=true'),/identity_/);
+ assert.doesNotMatch(await header(path,{appCheck:'invalid'}),/identity_/);
+ f.control.registered=false;
+ assert.doesNotMatch(await header(path),/identity_/);
 });

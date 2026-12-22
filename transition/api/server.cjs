@@ -429,7 +429,8 @@ function createServer({ config, database, authentication, repository, loadNotice
       const registrationRead=endpoint==='/api/v2/registration' && req.method==='GET';
       const membershipWrite=req.method==='POST' && membershipAction;
       // 두 검증을 모두 통과한 요청만 DB에 접근한다.
-      const [uid]=await Promise.all([timed('identity',()=>authentication.verify(req.headers.authorization)),
+      const identityDetails = registrationRead && initialLoginRead ? {} : undefined;
+      const [uid]=await Promise.all([timed('identity',()=>authentication.verify(req.headers.authorization,identityDetails)),
         ...(registrationRead || membershipWrite ? [timed('appcheck',()=>authentication.verifyAppCheck(req.headers['x-firebase-appcheck']))] : [])]);
       // 시험 Firebase는 기동 시 검증한 시험 전용 쓰기 DB를 사용한다.
       if (!membershipWrite && config.mode === 'firebase' && !previewFirebase && req.method === 'POST' && !await database.writesReady()) {
@@ -531,6 +532,10 @@ function createServer({ config, database, authentication, repository, loadNotice
             if(initialView==='inventory-v1'){
               const account=await readAccount(uid,{registered:true,compact:true,timing:timed,onTiming});
               if(req.aborted||res.destroyed)return;
+              for (const name of ['identity_keys','identity_lookup_new','identity_lookup_reused']) {
+                const ms = identityDetails[name];
+                if (Number.isFinite(ms) && ms >= 0) phases[name] = ms;
+              }
               return await catalogJson({success:true,registered:true,consentVersions,initialView:{success:true,practiceOnboarding:true,...data,...account,...await projectedArtworkAssets(data.catalog)}});
             }
             const catalogTask=includeInventoryCatalog==='true' ? timed('login_catalog',async()=>{
@@ -661,7 +666,7 @@ async function verifyMembershipWriter(writer) {
 }
 
 // 기동 시 한 번만 실행한다. 다른 작업이 실패해도 진행 중인 연결과 검증이 끝난 뒤 정리한다.
-async function prepareStartup({database,writer,packPreviewDatabase,previewInventoryDatabase,loadArtwork,prepareAuth}, phases) {
+async function prepareStartup({database,writer,packPreviewDatabase,previewInventoryDatabase,loadArtwork,prepareAuth,prepareCredential}, phases) {
   async function run(name, work) {
     const start = performance.now();
     const phase = {startMs:Math.round(start)};
@@ -682,6 +687,8 @@ async function prepareStartup({database,writer,packPreviewDatabase,previewInvent
   if (previewInventoryDatabase) checks.push(run('inventory', () => previewInventoryDatabase.ready()));
   const artwork=run('artwork',loadArtwork);
   if(prepareAuth)checks.push(run('auth',prepareAuth));
+  // 선택적 준비가 느리거나 실패해도 기동을 막지 않는다. 요청 시 SDK의 정상 인증 절차를 거친다.
+  if (prepareCredential) void run('authCredential',prepareCredential).catch(()=>{});
   const results = await Promise.allSettled([artwork,...checks]);
   const failure = results.find(result => result.status === 'rejected');
   if (failure) throw failure.reason;
@@ -713,6 +720,8 @@ async function start() {
     const authentication=createAuthentication(config);
     const artworkAssets=await prepareStartup({
       prepareAuth:config.mode==='firebase'?authentication.prepare:undefined,
+      prepareCredential:config.mode==='firebase' && config.environment==='production'
+        ? authentication.prepareCredential : undefined,
       database, writer, packPreviewDatabase, previewInventoryDatabase,
       loadArtwork:()=>loadArtworkAssets(config,async object=>{
         const start=performance.now();

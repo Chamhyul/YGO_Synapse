@@ -80,3 +80,21 @@ test('DB와 일러스트 준비가 끝나기 전에 인증 SDK를 초기화하�
  assert.equal(await pending,'ready');
  assert.ok(phases.auth.durationMs>=0);
 });
+
+test('서버 자격 증명 준비 지연·실패는 기동을 막지 않고 오류 내용도 기록하지 않는다',async()=>{
+ const phases={};
+ let reject;
+ const pending=new Promise((_,fail)=>{reject=fail;});
+ const result=await prepareStartup({
+  database:{ready:async()=>{}},loadArtwork:async()=>'ready',
+  prepareAuth:()=>{},prepareCredential:()=>pending,
+ },phases);
+ assert.equal(result,'ready');
+ assert.ok(phases.authCredential.startMs>=0);
+ assert.equal(phases.authCredential.durationMs,undefined);
+ reject(Error('PRIVATE'));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(phases.authCredential.failed,true);
+ assert.ok(phases.authCredential.durationMs>=0);
+ assert.ok(!JSON.stringify(phases).includes('PRIVATE'));
+});
