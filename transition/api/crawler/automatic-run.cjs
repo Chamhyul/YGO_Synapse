@@ -9,6 +9,18 @@ function createAutomaticCollector({limiter,guard=async()=>{},fetchPage=fetch}){
   return collect(cid,{languages:[locale],limiter,fetchPage,partialPack});
  };
 }
+// 크롤러의 저장 트랜잭션과 분리한다. 실패한 묶음은 다음 실행에서 다시 처리한다.
+async function refreshLoginCards(client){
+ const available=await client.query("select to_regprocedure('catalog.refresh_login_cards_v1()') is not null as ready");
+ if(!available.rows[0].ready)return 0;
+ let total=0;
+ for(let batch=0;batch<128;batch++){
+  const {rows:[{count}]}=await client.query('select catalog.refresh_login_cards_v1() as count');
+  total+=count;
+  if(!count)break;
+ }
+ return total;
+}
 async function main(){
  const mode=process.argv[2];if(!['full','quick'].includes(mode)||process.env.CRAWL_STATE_BUCKET!=='ygo-synapse-transition-artworks'||!process.env.DATABASE_URL)throw Error('AUTOMATIC_CONFIGURATION_REQUIRED');
  const planOnly=process.env.AUTO_PLAN_ONLY==='true';
@@ -35,9 +47,13 @@ async function main(){
    recordReleaseDates:packs=>recordPackReleaseDates(lock,packs),
    store:s=>writeSnapshot(pool,s,{verify:true}),finish:p=>finishPack(pool,p),partial:p=>recordPartialPack(pool,p)});
   console.log(JSON.stringify({stage:'automatic-result',...result,requests:limiter.requests,imageRequests:0}));
+  if(!planOnly){
+   try{console.log(JSON.stringify({stage:'login-catalog',refreshed:await refreshLoginCards(lock)}));}
+   catch{console.warn(JSON.stringify({stage:'login-catalog',status:'retry-next-run'}));}
+  }
   await require('./artwork-trigger.cjs').triggerArtwork(result);
   if(['paused','deferred'].includes(result.status))process.exitCode=1;
  }finally{if(readOnly&&!lost)await lock.query('ROLLBACK').catch(()=>{});if(repairLock&&!lost)await lock.query('select pg_advisory_unlock(941053,1)').catch(()=>{});if(fullLock&&!lost)await lock.query('select pg_advisory_unlock(941052,1)').catch(()=>{});lock.release();await pool.end();}
 }
 if(require.main===module)main().catch(e=>{console.error(JSON.stringify({stage:'automatic-fatal',code:/^[A-Z0-9_]+$/.test(e.message)?e.message:'AUTOMATIC_CRAWL_FAILED',sourceCode:e.code}));process.exitCode=1;});
-module.exports={main,createAutomaticCollector};
+module.exports={main,createAutomaticCollector,refreshLoginCards};

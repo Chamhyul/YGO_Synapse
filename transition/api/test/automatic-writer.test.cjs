@@ -22,6 +22,19 @@ test('partial publication preserves unknown totals and existing IDs, then final 
    join catalog.printing_variants v on v.printing_id=cp.id
    join catalog.artwork_sources s on s.id=v.artwork_source_id
    where c.cid=$1 and p.pid=$2 order by v.id`,[b,pid])).rows;
+  const refresh=async()=>{
+   const c=await admin.connect();
+   try{
+    await c.query('set role synapse_transition_crawler');
+    return await require('../crawler/automatic-run.cjs').refreshLoginCards(c);
+   }finally{await c.query('reset role');c.release();}
+  };
+  const pending=async()=>(await admin.query(
+   'select payload is null as pending from catalog.login_cards_v1 where cid in ($1,$2) order by cid',[a,b]
+  )).rows.map(r=>r.pending);
+  assert.deepEqual(await pending(),[true,true]);
+  assert.ok(await refresh()>=2);
+  assert.deepEqual(await pending(),[false,false]);
   const previewVersions=await versions();
   assert.equal(previewVersions.length,1);
   await writeSnapshot(crawler,snapshot(b,false),{verify:true});await recordPartialPack(crawler,pack);
@@ -29,6 +42,10 @@ test('partial publication preserves unknown totals and existing IDs, then final 
   assert.deepEqual((await admin.query('select id::text,cid,number from catalog.card_printings where pid=$1 order by cid',[pid])).rows,before);
   await writeSnapshot(crawler,snapshot(a,false),{verify:true});assert.deepEqual((await finishPack(crawler,pack)).missing,[]);
   assert.equal((await admin.query('select reported_card_count from catalog.packs where pid=$1',[pid])).rows[0].reported_card_count,2);
+  // 같은 자료를 다시 수집한 b는 유지하고 실제 발매된 a만 재생성한다.
+  assert.deepEqual(await pending(),[true,false]);
+  assert.equal(await refresh(),1);
+  assert.deepEqual(await pending(),[false,false]);
   const publishedVersions=await versions();
   await finishPack(crawler,pack);
   assert.deepEqual(await versions(),publishedVersions);

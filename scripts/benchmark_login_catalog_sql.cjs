@@ -2,6 +2,7 @@
 // 격리 DB의 합성 카탈로그에서 작업 시작 SQL과 후보 SQL을 같은 조건으로 비교한다.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {Client,Pool}=require('pg'),{performance}=require('node:perf_hooks'),{createHash}=require('node:crypto');
+const cacheMode=process.argv.includes('--login-cache');
 let before,after;
 const model=require('../public/backend/inventory-state.js'),locales=model.locales;
 for(const key of ['DATABASE_URL','TEST_ADMIN_DATABASE_URL']){
@@ -77,7 +78,7 @@ async function run(client,selected,mode,locale='ko'){
  return {view,ms:performance.now()-start,sqlMs,calls};
 }
 async function explain(client,selected,mode){
- let query;await ({before,after}[mode])({query:async(text,values)=>{query={text,values};return {rows:[Object.fromEntries(Object.keys(model.columns).map(key=>[key,[]]))]};}},selected,'ko');
+ let query;await ({before,after}[mode])({query:async(text,values)=>{query??={text,values};return {rows:[Object.fromEntries(Object.keys(model.columns).map(key=>[key,[]]))]};}},selected,'ko');
  const plan=(await client.query('explain(analyze,buffers,settings,format json) '+query.text,query.values)).rows[0]['QUERY PLAN'][0];
  artifact('catalog-sql-plan-'+mode+'.json',plan);
  const scans=[];function visit(n){if(n['Relation Name'])scans.push({relation:n['Relation Name'],node:n['Node Type'],loops:n['Actual Loops'],rows:n['Actual Rows']});for(const child of n.Plans||[])visit(child);}visit(plan.Plan);
@@ -85,14 +86,28 @@ async function explain(client,selected,mode){
 }
 async function main(){
  const admin=new Pool({connectionString:process.env.TEST_ADMIN_DATABASE_URL});
- before=require('/baseline/transition/api/login-view.cjs').projectLogin;after=require('../transition/api/login-view.cjs').projectLogin;
+ const project=require('../transition/api/login-view.cjs').projectLogin;
+ before=cacheMode?project:require('/baseline/transition/api/login-view.cjs').projectLogin;
+ after=cacheMode?((client,selected,locale,opts)=>project(client,selected,locale,{...opts,loginCache:true})):project;
  let connected;
  try{
   const items=await seed(admin);assert.equal(items.length,1000);const equal=[];
+  if(cacheMode){
+   const start=performance.now();
+   let total=0;
+   for(;;){
+    const {rows:[{count}]}=await admin.query('select catalog.refresh_login_cards_v1() as count');
+    if(!count)break;
+    total+=count;
+   }
+   assert.ok(total>=1000);
+   console.log(JSON.stringify({refreshed:total,buildMs:performance.now()-start}));
+  }
   // 결과 검사는 성능 표본과 분리한다. 누락 언어·이름 없음·빈 목록도 원 SQL과 대조한다.
   connected=await connect();
   for(const count of [0,1,64,1000])for(const locale of locales){
    const selected=data(items.slice(0,count)),a=await run(connected.client,selected,'before',locale),b=await run(connected.client,selected,'after',locale);
+   if(cacheMode)assert.equal(b.calls,count?1:0);
    assert.deepEqual(plain(b.view),plain(a.view));assert.equal(hash(a.view),hash(b.view));equal.push({count,locale,hash:hash(a.view)});
   }
   await close(connected.client);connected=null;

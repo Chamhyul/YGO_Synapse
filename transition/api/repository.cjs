@@ -62,7 +62,11 @@ const bootstrapStateSql=`
             from app.user_preferences) pref) as preferences
         from app.user_subjects s left join app.user_profiles p on p.user_id=s.user_id
         left join app.inventory_heads h on h.user_id=s.user_id where s.user_id=$1`;
-const loginReadQueries=require('./login-read.cjs').createLoginReadQueries(bootstrapStateSql,itemSelect);
+// 마이그레이션 전 DB와 같은 읽기 묶음을 사용한다. 개인 정보 응답에는 포함하지 않는다.
+const loginStateSql=`select subject.*,
+  coalesce(has_table_privilege(to_regclass('catalog.login_cards_v1'),'SELECT'),false) as "loginCache"
+  from (${bootstrapStateSql}) subject`;
+const loginReadQueries=require('./login-read.cjs').createLoginReadQueries(loginStateSql,itemSelect);
 function createRepository(db) {
   const sheetImports = new Map();
   async function accountState(client, uid) {
@@ -286,7 +290,7 @@ function createRepository(db) {
     if(typeof db.withUserRead!=='function')return db.withUser(uid,async client=>require('./login-view.cjs').projectLogin(client,await readBootstrap(client,uid,timing),locale,{timing}),{readOnly:true,onTiming});
     return db.withUserRead(uid,loginReadQueries,async(client,[subject,inventory])=>{
       const state=subject.rows[0];if(!state?.registered)throw fail('REGISTRATION_REQUIRED',403);
-      return require('./login-view.cjs').projectLogin(client,bootstrapData(state,inventory.rows),locale,{timing});
+      return require('./login-view.cjs').projectLogin(client,bootstrapData(state,inventory.rows),locale,{timing,loginCache:state.loginCache});
     },{onTiming});
   }
   async function createDemo(uid) {

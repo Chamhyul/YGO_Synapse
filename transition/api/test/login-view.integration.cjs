@@ -53,6 +53,96 @@ after(async()=>{
  for(const uid of users.values()){for(const table of ['inventory_items','storage_locations','user_preferences','inventory_heads','user_profiles','user_subjects'])await admin.query('delete from app.'+table+' where user_id=$1',[uid]);}
  await admin.query(`delete from catalog.printing_variants where printing_id in(select id from catalog.card_printings where cid between ${firstCardCid} and ${lastCardCid});delete from catalog.card_printings where cid between ${firstCardCid} and ${lastCardCid};delete from catalog.artwork_sources where cid between ${firstCardCid} and ${lastCardCid};delete from catalog.artworks where cid between ${firstCardCid} and ${lastCardCid};delete from catalog.card_localizations where cid between ${firstCardCid} and ${lastCardCid};delete from catalog.pack_cards where cid between ${firstCardCid} and ${lastCardCid};delete from catalog.cards where cid between ${firstCardCid} and ${lastCardCid};delete from catalog.packs where pid like 'login-view-%';delete from catalog.rarity_labels where rarity_id in(select id from catalog.rarities where display_code like 'LOGIN-VIEW-%');delete from catalog.rarities where display_code like 'LOGIN-VIEW-%';drop role if exists login_view_member_test;`);await admin.end();}
 });
+const {refreshLoginCards}=require('../crawler/automatic-run.cjs');
+const {projectLogin}=require('../login-view.cjs');
+async function refreshAsCrawler(){
+ const client=await admin.connect();
+ try{
+  await client.query('set role synapse_transition_crawler');
+  return await refreshLoginCards(client);
+ }finally{await client.query('reset role');client.release();}
+}
+test('자동 갱신은 보유 여부와 무관하게 변경된 공개 카드만 처리하고 로그인은 보유분만 반환한다',async()=>{
+ const uid=users.get(64);
+ const live=async locale=>{
+  const data=await repo.bootstrap(uid);
+  return db.withUser(uid,c=>projectLogin(c,data,locale),{readOnly:true});
+ };
+ assert.ok(await refreshAsCrawler()>=125);
+ assert.equal(await refreshAsCrawler(),0);
+ for(const locale of locales){
+  const expected=await live(locale),before=businessQueries,view=await repo.loginView(uid,locale);
+  assert.equal(businessQueries-before,3);
+  assert.equal(view.catalog.cards.length,64);
+  assert.equal(hash(view),hash(expected));
+ }
+ await assert.rejects(db.pool.query('select catalog.refresh_login_cards_v1()'),{code:'42501'});
+ await assert.rejects(db.pool.query('update catalog.login_cards_v1 set payload=null'),{code:'42501'});
+ const original=await live('ko');
+ try{
+  await admin.query("update catalog.card_localizations set name='수정된 이름' where cid=$1 and locale='ko'",[firstCardCid]);
+  const start=businessQueries,view=await repo.loginView(uid,'ko');
+  assert.equal(businessQueries-start,4);
+  assert.notEqual(hash(view),hash(original));
+  assert.equal(hash(view),hash(await live('ko')));
+  assert.equal(await refreshAsCrawler(),1);
+  assert.equal(hash(await repo.loginView(uid,'ko')),hash(view));
+ }finally{
+  await admin.query("update catalog.card_localizations set name='읽기 합성 '||cid||' ko' where cid=$1 and locale='ko'",[firstCardCid]);
+  await refreshAsCrawler();
+ }
+});
+test('크롤러 쓰기 중에는 갱신을 건너뛰고 커밋 뒤 다시 준비한다',async()=>{
+ const c=await admin.connect();
+ try{
+  await c.query('begin');
+  await c.query('set local role synapse_transition_crawler');
+  await c.query("update catalog.card_localizations set name='동시 수정' where cid=$1 and locale='ko'",[firstCardCid]);
+  assert.equal(await refreshAsCrawler(),0);
+  assert.notEqual((await repo.loginView(users.get(64),'ko')).catalog.cards[0][1],'동시 수정');
+  await c.query('commit');
+  assert.equal(await refreshAsCrawler(),1);
+  assert.equal((await repo.loginView(users.get(64),'ko')).catalog.cards[0][1],'동시 수정');
+ }finally{
+  await c.query('rollback');
+  c.release();
+  await admin.query("update catalog.card_localizations set name='읽기 합성 '||cid||' ko' where cid=$1 and locale='ko'",[firstCardCid]);
+  await refreshAsCrawler();
+ }
+});
+test('새 카드와 번호·이미지·발매 상태 변경 및 실패 후 재시도',async()=>{
+ const c=await admin.connect();
+ try{
+  await c.query('begin');
+  const count=async()=> (await c.query('select catalog.refresh_login_cards_v1() n')).rows[0].n;
+  await c.query("insert into catalog.cards(cid,card_type) values(-94991,'Trap'),(1000771,'Spell')");
+  await c.query("insert into catalog.card_localizations(cid,locale,name) values(-94991,'ko','새 카드'),(1000771,'en','New')");
+  await c.query('savepoint failed_build');
+  assert.equal(await count(),2);
+  await c.query('rollback to failed_build');
+  assert.equal(await count(),2);
+  const check=async()=>{
+   const data={items:[{cid:'-94991'},{cid:'1000771'}, {cid:String(firstCardCid)}]};
+   const direct=await projectLogin(c,data,'ko'),cache=await projectLogin(c,data,'ko',{loginCache:true});
+   assert.deepEqual(cache,direct);
+  };
+  await check();
+  for(const sql of [
+   "update catalog.cards set atk=2000 where cid=$1",
+   "update catalog.card_printings set number='REVISED' where cid=$1 and pid='login-view-1'",
+   "update catalog.artwork_sources set display_ciid=91 where cid=$1 and official_ciid=1",
+   "update catalog.printing_variants set is_active=false where artwork_source_id in (select id from catalog.artwork_sources where cid=$1)",
+   "delete from catalog.card_localizations where cid=$1"
+  ]){
+   await c.query(sql,[firstCardCid]);
+   assert.equal(await count(),1);
+   await check();
+  }
+  await c.query('delete from catalog.card_localizations where cid=-94991');
+  await c.query('delete from catalog.cards where cid=-94991');
+  assert.equal((await c.query('select from catalog.login_cards_v1 where cid=-94991')).rowCount,0);
+ }finally{await c.query('rollback');c.release();}
+});
 test('10언어·중복/미확정/번호없는 수록·비활성 보유의 표시와 ID·수량·순서는 기존 전체 카드 조회와 같다',async()=>{
  const uid=users.get(64),data=await repo.bootstrap(uid);
  for(const locale of locales){const before=await legacyCards(data,locale),view=plain(await repo.loginView(uid,locale)),after=model.projectedCards(model.validate(view,uid));

@@ -9,12 +9,41 @@ const queries={
   rarities:`select r.id::text,r.display_code as "displayCode",r.sort_order as "sortOrder",coalesce(jsonb_object_agg(l.locale,l.label) filter(where l.label is not null),'{}') as labels,coalesce(jsonb_object_agg(l.locale,l.display_code) filter(where l.display_code is not null),'{}') as "displayCodes" from catalog.rarities r left join catalog.rarity_labels l on l.rarity_id=r.id and l.is_preferred where r.id=any($3::bigint[]) group by r.id order by r.sort_order,r.id`,
   numbers:`select cid::text,number,count(*)::text as count from catalog.card_printings where cid=any($1::integer[]) and number is not null group by cid,number order by cid,number`,
  };
-const columns=Object.entries(queries).map(([name,sql])=>`(select coalesce(json_agg(json_build_array(${model.columns[name].map(key=>'row."'+key+'"').join(',')})),'[]'::json) from (${sql}) row) as ${name}`);
+const column=([name,sql])=>`(select coalesce(json_agg(json_build_array(${model.columns[name].map(key=>'row."'+key+'"').join(',')})),'[]'::json) from (${sql}) row) as ${name}`;
+const columns=Object.entries(queries).map(column);
 const catalogSql='select '+columns.join(',');
+// 사용자 항목, 수록 팩, 레어도는 같은 REPEATABLE READ 스냅샷에서 읽는다.
+const cachedSql=`select packed.entries,
+ ${column(['printings',queries.printings])},${column(['rarities',queries.rarities])}
+ from (select json_agg(payload order by cid::text) as entries from catalog.login_cards_v1
+   where cid=any($1::integer[]) and payload is not null
+   having count(*)=cardinality($1::integer[])) packed`;
+
+async function readCatalog(client,params,loginCache){
+ if(loginCache){
+  const {entries,printings,rarities}=(await client.query(cachedSql,params)).rows[0]||{};
+  if(entries?.length===params[0].length){
+   const cards=[],sources=[],localizations=[],numbers=[];
+   for(const [card,images,names,counts] of entries){
+    cards.push(card);
+    for(const image of images)sources.push(image);
+    for(const name of names)localizations.push(name);
+    for(const count of counts)numbers.push(count);
+   }
+   // 언어와 번호는 원본의 텍스트 CID 순서, 카드 자체는 정수 CID 순서다.
+   cards.sort((a,b)=>Number(a[0])-Number(b[0]));
+   // 원본은 전체 소스 ID 순이다. bigint를 Number로 바꾸면 정밀도를 잃는다.
+   sources.sort((a,b)=>a[1].length-b[1].length|| (a[1]<b[1]?-1:a[1]>b[1]?1:0));
+   return {cards,printings,sources,localizations,rarities,numbers};
+  }
+ }
+ // 누락·갱신 대기 중에는 기존 SQL로 한 번에 완전한 결과를 얻는다.
+ return (await client.query(catalogSql,params)).rows[0];
+}
 const nameColumn=model.columns.cards.indexOf('name');
-async function projectLogin(client,data,locale,{timing=(_name,work)=>work()}={}){
+async function projectLogin(client,data,locale,{timing=(_name,work)=>work(),loginCache=false}={}){
  const ids=[...new Set(data.items.map(i=>i.cid).filter(Boolean))],printingIds=[...new Set(data.items.map(i=>i.printingId).filter(Boolean))],rarityIds=[...new Set(data.items.map(i=>i.rarityId).filter(Boolean))];
- const catalog=ids.length ? (await timing('db_catalog_sql',()=>client.query(catalogSql,[ids,printingIds,rarityIds]))).rows[0] : Object.fromEntries(Object.keys(model.columns).map(key=>[key,[]]));
+ const catalog=ids.length ? await timing('db_catalog_sql',()=>readCatalog(client,[ids,printingIds,rarityIds],loginCache)) : Object.fromEntries(Object.keys(model.columns).map(key=>[key,[]]));
  // localizations는 기존 SQL의 cid·locale 순서다. 첫 언어를 대체값으로 쓰고 요청 언어가 있으면 우선한다.
  // 빈 이름도 유효하며, 언어 행이 없을 때만 기존 LEFT JOIN과 같은 null을 유지한다.
  const names=new Map();
