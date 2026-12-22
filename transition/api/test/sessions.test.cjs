@@ -50,3 +50,23 @@ test('SDK 준비는 사용자 조회 없이 끝나며 요청별 철회 검사와
  await assert.rejects(auth.verify('Bearer synthetic'),{status:401});
  assert.deepEqual(calls,['verify','appcheck','account','verify']);
 });
+
+test('공개키 준비는 운영에서만 SDK 조회기를 사용하고 실패해도 요청별 철회 검사를 유지한다',async()=>{
+ const calls=[];
+ const sdk={verifyIdToken:async(_,check)=>{calls.push('verify');assert.equal(check,true);return {uid:'test'};}};
+ const create=environment=>createAuthentication({environment,mode:'firebase',projectId:'demo-test'},{firebaseAuth:()=>sdk});
+ await create('preview').preparePublicKeys();
+ const auth=create('production');
+ await assert.rejects(auth.preparePublicKeys(),/KEY_PREPARATION_UNAVAILABLE/);
+ assert.equal(await auth.verify('Bearer synthetic'),'test');
+ let fail=true;
+ sdk.idTokenVerifier={signatureVerifier:{keyFetcher:{async fetchPublicKeys(){
+  calls.push('keys');if(fail)throw Error('offline');return {synthetic:'unused'};
+ }}}};
+ await assert.rejects(auth.preparePublicKeys(),/offline/);
+ assert.equal(await auth.verify('Bearer synthetic'),'test');
+ fail=false;
+ assert.equal(await auth.preparePublicKeys(),undefined);
+ assert.equal(await auth.verify('Bearer synthetic'),'test');
+ assert.deepEqual(calls,['verify','keys','verify','keys','verify']);
+});

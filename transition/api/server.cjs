@@ -666,7 +666,7 @@ async function verifyMembershipWriter(writer) {
 }
 
 // 기동 시 한 번만 실행한다. 다른 작업이 실패해도 진행 중인 연결과 검증이 끝난 뒤 정리한다.
-async function prepareStartup({database,writer,packPreviewDatabase,previewInventoryDatabase,loadArtwork,prepareAuth,prepareCredential}, phases) {
+async function prepareStartup({database,writer,packPreviewDatabase,previewInventoryDatabase,loadArtwork,prepareAuth,prepareCredential,preparePublicKeys}, phases) {
   async function run(name, work) {
     const start = performance.now();
     const phase = {startMs:Math.round(start)};
@@ -689,6 +689,7 @@ async function prepareStartup({database,writer,packPreviewDatabase,previewInvent
   if(prepareAuth)checks.push(run('auth',prepareAuth));
   // 선택적 준비가 느리거나 실패해도 기동을 막지 않는다. 요청 시 SDK의 정상 인증 절차를 거친다.
   if (prepareCredential) void run('authCredential',prepareCredential).catch(()=>{});
+  if (preparePublicKeys) void run('authPublicKeys',preparePublicKeys).catch(()=>{});
   const results = await Promise.allSettled([artwork,...checks]);
   const failure = results.find(result => result.status === 'rejected');
   if (failure) throw failure.reason;
@@ -722,6 +723,8 @@ async function start() {
       prepareAuth:config.mode==='firebase'?authentication.prepare:undefined,
       prepareCredential:config.mode==='firebase' && config.environment==='production'
         ? authentication.prepareCredential : undefined,
+      preparePublicKeys:config.mode==='firebase' && config.environment==='production'
+        ? authentication.preparePublicKeys : undefined,
       database, writer, packPreviewDatabase, previewInventoryDatabase,
       loadArtwork:()=>loadArtworkAssets(config,async object=>{
         const start=performance.now();

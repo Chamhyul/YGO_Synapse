@@ -22,14 +22,44 @@ test('공개 자동완성의 연결 준비·풀 대기·SQL을 구분하고 오�
   assert.deepEqual(await repo.search('0','ko','0',5,{autocomplete:true,onTiming:()=>{throw Error('controlled logger failure');}}),first);
  }finally{await db.close();}
 });
-test('새 연결 준비는 공개 카드 한 종과 빈 UID의 읽기 전용 SQL만 실행한다',async()=>{
- const db=createDatabase(local(),1,'synapse_transition_api',{prepareCatalog:true}),prepare=db.pool.options.onConnect;let seedRows,privateQueries=0;
- db.pool.options.onConnect=async client=>{const query=client.query.bind(client);client.query=async(...args)=>{const sql=typeof args[0]==='string'?args[0]:args[0].text;assert(!/\b(insert|update|delete)\b/i.test(sql));if(/\bapp\./i.test(sql)){const state=(await query("select current_setting('synapse.uid') uid,current_setting('transaction_read_only') readonly")).rows[0];assert.equal(state.uid,'');assert.equal(state.readonly,'on');privateQueries++;}const result=await query(...args);if(/\bapp\./i.test(sql))assert.equal(result.rows.length,0);if(/select cid::text from catalog.cards order by cid/.test(sql))seedRows=result.rows.length;return result;};try{await prepare(client);}finally{client.query=query;}};
- try{const c=await db.pool.connect();assert.equal((await c.query("select nullif(current_setting('synapse.uid',true),'') uid")).rows[0].uid,null);c.release();assert.equal(seedRows,1);assert.equal(privateQueries,2);}finally{await db.close();}
+test('새 연결은 빈 UID 로그인 SQL과 소량의 공개 카드만 읽고 UID를 반납한다',async()=>{
+ const db=createDatabase(local(),1,'synapse_transition_api',{prepareCatalog:true}),prepare=db.pool.options.onConnect;
+ let seeds=0,batches=0,cache=0;
+ db.pool.options.onConnect=async client=>{
+  const query=client.query.bind(client);
+  client.query=async(sql,...args)=>{
+   assert(!/\b(insert|update|delete)\b/i.test(sql));
+   if(/\bapp\./i.test(sql)){
+    const state=(await query("select current_setting('synapse.uid') uid,current_setting('transaction_read_only') readonly")).rows[0];
+    assert.equal(state.uid,'');assert.equal(state.readonly,'on');
+    assert.match(sql,/registered_subject/);assert.doesNotMatch(sql,/join catalog.rarity_labels/);
+    batches++;
+   }
+   const result=await query(sql,...args);
+   if(/\bapp\./i.test(sql))assert.deepEqual(result.map(r=>r.rows.length),[0,0,0]);
+   if(sql.includes('catalog.cards order by cid'))seeds=result.rows.length;
+   if(sql.includes('packed.entries'))cache++;
+   return result;
+  };
+  try{await prepare(client);}finally{client.query=query;}
+ };
+ try{
+  const c=await db.pool.connect();
+  try{assert.equal((await c.query("select nullif(current_setting('synapse.uid',true),'') uid")).rows[0].uid,null);}
+  finally{c.release();}
+  assert(seeds>0&&seeds<=8);assert.equal(batches,1);assert.equal(cache,1);
+ }finally{await db.close();}
 });
 test('준비 중 빈 UID 격리가 깨지면 준비 실패로 닫고 트랜잭션을 종료한다',async()=>{
- const queries=[],repo=createRepository({}),client={query:async sql=>{queries.push(sql);return{rows:/from app.user_subjects/.test(sql)?[{registered:true}]:[]};}};
- await assert.rejects(repo.prepareLoginRead(client,'4007'),/빈 UID 격리/);assert.equal(queries.at(-1),'ROLLBACK');assert(!queries.some(sql=>sql.includes('from catalog.card_printings')));
+ for(const index of [0,1,2]){
+  const queries=[],repo=createRepository({}),client={query:async sql=>{
+   queries.push(sql);
+   if(sql.includes('registered_subject'))return [0,1,2].map(i=>({command:'SELECT',rows:i===index?[{}]:[]}));
+   return {rows:[{uid:''}]};
+  }};
+  await assert.rejects(repo.prepareLoginRead(client),/빈 UID 격리/);
+  assert.equal(queries.at(-1),'ROLLBACK');assert(!queries.some(sql=>sql.includes('join lateral')));
+ }
 });
 test('새 연결의 획득은 연결/준비/풀대기로 나누고 재사용 연결은 연결·준비를 다시 세지 않는다',async()=>{
  const db=createDatabase(local(),1,'synapse_transition_api',{prepareCatalog:true});

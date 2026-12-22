@@ -87,7 +87,7 @@ test('서버 자격 증명 준비 지연·실패는 기동을 막지 않고 오�
  const pending=new Promise((_,fail)=>{reject=fail;});
  const result=await prepareStartup({
   database:{ready:async()=>{}},loadArtwork:async()=>'ready',
-  prepareAuth:()=>{},prepareCredential:()=>pending,
+  prepareAuth:()=>{},prepareCredential:()=>pending,preparePublicKeys:()=>pending,
  },phases);
  assert.equal(result,'ready');
  assert.ok(phases.authCredential.startMs>=0);
@@ -95,6 +95,7 @@ test('서버 자격 증명 준비 지연·실패는 기동을 막지 않고 오�
  reject(Error('PRIVATE'));
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(phases.authCredential.failed,true);
+ assert.equal(phases.authPublicKeys.failed,true);
  assert.ok(phases.authCredential.durationMs>=0);
  assert.ok(!JSON.stringify(phases).includes('PRIVATE'));
 });

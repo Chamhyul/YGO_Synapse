@@ -19,9 +19,9 @@ const cachedSql=`select packed.entries,
    where cid=any($1::integer[]) and payload is not null
    having count(*)=cardinality($1::integer[])) packed`;
 
-async function readCatalog(client,params,loginCache){
+async function readCatalog(client,params,loginCache,timing){
  if(loginCache){
-  const {entries,printings,rarities}=(await client.query(cachedSql,params)).rows[0]||{};
+  const {entries,printings,rarities}=(await timing('db_catalog_cache',()=>client.query(cachedSql,params))).rows[0]||{};
   if(entries?.length===params[0].length){
    const cards=[],sources=[],localizations=[],numbers=[];
    for(const [card,images,names,counts] of entries){
@@ -38,7 +38,7 @@ async function readCatalog(client,params,loginCache){
   }
  }
  // 누락·갱신 대기 중에는 기존 SQL로 한 번에 완전한 결과를 얻는다.
- return (await client.query(catalogSql,params)).rows[0];
+ return (await timing(loginCache?'db_catalog_fallback':'db_catalog_live',()=>client.query(catalogSql,params))).rows[0];
 }
 const nameColumn=model.columns.cards.indexOf('name');
 // 로그인 응답의 기존 항목 형식과 순서를 유지한다. 화면 언어와 무관하게
@@ -64,7 +64,7 @@ function restoreItems(items,catalog){
 }
 async function projectLogin(client,data,locale,{timing=(_name,work)=>work(),loginCache=false,compactItems=false}={}){
  const ids=[...new Set(data.items.map(i=>i.cid).filter(Boolean))],printingIds=[...new Set(data.items.map(i=>i.printingId).filter(Boolean))],rarityIds=[...new Set(data.items.map(i=>i.rarityId).filter(Boolean))];
- const catalog=ids.length ? await timing('db_catalog_sql',()=>readCatalog(client,[ids,printingIds,rarityIds],loginCache)) : Object.fromEntries(Object.keys(model.columns).map(key=>[key,[]]));
+ const catalog=ids.length ? await timing('db_catalog_sql',()=>readCatalog(client,[ids,printingIds,rarityIds],loginCache,timing)) : Object.fromEntries(Object.keys(model.columns).map(key=>[key,[]]));
  // localizations는 기존 SQL의 cid·locale 순서다. 첫 언어를 대체값으로 쓰고 요청 언어가 있으면 우선한다.
  // 빈 이름도 유효하며, 언어 행이 없을 때만 기존 LEFT JOIN과 같은 null을 유지한다.
  const names=new Map();

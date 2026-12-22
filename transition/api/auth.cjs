@@ -45,6 +45,13 @@ function createAuthentication(config, {
   async function prepareCredential() {
     await getApp().options.credential.getAccessToken();
   }
+  // Admin 13.7.0 비공개 경로는 준비에만 사용한다. 공개키 수명·갱신·검증은 SDK가 관리한다.
+  async function preparePublicKeys() {
+    if (config.mode !== 'firebase' || config.environment !== 'production') return;
+    const fetcher = firebaseAuth(getApp()).idTokenVerifier?.signatureVerifier?.keyFetcher;
+    if (typeof fetcher?.fetchPublicKeys !== 'function') throw Error('KEY_PREPARATION_UNAVAILABLE');
+    await fetcher.fetchPublicKeys();
+  }
   async function verifyAppCheck(token) {
     if (config.mode === 'demo') return;
     if (!token) throw Object.assign(Error('APPCHECK_REQUIRED'), { status: 401 });
@@ -114,6 +121,6 @@ function createAuthentication(config, {
     ? require('../../functions/services/supabaseMembershipClaimsDispatch').createMembershipClaimsEnqueue(
       () => require('firebase-admin/functions').getFunctions(getApp()), config)
     : undefined;
-  return { prepare, prepareCredential, createDemoSession, verify, verifyAppCheck, currentAccount, prepareMembershipAccount, enqueueMembershipClaims };
+  return { prepare, prepareCredential, preparePublicKeys, createDemoSession, verify, verifyAppCheck, currentAccount, prepareMembershipAccount, enqueueMembershipClaims };
 }
 module.exports = { createAuthentication };

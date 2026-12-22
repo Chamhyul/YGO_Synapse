@@ -15,11 +15,7 @@ function createDatabase(connectionString, max = 4, expectedRole = 'synapse_trans
     try {
     // 실제 사용자 행을 읽지 않고 새 PostgreSQL 세션의 로그인·RLS 계획 정보를 준비한다.
     if(prepareCatalog){
-      // 공개 카드 한 종으로 같은 조회 계획·변환 경로만 준비한다. 전체 묶음의 선조회는 새 연결마다 반복하지 않는다.
-      const {rows}=await client.query('select cid::text from catalog.cards order by cid limit 1');
-      if(rows.length){
-        await require('./repository.cjs').createRepository({}).prepareLoginRead(client,rows[0].cid);
-      }
+      await require('./repository.cjs').createRepository({}).prepareLoginRead(client);
     }
     if(prepareMembership)await client.query('select provider,status,level_name,provider_account_id from app.user_memberships limit 0');
     } finally {if(preparation)preparation.prepareEnd=performance.now();}

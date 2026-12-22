@@ -121,9 +121,14 @@ test('새 카드와 번호·이미지·발매 상태 변경 및 실패 후 재�
   assert.equal(await count(),2);
   await c.query('rollback to failed_build');
   assert.equal(await count(),2);
-  const check=async()=>{
+  const check=async(fallback=false)=>{
    const data={items:[{cid:'-94991'},{cid:'1000771'}, {cid:String(firstCardCid)}]};
-   const direct=await projectLogin(c,data,'ko'),cache=await projectLogin(c,data,'ko',{loginCache:true});
+   const phases=[],timing=(name,work)=>{phases.push(name);return work();};
+   const direct=await projectLogin(c,data,'ko',{timing});
+   assert.deepEqual(phases,['db_catalog_sql','db_catalog_live']);
+   phases.length=0;
+   const cache=await projectLogin(c,data,'ko',{loginCache:true,timing});
+   assert.deepEqual(phases,['db_catalog_sql','db_catalog_cache',...(fallback?['db_catalog_fallback']:[])]);
    assert.deepEqual(cache,direct);
   };
   await check();
@@ -135,6 +140,7 @@ test('새 카드와 번호·이미지·발매 상태 변경 및 실패 후 재�
    "delete from catalog.card_localizations where cid=$1"
   ]){
    await c.query(sql,[firstCardCid]);
+   await check(true);
    assert.equal(await count(),1);
    await check();
   }

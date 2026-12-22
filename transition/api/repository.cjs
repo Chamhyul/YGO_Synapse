@@ -80,6 +80,9 @@ const loginItemsSql=`select i.id,i.variant_id::text as "variantId",v.rarity_id::
   left join catalog.printing_variants v on v.id=i.variant_id
   left join catalog.card_printings p on p.id=v.printing_id`;
 const loginReadQueries=require('./login-read.cjs').createLoginReadQueries(loginStateSql,loginItemsSql);
+// 가입 조건 때문에 보유 조회가 생략되어도 RLS 누출 여부는 별도로 검사한다.
+const prepareLoginSql = [...loginReadQueries.map(sql=>sql.replace(/\$1\b/g,"''")),
+  'select 1 from app.inventory_items limit 1'].join(';\n');
 function createRepository(db) {
   const sheetImports = new Map();
   async function accountState(client, uid) {
@@ -270,17 +273,24 @@ function createRepository(db) {
       // 같은 UID·RLS·스냅샷 안에서 연결을 늘리지 않고 조회 왕복을 줄인다.
       return (await timing('db_state_sql',()=>client.query(bootstrapStateSql,[uid]))).rows[0];
   }
-  async function prepareLoginRead(client,cid) {
-    // 빈 UID는 user_subjects의 길이 제약상 존재할 수 없다. RLS는 그대로 적용한다.
+  async function prepareLoginRead(client) {
+    // 실제 로그인 SQL을 고정된 빈 UID로만 준비한다. 개인 행이 하나라도 보이면 연결을 거부한다.
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     try {
-      await client.query("select set_config('synapse.uid', '', true)");
-      if(await readBootstrapState(client,'')||(await items(client)).length)throw Error('DB 준비에서 빈 UID 격리가 유지되지 않았습니다.');
-      const {rows}=await client.query(`select p.cid::text,p.id::text as "printingId",v.rarity_id::text as "rarityId"
-        from catalog.card_printings p left join catalog.printing_variants v on v.printing_id=p.id
-        where p.cid=$1 order by p.id,v.id limit 1`,[cid]);
-      const prepared=await require('./login-view.cjs').projectLogin(client,{items:rows.length?rows:[{cid}],locations:[]},'ko');
-      JSON.stringify(prepared.catalog);
+      const scope = await client.query(`select set_config('synapse.uid', '', true) as uid,
+        coalesce(has_table_privilege(to_regclass('catalog.login_cards_v1'),'SELECT'),false) as cached`);
+      if (scope.rows[0]?.uid !== '') throw Error('DB 준비에서 빈 UID 격리가 유지되지 않았습니다.');
+      const result = await client.query(prepareLoginSql);
+      if (!Array.isArray(result) || result.length !== 3 || result.some(r=>r.command!=='SELECT'||r.rows.length)) {
+        throw Error('DB 준비에서 빈 UID 격리가 유지되지 않았습니다.');
+      }
+      // 소량의 공개 카드만 사용한다. 캐시가 없거나 갱신 대기 중이면 로그인과 동일하게 원본으로 대체한다.
+      const {rows}=await client.query(`select c.cid::text, sample.id::text as "printingId",sample.rarity_id::text as "rarityId"
+        from (select cid from catalog.cards order by cid limit 8) c
+        left join lateral (select p.id,v.rarity_id from catalog.card_printings p
+          left join catalog.printing_variants v on v.printing_id=p.id
+          where p.cid=c.cid order by p.id,v.id limit 1) sample on true`);
+      if(rows.length)await require('./login-view.cjs').projectLogin(client,{items:rows,locations:[]},'ko',{loginCache:scope.rows[0].cached});
     } finally {await client.query('ROLLBACK');}
   }
   async function readBootstrap(client,uid,timing=(_name,work)=>work()) {

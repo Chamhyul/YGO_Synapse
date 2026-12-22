@@ -57,7 +57,7 @@ async function request(mode,count,locale){
  return new Promise((resolve,reject)=>{const req=http.request({hostname:'127.0.0.1',port:system.app.server.address().port,path:route,headers:{Authorization:'Bearer '+uid,'X-Firebase-AppCheck':'synthetic-proof','Accept-Encoding':'gzip'}},res=>{
   const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>{const wire=Buffer.concat(chunks),raw=res.headers['content-encoding']==='gzip'?gunzipSync(wire):wire;
    const phases=Object.fromEntries((res.headers['server-timing']||'').split(',').map(pair=>pair.trim().split(';dur=')));
-   resolve({readMs:Number(phases.db_read_batch),inventoryMs:Number(phases.inventory_read),status:res.statusCode,body:JSON.parse(raw),wireBytes:wire.length,decodedBytes:raw.length});});});req.on('error',reject);req.end();});
+   resolve({catalogMs:Number(phases.db_catalog_sql||0),readMs:Number(phases.db_read_batch),inventoryMs:Number(phases.inventory_read),status:res.statusCode,body:JSON.parse(raw),wireBytes:wire.length,decodedBytes:raw.length});});});req.on('error',reject);req.end();});
 }
 async function load(mode,count,delay=0,locale='ko'){
  const m=systems[mode].measurement;m.calls=0;m.delay=delay;m.active=true;
@@ -77,20 +77,23 @@ async function finish(){
   for(const session of sessions)for(const delay of delays)for(const count of users.keys()){
    await load('before',count,delay);await load('after',count,delay);
    for(let round=0;round<7;round++)for(const mode of round%2?['after','before']:['before','after']){
+    let prepareMs=0;
     if(session==='first'){
      // 운영과 같은 공개 카드 준비까지 끝낸 새 연결에서 첫 개인 조회만 잰다.
      const pool=systems[mode].db.pool;
      (await pool.connect()).release(true);
+     const start=performance.now();
      (await pool.connect()).release();
+     prepareMs=performance.now()-start;
     }
     const {body,...r}=await load(mode,count,delay);
     if(compact)assert.equal(r.calls,count?4:3);
-    records.push({...r,round,session});
+    records.push({...r,round,session,prepareMs});
    }
   }
   const summary=[];for(const session of sessions)for(const delay of delays)for(const count of users.keys())for(const mode of ['before','after']){
    const rows=records.filter(r=>r.session===session&&r.mode===mode&&r.count===count&&r.delay===delay);assert(rows.every(r=>r.calls===rows[0].calls));
-   summary.push({session,mode,count,injectedDelayPerQueryMs:delay,medianHttpMs:median(rows.map(r=>r.ms)),medianReadMs:median(rows.map(r=>r.readMs)),medianInventoryMs:median(rows.map(r=>r.inventoryMs)),dbQuerySubmissions:rows[0].calls,wireBytes:rows[0].wireBytes,decodedBytes:rows[0].decodedBytes});
+   summary.push({session,mode,count,injectedDelayPerQueryMs:delay,medianPrepareMs:median(rows.map(r=>r.prepareMs)),medianCatalogMs:median(rows.map(r=>r.catalogMs)),medianHttpMs:median(rows.map(r=>r.ms)),medianReadMs:median(rows.map(r=>r.readMs)),medianInventoryMs:median(rows.map(r=>r.inventoryMs)),dbQuerySubmissions:rows[0].calls,wireBytes:rows[0].wireBytes,decodedBytes:rows[0].decodedBytes});
   }
   const result={method:'isolated Docker PostgreSQL17; actual restricted UID/RLS and HTTP gzip; exact task-start modules vs candidate; synthetic0/1/64/1000-card accounts;40 whole response/order/byte comparisons; warmup plus7 alternating pairs; measured DB client.query submissions, not server SQL statement count; delay0 is local actual transport, delay5 adds synthetic5ms before each query and is not production RTT; identity/AppCheck provider exchanges synthetic and not timed',equal:true,equalCases,summary,records};
   recordFile('roundtrip-benchmark.json',result);console.log(JSON.stringify({equal:true,equalCases,summary}));

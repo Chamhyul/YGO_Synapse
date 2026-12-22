@@ -6,7 +6,7 @@
         'response_json', 'inventory_catalog', 'catalog_index', 'catalog_names', 'catalog_packs', 'catalog_rarities', 'catalog_metadata', 'inventory_receive', 'snapshot', 'registration_gate', 'user_data', 'claims_token', 'render', 'ui_ready_wait']);
     const operations = new Set(['login', 'getRegistrationStatus', 'getUserData']);
     const serverStages=new Set(['api','identity','appcheck','inventory_read','membership_read','auth_account','login_catalog','catalog_read','catalog_connect','catalog_base','catalog_detail_sql','catalog_shape','json','compression',
-        'identity_keys','identity_lookup_new','identity_lookup_reused','db_acquire','db_connect','db_prepare','db_pool_wait','db_begin','db_uid','db_state_sql','db_items_sql','db_catalog_sql','db_commit','db_rollback','db_read_batch',
+        'identity_keys','identity_lookup_new','identity_lookup_reused','db_acquire','db_connect','db_prepare','db_pool_wait','db_begin','db_uid','db_state_sql','db_items_sql','db_catalog_sql','db_catalog_cache','db_catalog_fallback','db_catalog_live','db_commit','db_rollback','db_read_batch',
         'membership_db_acquire','membership_db_connect','membership_db_prepare','membership_db_pool_wait','membership_db_begin','membership_db_uid','membership_db_sql','membership_db_commit','membership_db_rollback','membership_db_read_batch']);
     const outcomes = new Set(['ready', 'failed', 'signup_required', 'superseded', 'signed_out']);
     let active, pendingPopup, recentPopup;
