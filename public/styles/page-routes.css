@@ -1,0 +1,167 @@
+/* 주소 해석·번역 전의 홈과 원문은 표시하지 않는다. */
+html[data-recheck-session] body, html[data-entering] body { opacity: 0 !important; pointer-events: none; }
+html[data-entering]:active-view-transition body { opacity: 1 !important; }
+html[data-entering]::view-transition-group(*),
+html[data-entering]::view-transition-image-pair(*),
+html[data-entering]::view-transition-new(*),
+html[data-entering]::view-transition-old(*) { animation-play-state: paused !important; }
+html[data-entering]::view-transition-new(*) { visibility: hidden; }
+html[data-entering]::view-transition-old(root) { opacity: 1; }
+html[data-instant] body, html[data-instant] body * {
+  transition: none !important;
+}
+html[data-instant] body, html[data-instant] body :not([data-nav-motion]) {
+  animation: none !important;
+}
+/* 처음 열기 전의 내부 콘텐츠만 배치에서 제외한다. 바깥 그리드와 퇴장 중인 화면은 유지한다. */
+html[data-document-pages] #app-page-stack > .content-section[inert]:not([data-visited], .home-first-paint #app-page-home) > .page-transition-inner {
+  display: none;
+}
+a.app-navi-item { text-decoration: none; box-sizing: border-box; }
+a.app-navi-item--mobile { align-items: center; justify-content: center; }
+@view-transition { navigation: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  #app-page-stack { view-transition-name: page-body; }
+  /* PC의 세로 위치는 검색창, 높이는 본문의 펼침 속도에 맞춘다. */
+  html[data-body-motion]::view-transition-group(page-body) {
+    animation-name: page-height, page-position;
+    animation-duration: var(--body-duration, 400ms), 400ms;
+    animation-timing-function: cubic-bezier(.4, 0, .2, 1), cubic-bezier(.25, .8, .25, 1);
+  }
+  html[data-detail] { --body-duration: 300ms; }
+  html:not([data-entering]) .app-navi-item[data-nav-motion] {
+    animation: nav-color var(--transition-color-duration) ease;
+  }
+  .app-navi-item[data-nav-motion="out"] {
+    --nav-start-text: var(--color-selected-text);
+  }
+  .app-navi-item--sidebar[data-nav-motion="out"] {
+    --nav-start-bg: var(--color-selected-bg);
+  }
+  /* 본문 아래 여백만 조정해 짧은 화면에서는 푸터의 기존 자동 여백을 유지한다. */
+  html[data-footer-motion] .app-page-content {
+    margin-bottom: var(--page-footer-offset, 0px);
+    transition: none;
+  }
+  /* 고정 메뉴가 본문 캡처에 가려지지 않도록 별도 층에서 한 번만 그린다. */
+  html.is-mobile-device .app-mobile-dock { view-transition-name: page-dock; }
+  ::view-transition-group(page-dock) { z-index: 3; }
+  ::view-transition-old(page-dock), ::view-transition-new(page-dock) { animation: none; }
+  html:not([data-entering])::view-transition-old(page-dock) { opacity: 0; }
+  /* 심볼은 정사각형을 유지하고 글자는 고정 크기로 이동한다. */
+  html:not(.is-mobile-device) #app-search-masthead .synapse-mark { view-transition-name: page-mark; }
+  html:not(.is-mobile-device) #app-search-masthead .synapse-text-logo { view-transition-name: page-wordmark; }
+  /* 바깥 여백은 문서 전환이 맡고 내부 검색 행은 실제 너비로 배치한다. */
+  html:not(.is-mobile-device) #app-search-masthead { view-transition-name: page-search; }
+  ::view-transition-group(page-search) { z-index: 1; }
+  ::view-transition-old(page-search), ::view-transition-new(page-search) {
+    animation: none;
+    object-fit: none;
+    object-position: center top;
+  }
+  html:not([data-entering])::view-transition-old(page-search) { opacity: 0; }
+  /* 준비 중에는 이전 화면을 유지하고 본문 전환과 같은 프레임에 시작한다. */
+  html[data-search-motion]:not([data-entering]) body #app-search-masthead .search-box {
+    animation: search-placement 400ms cubic-bezier(.25, .8, .25, 1) !important;
+  }
+  html[data-search-motion]:not([data-entering]) body #app-search-masthead .search-header-row {
+    animation: search-help 300ms ease !important;
+  }
+  html[data-search-motion="expand"] .search-box {
+    --search-start-x: var(--search-compact-x);
+    --search-start-y: var(--search-compact-y);
+    --search-start-opacity: 0;
+  }
+  html[data-search-motion="compact"] .search-box {
+    --search-start-x: var(--search-home-x);
+    --search-start-y: var(--search-home-y);
+    --search-start-opacity: 1;
+  }
+  html.is-mobile-device #app-search-masthead { view-transition-name: page-mobile; }
+  ::view-transition-group(*) {
+    animation-duration: 400ms;
+    animation-timing-function: cubic-bezier(.4, 0, .2, 1);
+  }
+  ::view-transition-group(page-mark), ::view-transition-group(page-wordmark),
+  ::view-transition-group(page-search) {
+    animation-timing-function: cubic-bezier(.25, .8, .25, 1);
+  }
+  /* 기존 로고와 같이 검색창 위에 두고, 동일한 심볼은 한 번만 그린다. */
+  ::view-transition-group(page-mark), ::view-transition-group(page-wordmark) { z-index: 2; }
+  ::view-transition-old(page-mark), ::view-transition-new(page-mark) { animation: none; }
+  html:not([data-entering])::view-transition-old(page-mark) { opacity: 0; }
+  ::view-transition-old(page-wordmark), ::view-transition-new(page-wordmark) {
+    animation: none;
+    opacity: 0;
+  }
+  html:has(body.mode-compact)::view-transition-old(page-wordmark) {
+    animation: logo-text-out 180ms ease both;
+  }
+  html:not(:has(body.mode-compact))::view-transition-new(page-wordmark) {
+    animation: logo-text-in 180ms ease 130ms both;
+  }
+  html[data-detail]:not([data-body-motion])::view-transition-group(page-body) { animation-duration: var(--body-duration); }
+  ::view-transition-old(root) { animation: none; opacity: 0; }
+  ::view-transition-new(root) { animation: none; }
+  /* 원래 그리드의 순서대로 위에는 새 본문, 아래에는 남은 이전 본문을 그린다.
+     그룹 높이는 브라우저가 이전 높이에서 다음 높이까지 보간한다. */
+  ::view-transition-group(page-body) { overflow: clip; }
+  ::view-transition-old(page-body), ::view-transition-new(page-body),
+  ::view-transition-old(page-mobile), ::view-transition-new(page-mobile) {
+    object-fit: none;
+    object-position: center top;
+    animation-name: page-unfold;
+    animation-duration: inherit;
+    animation-timing-function: inherit;
+    animation-fill-mode: both;
+  }
+  ::view-transition-old(page-body) { animation-name: page-fold-down; }
+  /* 퇴장도 진입과 같은 시간 곡선으로 높이와 불투명도를 줄인다. */
+  ::view-transition-old(page-mobile) { animation-name: mobile-logo-out; }
+}
+@keyframes page-position {
+  from { transform: var(--body-start-position); }
+}
+@keyframes page-height {
+  from { height: var(--body-start-height); }
+}
+@keyframes nav-color {
+  from {
+    color: var(--nav-start-text, var(--color-text));
+    background-color: var(--nav-start-bg, var(--color-bg));
+  }
+}
+@keyframes mobile-logo-out {
+  from { clip-path: inset(0); opacity: 1; }
+  to { clip-path: inset(0 0 100%); opacity: 0; }
+}
+
+@keyframes page-unfold {
+  from { clip-path: inset(0 0 100%); opacity: 0; }
+  to { clip-path: inset(0); opacity: 1; }
+}
+
+@keyframes page-fold-down {
+  from { transform: translateY(0); opacity: 1; }
+  to { transform: translateY(var(--page-incoming-height, 0px)); opacity: 0; }
+}
+
+@keyframes logo-text-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes logo-text-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes search-placement {
+  from {
+    top: var(--search-start-y);
+    left: var(--search-start-x);
+    width: calc(100% - var(--search-start-x) - var(--search-end-gap));
+  }
+}
+@keyframes search-help {
+  from { opacity: var(--search-start-opacity); }
+}

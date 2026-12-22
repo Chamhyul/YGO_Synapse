@@ -35,7 +35,8 @@ function membershipHtml(provider) {
   ${youtube}\n${discord}
   setDiscordMembershipHeader=phase=>{document.querySelector('#phase').textContent=phase;};
   ${provider === 'discord' ? `
-    const root=window,productionHost=false;
+    const root=window,productionHost=false,portfolioDemo=false;
+    const store={root:{session:{epoch:1}}};
     const state={firebaseUser:user,membershipProviders:['discord']};
     const getRegistrationAppCheck=async()=> 'synthetic-app-check',awaitApiPreparation=promise=>promise;
     ${membershipRequest}

@@ -92,6 +92,12 @@ html.is-mobile-device .app-main-shell {
 }
 
 .search-box {
+  /* 같은 문서와 문서 간 이동에서 공통으로 사용하는 검색 영역의 양 끝 배치 */
+  --search-home-x: 10px;
+  --search-home-y: 130px;
+  --search-compact-x: 62px;
+  --search-compact-y: 22px;
+  --search-end-gap: 10px;
   position: absolute;
   padding: 0;
   background: transparent;
@@ -101,9 +107,9 @@ html.is-mobile-device .app-main-shell {
   align-items: center;
   z-index: 1;
   margin: 0;
-  top: 130px;
-  left: 10px;
-  width: calc(100% - 20px);
+  top: var(--search-home-y);
+  left: var(--search-home-x);
+  width: calc(100% - var(--search-home-x) - var(--search-end-gap));
   transition: all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), var(--transition-colors);
   will-change: top, left, width;
 }
@@ -132,9 +138,9 @@ html:not(.is-mobile-device) body.mode-compact .app-title-container {
 }
 
 body.mode-compact .search-box {
-  top: 22px;
-  left: 62px;
-  width: calc(100% - 72px);
+  top: var(--search-compact-y);
+  left: var(--search-compact-x);
+  width: calc(100% - var(--search-compact-x) - var(--search-end-gap));
   align-items: flex-start;
 }
 
@@ -460,8 +466,8 @@ html.modal-open.last-sheet-closing:not(.nav-hidden) .app-mobile-dock {
   }
 }
 
-/* 기존 광고는 검색 오버레이 뒤에 있었다. 공통 셸 안에서도 검색을 가리지 않는다. */
-html:has(#mobile-search-overlay.active) .mobile-ad-anchor {
+/* 검색이 닫히는 동안에도 광고가 먼저 조작되지 않도록 한다. */
+html:has(#mobile-search-overlay:not([hidden])) .mobile-ad-anchor {
   display: none;
 }
 

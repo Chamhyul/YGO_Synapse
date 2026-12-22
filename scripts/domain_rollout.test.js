@@ -27,7 +27,13 @@ test('대표 주소 전환은 게시 사본의 SEO와 랜딩 링크에만 적용
         assert.ok(data['@graph'].some(item=>item['@type']==='WebPage' && item.url===primary+prefix));
     }
     assert.ok(output['index.html'].includes("'ygo-synapse.web.app'"));
-    assert.ok(output['landing/landing.js'].includes(primary+'$'+'{hash}'));
+    // 소개 페이지의 내부 링크는 접속한 원본과 검증 포트를 유지한다.
+    const landing = read('landing/landing.js');
+    for (const route of ['/manage?tab=', '/inventory?view=']) {
+        assert.ok(landing.includes("'" + route));
+        assert.ok(output['landing/index.html'].includes('href="' + route));
+    }
+    assert.ok(!landing.includes(legacy));
     assert.ok(output['robots.txt'].includes('Sitemap: '+primary+'sitemap.xml'));
     assert.equal(output['sitemap.xml'].split('<loc>'+primary).length-1,4);
     assert.throws(()=>primaryContent('backend/supabase.js',legacy));

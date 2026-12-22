@@ -438,7 +438,7 @@ test('스크롤 시 열린 팝업의 앵커를 다시 따라가고 제거된 팝
   assert.equal(panel.style.top, '78px');
 });
 
-function sizeFixture({ reduced = false, popup = false } = {}) {
+function sizeFixture({ reduced = false, popup = false, entering = false } = {}) {
   let mutationCallback, resizeCallback;
   const observed = new Set();
   const animations = [];
@@ -465,15 +465,31 @@ function sizeFixture({ reduced = false, popup = false } = {}) {
   const window = {
     innerHeight: 800, matchMedia: () => ({ matches: reduced }), addEventListener() {},
     ResizeObserver: class { constructor(callback) { resizeCallback = callback; } observe(el) { observed.add(el); } unobserve(el) { observed.delete(el); } },
-    MutationObserver: class { constructor(callback) { mutationCallback = callback; } observe() {} },
+    MutationObserver: class { constructor(callback) { mutationCallback = callback; } observe() {} disconnect() {} },
   };
-  const document = { documentElement: { style: { setProperty() {} } }, querySelectorAll: () => [panel], addEventListener() {} };
+  const document = { documentElement: { style: { setProperty() {} }, hasAttribute: name => entering && name === 'data-entering' }, querySelectorAll: () => [panel], addEventListener() {} };
   vm.runInNewContext(source, { window, document, setTimeout, clearTimeout });
   const change = height => { panel.height = height; mutationCallback([{ type: 'childList', target: body, addedNodes: [] }]); };
   const resize = () => resizeCallback([{ target: panel }]);
   const flush = async () => { animations.at(-1)?.finish(); await Promise.resolve(); await Promise.resolve(); };
-  return { panel, animations, change, resize, flush, observed, mutationCallback, api:window.AppOverlays };
+  return { panel, animations, change, resize, flush, observed, mutationCallback, api:window.AppOverlays,
+    ready() { entering = false; mutationCallback([]); } };
 }
+
+test('진입 중 패널 변경을 합치고 확정된 높이부터 기존 전환을 시작한다', async () => {
+  const f = sizeFixture({ entering: true });
+  f.change(510);
+  f.change(560);
+  assert.equal(f.observed.size, 0);
+  f.ready();
+  assert.ok(f.observed.has(f.panel));
+  assert.equal(f.animations.length, 0);
+  f.change(600);
+  assert.equal(f.animations[0].frames[0].height, '560px');
+  assert.equal(f.animations[0].frames[1].height, '600px');
+  assert.equal(f.animations[0].options.duration, 200);
+  await f.flush();
+});
 
 test('수량 휠 내부 변경은 측정을 건너뛰고 패널 자체의 크기 변경은 감지한다', () => {
   const f = sizeFixture();

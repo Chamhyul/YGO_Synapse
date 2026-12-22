@@ -78,7 +78,7 @@ hero.addEventListener('pointercancel', resetTilt);
 window.addEventListener('blur', resetTilt);
 tiltEnabled.addEventListener('change', resetTilt);
 
-const destinations = { add: ['등록', '#add'], move: ['이동', '#move'], discard: ['제거', '#discard'], location: ['위치', '#location'] };
+const destinations = { add: '등록', move: '이동', discard: '제거', location: '위치' };
 const radios = [...document.querySelectorAll('#preview-manage-top-segment input')];
 const panels = [...document.querySelectorAll('[data-manage-panel]')];
 const openMode = document.querySelector('.landing-open-mode');
@@ -86,8 +86,8 @@ radios.forEach(radio => {
   radio.setAttribute('aria-controls', `preview-${radio.value}-panel`);
   radio.addEventListener('change', () => {
     panels.forEach(panel => { panel.hidden = panel.dataset.managePanel !== radio.value; });
-    const [label, hash] = destinations[radio.value];
-    openMode.href = `https://ygo-synapse.web.app/${hash}`;
+    const label = destinations[radio.value];
+    openMode.href = '/manage?tab=' + radio.value;
     openMode.firstChild.textContent = landingMsg`${globalThis.YgoI18n?.label?.(label) ?? label} 화면 열기` + ' ';
   });
 });
@@ -98,7 +98,7 @@ function showInventory(mode) {
   inventoryTabs.forEach(tab => {
     document.getElementById(tab.value).hidden = tab.value !== mode;
   });
-  inventoryLink.hash = 'inventory/' + mode;
+  inventoryLink.href = '/inventory?view=' + mode;
 }
 inventoryTabs.forEach(tab => {
   tab.setAttribute('aria-controls', tab.value);

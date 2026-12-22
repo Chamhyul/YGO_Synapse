@@ -332,7 +332,7 @@ input.search-input--mobile[type]:not(.browser-default) {
   --mobile-search-toolbar-gap: 12px;
   --mobile-search-back-width: 28px;
   --mobile-search-text-inset: 1.14rem;
-  /* 헤더(950) 위, 내비게이션(1100) 아래 */
+  /* 공통 입력 셸의 기본 위치 */
   z-index: 1050;
   opacity: 0;
   pointer-events: none;
@@ -355,12 +355,14 @@ input.search-input--mobile[type]:not(.browser-default) {
   z-index: -1;
 }
 
-/* 메인 검색만 하단 내비게이션이 보이는 동안 목록 아래에 자리를 남긴다. */
-html:not(.nav-hidden) #mobile-search-overlay::after {
-  content: "";
-  flex: 0 0 calc(var(--navi-mobile-height) + env(safe-area-inset-bottom, 0px));
-  background-color: var(--surface-001);
-  pointer-events: none;
+/* 전역 검색만 고정 메뉴(1100) 위에서 화면 전체를 덮는다. */
+html.is-mobile-device :where(#synapse-app) #mobile-search-overlay {
+  z-index: 1200;
+}
+
+html.is-mobile-device :where(#synapse-app) #mobile-custom-dropdown {
+  box-sizing: border-box;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 #mobile-sheet-input-overlay .search-input--mobile { --search-input-padding-start: 1.14rem; }

@@ -170,5 +170,11 @@
         modal.querySelector('input[value="summary"]').checked = !detail;
         modal.querySelector('input[value="detail"]').checked = detail;
     }
-    return { reconcile, summarize, reasonText, present, render, setView };
+    function clear(modal) {
+        pendingDetails.delete(modal);
+        for (const node of modal.querySelectorAll('.ui-result-list, [data-result-detail] tbody, [data-result-status], [data-result-rest], [data-result-notice]')) {
+            node.replaceChildren();
+        }
+    }
+    return { reconcile, summarize, reasonText, present, render, setView, clear };
 });

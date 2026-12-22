@@ -225,7 +225,7 @@ for (const mobile of [false,true]) {
                 if (patch.onboarding) { patches.push(patch.onboarding); await hold; }
                 return route.fulfill({json:{success:true,preferences:patch}});
             }
-            const file=path.join(root,url.pathname==='/'?'index.html':url.pathname);
+            const file=path.join(root,['/', '/manage'].includes(url.pathname)?'index.html':url.pathname);
             return file.startsWith(root+path.sep) && fs.statSync(file,{throwIfNoEntry:false})?.isFile()
                 ? route.fulfill({path:file}) : route.abort();
         });
@@ -255,8 +255,9 @@ for (const mobile of [false,true]) {
         await finish();
         assert.ok(await page.locator('#manage-location-login').isVisible());
         assert.deepEqual(Object.keys(await read()).sort(),['home','location']);
+        assert.equal(page.url(), 'https://localhost/manage?tab=location');
         await page.reload();
-        await page.waitForFunction(()=>window.isAuthInitialized);
+        await page.waitForFunction(()=>window.isAuthInitialized && UIStore.mode === 'location');
         const saving = page.waitForRequest(r=>r.url().endsWith('/preferences') && r.postDataJSON()?.onboarding);
         await page.evaluate(()=>testLogin());
         try {

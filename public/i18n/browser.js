@@ -46,7 +46,7 @@ globalThis.YgoI18n = (() => {
                 }
                 if (node.matches('template:not([data-unconnected-service], [data-i18n-on-clone])')) visit(node.content);
             }
-            for (const child of node.childNodes) visit(child);
+            for (let child = node.firstChild; child; child = child.nextSibling) visit(child);
         }
         visit(root);
         return () => bindings.forEach(apply => apply());
@@ -54,7 +54,8 @@ globalThis.YgoI18n = (() => {
     const renderMarkup = bindMarkup(document);
 
     function load(locale, group) {
-        const path = '/i18n/messages/' + locale + '/' + group + '.json?v=8';
+        const path = globalThis.PageRoutes?.messagePath(locale, group) ??
+            '/i18n/messages/' + locale + '/' + group + '.json?v=8';
         if (!cache.has(path)) {
             const pending = fetch(path, { signal: AbortSignal.timeout(10000) }).then(response => {
                 if (!response.ok) throw new Error(path);
@@ -132,7 +133,9 @@ globalThis.YgoI18n = (() => {
             }
             for (const attr of attributes) {
                 const key = node.getAttribute('data-i18n-' + attr);
-                if (key) node.setAttribute(attr, current.t(key));
+                if (!key) continue;
+                const value = current.t(key);
+                if (node.getAttribute(attr) !== value) node.setAttribute(attr, value);
             }
         }
         for (const node of document.querySelectorAll('[data-i18n-number]')) {

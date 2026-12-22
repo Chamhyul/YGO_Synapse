@@ -112,12 +112,12 @@
     const type = row?.type || 'auto';
     const cid = /^-?[1-9]\d{0,9}$/.test(row?.cid) && Number(row.cid) >= -2147483648 && Number(row.cid) <= 2147483647
       ? String(row.cid) : undefined;
-    const params = target && cid ? { cid, ...(type === 'number' && { code: keyword }) }
-      : target ? { [type === 'number' ? 'code' : 'target']: keyword } : { q: keyword };
+    const params = target && cid ? { cid, ...(type === 'number' && { number: keyword }) }
+      : target ? { [type === 'number' ? 'number' : 'target']: keyword } : { q: keyword };
     const record = { keyword, searchType: type, isTarget: Boolean(target), cid, cardType: row?.cardType };
     saveRecent([record, ...recent().filter(r => r.keyword !== keyword)]);
     window.YgoCardSuggestionIndex?.recordSearch(keyword);
-    window.open('/#search?' + new URLSearchParams(params), '_blank', 'noopener,noreferrer');
+    window.open('/search?' + new URLSearchParams(params), '_blank', 'noopener,noreferrer');
   }
 
   function span(parent, classes, text) {
@@ -345,6 +345,6 @@
   });
   for (const button of [camera, byId('mobile-photo-search-btn')]) {
     button.addEventListener('mousedown', event => event.preventDefault());
-    button.addEventListener('click', () => window.open('/#search?photo=1', '_blank', 'noopener,noreferrer'));
+    button.addEventListener('click', () => window.open('/search?photo=1', '_blank', 'noopener,noreferrer'));
   }
 })();

@@ -24,6 +24,8 @@ async function openPublicApp(page, onRequest = () => {}) {
         }
         return route.fulfill({ path: file });
     });
+    // 아래 접근성 이름과 레이아웃은 한국어 UI를 기준으로 검사한다.
+    await page.addInitScript(() => localStorage.setItem('yugioh_region_setting', 'ko'));
     await page.goto(origin);
     await page.waitForFunction(() => window.isAuthInitialized && !document.body.classList.contains('no-transition'), undefined, { timeout: 5000 });
 }

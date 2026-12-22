@@ -912,7 +912,7 @@
     function syncRoute(animate) {
         const hash = window.location.hash;
         const next = locations.find(place => detailHash(place) === hash);
-        if (!next && hash.startsWith('#location/')) history.replaceState(null, '', '#location');
+        if (!next && hash.startsWith('#location/')) history.replaceState(null, '', globalThis.PageRoutes?.href('#location') ?? '#location');
         footer.hidden = Boolean(next);
         if (next?.id === current?.id) return;
         finishSlide?.();
@@ -934,7 +934,7 @@
         }
     }
     function handleRoute() {
-        if (UIStore.mode !== 'location' || !/^#location(?:\/|$)/.test(window.location.hash)) return false;
+        if (UIStore.mode !== 'location' || !/^#location(?:\/|$)/.test(globalThis.PageRoutes?.read() ?? window.location.hash)) return false;
         if (UserStore.user && UserStore.inventorySyncStatus === 'ready') {
             if (lastOwner === UserStore.user && revision != null && revision === AppBackend.inventoryState.revision) syncRoute(true);
             else render(true);
@@ -945,7 +945,7 @@
         if (!current || managementSaves.size) return;
         if (history.state?.fromLocationList) history.back();
         else {
-            history.replaceState(null, '', '#location');
+            history.replaceState(null, '', globalThis.PageRoutes?.href('#location') ?? '#location');
             syncRoute(true);
         }
     };
@@ -1360,6 +1360,7 @@
         const location = locations.find(item => String(item.id) === trigger.closest('li').dataset.locationId);
         if (!location) return;
         history.pushState({fromLocationList:true}, '', detailHash(location));
+        globalThis.PageRoutes?.remember();
         syncRoute(true);
     });
     const actionsBackdrop = element('location-actions-backdrop');
@@ -1437,6 +1438,18 @@
     window.addEventListener('hashchange', () => {
         if (stockAnchor && !savingStock) closeStock();
     });
-    globalThis.ManagementLocations = { render, close, nextNames, handleRoute, openOwnedStock };
+    function resetAccount() {
+        close();
+        lastOwner = null;
+        revision = null;
+        locations = [];
+        list.replaceChildren();
+        name.value = locationInput.value = desktopTarget.value = '';
+        for (const id of ['detail-title', 'detail-kind', 'detail-types', 'detail-count', 'stock-rows']) {
+            element(id).replaceChildren();
+        }
+        for (const node of [gallery, artChoice, stockTarget, stockOptions, artOptions, targetList]) node.replaceChildren();
+    }
+    globalThis.ManagementLocations = { render, close, nextNames, handleRoute, openOwnedStock, resetAccount };
     render();
 })();

@@ -7,6 +7,7 @@ const path = require('node:path');
 const { parseArgs } = require('node:util');
 const { brotliCompressSync, constants, gunzipSync } = require('node:zlib');
 const { prepare } = require('./prepare-card-suggestion-hosting.cjs');
+const pageAssets = require('../transition/api/page-assets.cjs');
 
 const project = 'ygo-synapse';
 const host = 'https://ygo-synapse.web.app';
@@ -54,13 +55,14 @@ async function checkCloudRun(client, config, liveConfig) {
 }
 
 async function readPublic(name, fetchPublic, versionName) {
-    assert(name === '/index.html' || indexAsset.test(name), '카드 추천 색인 경로가 올바르지 않습니다.');
+    assert(name === '/index.html' || indexAsset.test(name) || pageAssets.pageAsset.test(name),
+        '운영 공개 자산 경로가 올바르지 않습니다.');
     const url = new URL(name, host);
     if (versionName) url.searchParams.set('hosting-version', versionName.split('/').at(-1));
     const response = await fetchPublic(url, { signal: AbortSignal.timeout(30000), redirect: 'error' });
     assert(response.ok, '운영 공개 자산을 읽을 수 없습니다. ' + name + ' (HTTP ' + response.status + ')');
     if (name !== '/index.html') {
-        assert(!response.headers.get('content-type')?.includes('text/html'), '색인 대신 HTML을 받았습니다. ' + name);
+        assert(!response.headers.get('content-type')?.includes('text/html'), '공개 자산 대신 HTML을 받았습니다. ' + name);
     }
     return Buffer.from(await response.arrayBuffer());
 }
@@ -81,6 +83,26 @@ async function downloadLegacy(files, output, fetchPublic) {
         await fs.mkdir(path.dirname(destination), { recursive: true });
         await fs.writeFile(destination, content);
     }));
+}
+
+// 열려 있는 탭은 배포 후에도 이전 HTML의 지연 모듈과 번역 사전을 요청한다.
+// 현재 운영 HTML이 직접 참조하는 파일만 이월해 이전 세대가 계속 누적되지 않게 한다.
+async function preservePageAssets(live, html, current, output, fetchPublic) {
+    const published = new Set(live.files.map(file => file.path));
+    const previous = new Set(Array.from(html.matchAll(/"(\/_page\/[^"]+)"/g), match => match[1]));
+    const pending = [...previous].filter(name => !current.has(name));
+    for (let i = 0; i < pending.length; i += 6) {
+        await Promise.all(pending.slice(i, i + 6).map(async name => {
+            const match = pageAssets.pageAsset.exec(name);
+            assert(match && published.has(name), '운영 HTML과 화면 파일 목록이 일치하지 않습니다.');
+            const body = await readPublic(name, fetchPublic, live.versionName);
+            assert.equal(pageAssets.contentHash(body), match[1], '운영 화면 파일 내용이 주소와 다릅니다. ' + name);
+            const target = path.join(output, name.slice(1));
+            await fs.mkdir(path.dirname(target), { recursive: true });
+            await fs.writeFile(target, body);
+        }));
+    }
+    return pending.length;
 }
 
 async function rebuildIndex(published, source, output) {
@@ -108,7 +130,7 @@ async function rebuildIndex(published, source, output) {
 
 // 공개 주소만 스테이징 사본에서 전환한다. Firebase·추천 색인 원본과 인증 호스트 목록은 유지한다.
 const primary = 'https://ygosynapse.com';
-const primaryFiles = ['index.html', 'landing/index.html', 'landing/landing.js', 'robots.txt', 'sitemap.xml'];
+const primaryFiles = ['index.html', 'landing/index.html', 'robots.txt', 'sitemap.xml'];
 function primaryContent(name, source) {
     assert(primaryFiles.includes(name) && source.includes(host + '/'), '대표 주소 대상 파일을 확인해 주세요.');
     let content = source.replaceAll(host + '/', primary + '/');
@@ -154,14 +176,20 @@ async function prepareHosting({ root, live, configuration, fetchPublic = fetch, 
             await fs.writeFile(target, primaryContent(name, await fs.readFile(target, 'utf8')));
         }
     }
+    const current = await pageAssets.stagePageAssets(output);
+    const preservedPageAssets = await preservePageAssets(live, liveHtml, current, output, fetchPublic);
     const headers = live.config.headers.filter(entry => indexHeader.test(entry.glob)
         && !entry.glob.startsWith(next.directory));
     const generated = [...headers, ...next.headers].map(({ glob, headers }) => ({
         source: glob, headers: Object.entries(headers).map(([key, value]) => ({ key, value })),
     }));
+    for (const source of [pageAssets.prefix + '**', '/vendor/ui/*.{woff,woff2,ttf,css,js}']) {
+        generated.push({ source, headers: [{ key: 'Cache-Control', value: pageAssets.immutable }] });
+    }
     const result = { ...configuration, hosting: { ...site, public: relativeOutput, headers: [...site.headers, ...generated] } };
     await fs.writeFile(path.join(root, 'firebase.production.generated.json'), JSON.stringify(result, null, 2) + '\n');
-    return { directory: next.directory, preserved: live.files.filter(file => indexAsset.test(file.path)).length };
+    return { directory: next.directory, preserved: live.files.filter(file => indexAsset.test(file.path)).length,
+        preservedPageAssets };
 }
 
 async function main() {

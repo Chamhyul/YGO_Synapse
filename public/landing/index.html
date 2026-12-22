@@ -84,10 +84,10 @@
   <script src="/card-suggestion-usage.js?v=20261209-local-bootstrap" defer></script>
   <script src="/i18n/locales.js?v=5" defer></script>
   <script src="/i18n/core.js?v=2" defer></script>
-  <script src="/i18n/browser.js?v=8" data-standalone defer></script>
-  <script src="/landing/landing.js?v=20261221-i18n8" defer></script>
+  <script src="/i18n/browser.js?v=9" data-standalone defer></script>
+  <script src="/landing/landing.js?v=mpa2" defer></script>
   <script src="/landing/previews.js?v=2" defer></script>
-  <script src="/landing/search.js?v=20261220-signed-cid" defer></script>
+  <script src="/landing/search.js?v=mpa1" defer></script>
   <script src="/keyboard-focus.js?v=20261202" defer></script>
 </head>
 <body class="landing-page">
@@ -159,7 +159,7 @@
         <em>어디에 몇 장</em> 있는지 한눈에.</h1>
       <p class="lead">YGO Synapse는 유희왕 실물 카드를 관리하는 웹 서비스입니다.<br>카드 검색부터 등록, 보관 위치와 보유 현황까지 한곳에서 관리하세요.</p>
       <div class="actions">
-        <a class="ui-button color-theme shape-capsule landing-button" href="https://ygo-synapse.web.app/#add" target="_blank" rel="noopener noreferrer">카드 관리 시작하기 <i class="material-icons" aria-hidden="true">north_east</i>
+        <a class="ui-button color-theme shape-capsule landing-button" href="/manage?tab=add" target="_blank" rel="noopener noreferrer">카드 관리 시작하기 <i class="material-icons" aria-hidden="true">north_east</i>
           <span class="visually-hidden">(새 탭)</span>
         </a>
         <a class="ui-button ui-button--text color-text-001 color-highlight-theme" href="#search">기능 살펴보기 <i class="material-icons" aria-hidden="true">arrow_downward</i>
@@ -332,7 +332,7 @@
           </picture>
         </article>
       </div>
-      <a class="ui-button color-theme shape-capsule landing-button" href="https://ygo-synapse.web.app/#add" target="_blank" rel="noopener noreferrer">카드 등록하기 <i class="material-icons" aria-hidden="true">north_east</i>
+      <a class="ui-button color-theme shape-capsule landing-button" href="/manage?tab=add" target="_blank" rel="noopener noreferrer">카드 등록하기 <i class="material-icons" aria-hidden="true">north_east</i>
         <span class="visually-hidden">(새 탭)</span>
       </a>
     </section>
@@ -397,7 +397,7 @@
               <p>위치마다 어떤 카드가 있는지 확인하고 여러 카드를 한꺼번에 옮길 수 있습니다.</p>
             </div>
           </div>
-          <a class="ui-button ui-button--text color-text-theme landing-open-mode" href="https://ygo-synapse.web.app/#add" target="_blank" rel="noopener noreferrer">등록 화면 열기 <i class="material-icons" aria-hidden="true">arrow_forward</i>
+          <a class="ui-button ui-button--text color-text-theme landing-open-mode" href="/manage?tab=add" target="_blank" rel="noopener noreferrer">등록 화면 열기 <i class="material-icons" aria-hidden="true">arrow_forward</i>
             <span class="visually-hidden">(새 탭)</span>
           </a>
         </div>
@@ -457,7 +457,7 @@
           </picture>
         </div>
       </div>
-      <a class="ui-button color-theme shape-capsule landing-button inventory-link" href="https://ygo-synapse.web.app/#inventory/dashboard" target="_blank" rel="noopener noreferrer">보유 현황 확인하기 <i class="material-icons" aria-hidden="true">north_east</i>
+      <a class="ui-button color-theme shape-capsule landing-button inventory-link" href="/inventory?view=dashboard" target="_blank" rel="noopener noreferrer">보유 현황 확인하기 <i class="material-icons" aria-hidden="true">north_east</i>
         <span class="visually-hidden">(새 탭)</span>
       </a>
     </section>

@@ -34,7 +34,7 @@ test('초기 준비 계측은 허용 마크/수치와 고정 요청 분류만 �
  const root={location:{origin:'https://example.web.app'},document:{addEventListener:(n,fn)=>events[n]=fn},addEventListener:(n,fn)=>events[n]=fn,
  performance:{now:()=>clock++,getEntriesByType:type=>type==='navigation'?[{responseStart:12,responseEnd:24,domInteractive:40}]:[
   {name:'https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=never-log',startTime:11,duration:22,responseStart:0,responseEnd:33},
-  {name:'https://example.web.app/script.js?token=never-log',startTime:1,duration:2,responseStart:2,responseEnd:3},
+  {name:'https://example.web.app/_page/0123456789abcdef01234567/script.js?token=never-log',startTime:1,duration:2,responseStart:2,responseEnd:3},
   {name:'https://content-firebaseappcheck.googleapis.com/v1/projects/PRIVATE/apps/PRIVATE:exchangeRecaptchaEnterpriseToken?key=never-log',startTime:12,duration:23},
   {name:'https://www.google.com/recaptcha/enterprise.js?render=never-log',startTime:13,duration:24},
   {name:'https://www.gstatic.com/recaptcha/releases/PRIVATE/recaptcha_ko.js',startTime:14,duration:25},

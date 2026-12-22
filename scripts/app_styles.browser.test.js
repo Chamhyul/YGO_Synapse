@@ -110,7 +110,10 @@ test('모바일 광고의 숨김과 즉시 이동·등록 버튼의 전환을 �
     assert.equal(await property('#mobile-anchor-ad', 'display'), 'none');
     await ad.evaluate(node => { node.hidden = false; });
     assert.equal(await property('#mobile-anchor-ad', 'display'), 'flex');
-    await page.locator('#mobile-search-overlay').evaluate(node => node.classList.add('active'));
+    await page.locator('#mobile-search-overlay').evaluate(node => {
+        node.hidden = false;
+        node.classList.add('active');
+    });
     assert.equal(await property('#mobile-anchor-ad', 'display'), 'none');
     const addButton = '.manage-registration-add__input-row > .add-page-row-btn';
     const quantity = '.manage-registration-add__quantity';
@@ -161,12 +164,11 @@ test('모바일 검색 배경은 키보드가 입력 영역을 줄여도 화면 
         shell.classList.add('active');
         const backdrop = shell.querySelector('.mobile-search__backdrop');
         const root = document.documentElement;
-        root.classList.add('nav-hidden');
         root.style.setProperty('--overlay-viewport-top', '20px');
         root.style.setProperty('--overlay-viewport-height', '260px');
         const rect = backdrop.getBoundingClientRect();
         return rect.top === 0 && rect.bottom === innerHeight
-            && document.elementsFromPoint(20, innerHeight - 1).includes(backdrop)
+            && document.elementFromPoint(20, innerHeight - 1) === backdrop
             && getComputedStyle(backdrop).backgroundColor === getComputedStyle(shell.querySelector('.mobile-search__content')).backgroundColor;
     });
     assert.ok(covered);
@@ -176,7 +178,7 @@ test('보관 위치별 카드 종류 제목과 밑줄 없는 위치 관리 버�
     const heading = page.locator('.manage-location-heading');
     const result = await heading.evaluate(row => {
         const title = row.querySelector('h3').getBoundingClientRect();
-        const link = row.querySelector('a[href="#location"]');
+        const link = row.querySelector('a[href="/manage?tab=location"]');
         const button = link.getBoundingClientRect();
         return {
             visible: title.height > 0 && button.height > 0,

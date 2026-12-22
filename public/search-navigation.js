@@ -11,7 +11,13 @@
         const area = () => document.getElementById('result-area');
         const scroller = () => document.getElementById('app-page-search');
         const own = state => state?.searchNavigation;
+        const routes = root.PageRoutes;
+        const address = () => routes ? location.pathname + location.search + (routes.demo ? location.hash : '') : location.hash;
         const hashFor = state => {
+            const hash = legacyHash(state);
+            return routes ? routes.href(hash) : hash;
+        };
+        const legacyHash = state => {
             if (state.type === 'broad') {
                 const mode = state.filter === 'name' ? 1 : state.filter === 'number' ? 2 : 0;
                 return `#search?m=${mode}&key=${encodeURIComponent(state.query || '')}`;
@@ -33,14 +39,17 @@
         function writeEntry(entry, replace) {
             const state = { ...(history.state || {}) };
             delete state.mobileSearchOpen;
-            state.searchNavigation = { id: entry.id, order: entry.order };
+            state.searchNavigation = { id: entry.id, order: entry.order, backId: entry.backId };
             history[replace ? 'replaceState' : 'pushState'](state, '', entry.hash);
+            routes?.remember();
         }
         function commit(state, options = {}) {
             recordPosition();
-            const entry = { id: `${session}-${++serial}`, order: serial, state, hash: hashFor(state),
-                backId: options.backId || null, position: null };
-            const replace = options.instant || !!history.state?.mobileSearchOpen || location.hash === entry.hash && !current;
+            // 다른 문서를 거쳐 돌아오면 메모리의 목록이 사라져도 기존 방문 ID를 유지한다.
+            const saved = routes && options.instant && own(history.state);
+            const entry = { id: saved?.id || `${session}-${++serial}`, order: saved?.order || serial,
+                state, hash: hashFor(state), backId: options.backId || saved?.backId || null, position: null };
+            const replace = options.instant || !!history.state?.mobileSearchOpen || address() === entry.hash && !current;
             entries.set(entry.id, entry);
             current = entry;
             env.setState(state);
@@ -65,11 +74,24 @@
             env.window.scrollTo(entry.position.windowX, entry.position.windowY);
         }
         function addBack(entry) {
+            if (!entry.backId || !pane || entry.state.type !== 'target') return;
             const previous = entries.get(entry.backId);
-            if (!previous || !pane || entry.state.type !== 'target') return;
+            // URL은 브라우저의 실제 직전 기록에서 읽는다. 검색어와 보유 정보는 따로 저장하지 않는다.
+            let href = previous?.hash;
+            if (!href) {
+                const nav = env.window.navigation;
+                const url = nav?.entries()[nav.currentEntry.index - 1]?.url;
+                if (url) {
+                    const list = new URL(url);
+                    if (list.origin === location.origin && list.pathname === '/search' && list.searchParams.has('q')) {
+                        href = list.pathname + list.search;
+                    }
+                }
+            }
             pane.querySelector('.search-results__back')?.remove();
-            const back = document.createElement('a');
-            back.href = previous.hash;
+            const back = document.createElement(href ? 'a' : 'button');
+            if (href) back.href = href;
+            else back.type = 'button';
             back.className = 'search-results__back ui-button ui-button--text color-text-001';
             back.setAttribute('aria-label', msg`검색 결과로 돌아가기`);
             back.innerHTML = '<svg class="search-results__back-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span class="search-results__back-label">' + msg`뒤로 가기` + '</span>';
@@ -77,7 +99,7 @@
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                 event.preventDefault();
                 if (own(history.state)?.id === entry.id) history.back();
-                else { writeEntry(previous, true); restore(previous); }
+                else if (previous) { writeEntry(previous, true); restore(previous); }
             };
             const header = pane.querySelector('.search-card__name');
             if (header) header.prepend(back);
@@ -160,9 +182,11 @@
         }
         function showCatalog(state, render, options = {}) {
             const wasSearch = env.mode() === 'search';
+            const returning = options.instant && current?.backId && current.backId === own(history.state)?.id;
             const entry = commit(state, options);
             env.activate();
-            return display(entry, render, 'down', { instant: options.instant || !wasSearch });
+            return display(entry, render, returning ? 'back' : 'down',
+                { instant: !wasSearch || (options.instant && !returning) });
         }
         function updateCatalog(state) {
             if (current?.state !== state || state.type !== 'broad') return;
@@ -171,9 +195,11 @@
         }
         function showTarget(state, render, options = {}) {
             const wasSearch = env.mode() === 'search';
+            const forward = options.backId || (options.instant && current && own(history.state)?.backId === current.id);
             const entry = commit(state, options);
             env.activate(searchTransitionDuration);
-            return display(entry, render, options.backId ? 'forward' : 'down', { instant: options.instant || !wasSearch });
+            return display(entry, render, forward ? 'forward' : 'down',
+                { instant: !wasSearch || (options.instant && !forward) });
         }
         function updateTarget(state, mountedPane) {
             if (!current || current.state.type !== 'target' || mountedPane !== pane) return;
@@ -210,7 +236,7 @@
         }
         function handleHashChange(skipAutomation = false) {
             const entry = entries.get(own(history.state)?.id);
-            if (!entry || entry.hash !== location.hash) return false;
+            if (!entry || entry.hash !== address()) return false;
             if (skipAutomation && current === entry) {
                 if (entry.state.type === 'broad') env.renderCatalog(entry.state, pane);
                 else {
@@ -224,7 +250,7 @@
         function onPopState(event) {
             if (event.state?.mobileSearchOpen) return;
             const entry = entries.get(own(event.state)?.id);
-            if (entry && entry.hash === location.hash) restore(entry);
+            if (entry && entry.hash === address()) restore(entry);
         }
         function leave() {
             recordPosition();
@@ -232,7 +258,12 @@
             env.closeEditor();
             env.invalidate();
         }
-        const api = { showCatalog, updateCatalog, showTarget, updateTarget, openCard, cardHref,
+        function clearInventory() {
+            for (const entry of entries.values()) {
+                if (entry.state.type === 'target') entry.state.targetRows = [];
+            }
+        }
+        const api = { showCatalog, updateCatalog, showTarget, updateTarget, openCard, cardHref, clearInventory,
             currentPane: () => pane, handleHashChange, onPopState, leave, cancelTransition };
         return api;
     }

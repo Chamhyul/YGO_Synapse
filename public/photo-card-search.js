@@ -1551,10 +1551,10 @@
         syncCamera();
 
         // 소개 페이지에서 카메라를 선택한 경우에만 서비스의 사진 선택 화면을 연다.
-        if (root.location?.hash === '#search?photo=1' && typeof serviceUiReady !== 'undefined') {
+        if ((root.PageRoutes?.read() ?? root.location?.hash) === '#search?photo=1' && typeof serviceUiReady !== 'undefined') {
             serviceUiReady.then(() => {
-                if (location.hash !== '#search?photo=1') return;
-                history.replaceState(history.state, '', '#search');
+                if ((root.PageRoutes?.read() ?? location.hash) !== '#search?photo=1') return;
+                history.replaceState(history.state, '', root.PageRoutes?.href('#search') ?? '#search');
                 if (document.documentElement.classList.contains('is-mobile-device') || root.matchMedia('(max-width: 600px)').matches) openSearchSheet();
                 else openDesktopInline();
             }, () => {});

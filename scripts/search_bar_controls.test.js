@@ -81,6 +81,7 @@ function mobileSearchMotionFixture({ reduced = false } = {}) {
   const classes = new Set();
   const overlay = { hidden: true, offsetHeight: 800,
     classList: { add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name) } };
+  const nav = { inert: false };
   const input = { value: '이전 검색', focus() {} };
   const clear = { hidden: false };
   const dropdown = { classList: { remove() {} } };
@@ -91,7 +92,7 @@ function mobileSearchMotionFixture({ reduced = false } = {}) {
     document: {
       getElementById: id => ({ 'mobile-search-overlay': overlay, 'mobile-card-search': input,
         'mobile-search-clear-btn': clear, 'mobile-custom-dropdown': dropdown })[id] || null,
-      querySelectorAll: () => [], querySelector: () => null,
+      querySelectorAll: () => [], querySelector: selector => selector === '.app-navi--mobile' ? nav : null,
     },
     history, UIStore: { mode: 'home' }, AppOverlays: { duration: () => reduced ? 0 : 200 },
     showMobileRecentInDropdown() {}, updateActiveNav() {},
@@ -103,7 +104,7 @@ function mobileSearchMotionFixture({ reduced = false } = {}) {
   const start = source.indexOf('let mobileSearchOpenFrame =');
   const end = source.indexOf('\nfunction appendMobileRecentHistory(', start);
   vm.runInContext(source.slice(start, end), c);
-  return { c, overlay, input, clear, history, timers,
+  return { c, overlay, nav, input, clear, history, timers,
     flushFrames() { const tasks = [...frames.values()]; frames.clear(); tasks.forEach(fn => fn()); },
     flushTimers() { const tasks = [...timers.values()]; timers.clear(); tasks.forEach(({ fn }) => fn()); } };
 }
@@ -116,6 +117,7 @@ test('모바일 검색을 닫는 중 다시 열면 이전 종료가 새 화면�
   const previousEntry = f.history.state.mobileSearchOpen;
   f.c.closeMobileSearch(true);
   assert.equal(f.overlay.hidden, false);
+  assert.equal(f.nav.inert, true);
   assert.equal([...f.timers.values()][0].duration, 200);
   f.c.openMobileSearch(); f.flushFrames();
   assert.notEqual(f.history.state.mobileSearchOpen, previousEntry);
@@ -124,7 +126,9 @@ test('모바일 검색을 닫는 중 다시 열면 이전 종료가 새 화면�
   assert.equal(f.overlay.hidden, false);
   assert.equal(f.overlay.classList.contains('active'), true);
   assert.equal(f.input.value, '새 검색');
+  assert.equal(f.nav.inert, true);
   f.c.closeMobileSearch(); f.flushTimers();
+  assert.equal(f.nav.inert, false);
   assert.equal(f.overlay.hidden, true);
   assert.equal(f.input.value, '');
 });

@@ -1040,7 +1040,7 @@ const OnboardingManager = (() => {
             const request = {owner:userId()};
             pending = request;
             try {
-                const {createDemo} = await import('./demo/session.js');
+                const {createDemo} = await import('/demo/session.js');
                 const demo = await createDemo({ tour: true });
                 if (pending !== request || request.owner !== userId()) return;
                 sample = onboardingExample(demo.request('bootstrap'));

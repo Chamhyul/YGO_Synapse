@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-backend="supabase">
+<html lang="ko" data-backend="supabase" data-page-build="local">
 
 <head>
     <meta charset="UTF-8">
@@ -25,9 +25,15 @@
     </script>
     <script src="backend/inventory-state.js?v=20261220-signed-cid" defer></script>
     <script id="card-autocomplete-matching" src="card-name-autocomplete.js?v=20261209-shared-priority" defer></script>
-    <script src="i18n/locales.js?v=5" defer></script>
+    <link rel="preload" as="script" href="script.js?v=mpa8" fetchpriority="high">
+    <link rel="preload" as="script" href="/page-routes.js?v=10">
+    <script id="page-dictionaries" type="application/json">{}</script>
+    <script src="/i18n/locales.js?v=5"></script>
+    <link rel="expect" href="#app-markup-end" blocking="render">
+    <script src="/page-routes.js?v=10"></script>
+    <link rel="stylesheet" href="/styles/page-routes.css?v=8">
     <script src="i18n/core.js?v=2" defer></script>
-    <script src="i18n/browser.js?v=9" defer></script>
+    <script src="i18n/browser.js?v=11" defer></script>
     <script src="inquiries.js?v=20261221-i18n6" defer></script>
     <script src="artwork-access.js?v=20261218-preview1" defer></script>
     <script src="backend/supabase.js?v=20261221-i18n7" defer></script>
@@ -103,7 +109,6 @@
             document.head.append(controllerScript);
         })();
     </script>
-    <link rel="preload" as="script" href="script.js?v=20261221-i18n8" fetchpriority="high">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
@@ -286,11 +291,11 @@
     <link rel="stylesheet" href="styles/card-row-actions.css?v=20261221-i18n-all2">
     <link rel="stylesheet" href="styles/settings.css?v=20261221-i18n-all2">
     <link rel="stylesheet" href="styles/dashboard.css?v=20261221-i18n8">
-    <link rel="stylesheet" href="styles/search.css?v=20261220-help-shared">
+    <link rel="stylesheet" href="styles/search.css?v=mpa-mobile-search2">
     <link rel="stylesheet" href="styles/photo-card-ui.css?v=20261221-photo-login">
     <link rel="stylesheet" href="styles/search-results.css?v=20261220-help-shared">
     <link rel="stylesheet" href="styles/home.css?v=20261221-signin">
-    <link rel="stylesheet" href="styles/layout.css?v=20261221-i18n-all2">
+    <link rel="stylesheet" href="styles/layout.css?v=mpa-search2">
     <link rel="stylesheet" href="styles/overlays.css?v=20261218-scrollbar">
     <link rel="stylesheet" href="styles/card-info-sheet.css?v=20261220-sheet-buttons">
     <link rel="stylesheet" href="styles/quantity-sheet.css?v=20261215-qty-opacity">
@@ -312,10 +317,10 @@
     <script>
         /* 초기 로드 시 1프레임 깜빡임 방지를 위한 레이아웃 사전 결정 로직 */
         (function () {
-            var hash = window.location.hash.substring(1).split('?')[0];
+            var hash = PageRoutes.read().substring(1).split('?')[0];
             if (hash && hash !== 'home') {
                 document.body.classList.add('mode-compact');
-            } else if (!window.YgoDiscordPopup?.isCallback && !location.search) {
+            } else if (!window.YgoDiscordPopup?.isCallback && !location.search && !location.hash) {
                 document.body.classList.add('home-first-paint');
             }
         })();
@@ -323,24 +328,24 @@
 
 
     <aside class="app-sidebar">
-        <button type="button" class="ui-button app-navi-item color-navi app-navi-item--sidebar" onclick="switchToMode('home')" data-mode="home">
+        <a href="/" class="ui-button app-navi-item color-navi app-navi-item--sidebar" data-page="home" data-mode="home">
             <i class="material-icons app-navi-item__icon">home</i>
             <span class="app-navi-item__label" data-i18n="nav.home">홈</span>
-        </button>
-        <button type="button" class="ui-button app-navi-item color-navi app-navi-item--sidebar" onclick="switchToMode('manage')" data-mode="manage">
+        </a>
+        <a href="/manage?tab=add" class="ui-button app-navi-item color-navi app-navi-item--sidebar" data-page="manage" data-mode="manage">
             <i class="material-icons app-navi-item__icon">layers</i>
             <span class="app-navi-item__label" data-i18n="nav.manage">카드 관리</span>
-        </button>
-        <button type="button" class="ui-button app-navi-item color-navi app-navi-item--sidebar" onclick="switchToMode('inventory')" data-mode="inventory">
+        </a>
+        <a href="/inventory?view=dashboard" class="ui-button app-navi-item color-navi app-navi-item--sidebar" data-page="inventory" data-mode="inventory">
             <i class="material-icons app-navi-item__icon">list_alt</i>
             <span class="app-navi-item__label" data-i18n="nav.inventory">보유 현황</span>
-        </button>
+        </a>
         <div class="app-sidebar__spacer"></div>
 
-        <button type="button" class="ui-button app-navi-item color-navi app-navi-item--sidebar" onclick="switchToMode('settings')" data-mode="settings">
+        <a href="/settings" class="ui-button app-navi-item color-navi app-navi-item--sidebar" data-page="settings" data-mode="settings">
             <i class="material-icons app-navi-item__icon">settings</i>
             <span class="app-navi-item__label" data-i18n="nav.settings">환경 설정</span>
-        </button>
+        </a>
     </aside>
 
     <!-- 모바일 광고·내비게이션: 공통 고정 영역 외곽에 그림자를 한 번 적용 -->
@@ -351,26 +356,26 @@
         </div>
 
         <nav class="app-navi--mobile shadow-none">
-            <button type="button" class="ui-button app-navi-item color-navi app-navi-item--mobile" onclick="switchToMode('home')" data-mode="home">
+            <a href="/" class="ui-button app-navi-item color-navi app-navi-item--mobile" data-page="home" data-mode="home">
                 <i class="material-icons app-navi-item__icon">home</i>
                 <span class="app-navi-item__label" data-i18n="nav.home">홈</span>
-            </button>
+            </a>
             <button type="button" class="ui-button app-navi-item color-navi app-navi-item--mobile" onclick="openMobileSearch()" data-mode="search" aria-expanded="false">
                 <i class="material-icons app-navi-item__icon">search</i>
                 <span class="app-navi-item__label" data-i18n="nav.search">검색</span>
             </button>
-            <button type="button" class="ui-button app-navi-item color-navi app-navi-item--mobile" onclick="switchToMode('manage')" data-mode="manage">
+            <a href="/manage?tab=add" class="ui-button app-navi-item color-navi app-navi-item--mobile" data-page="manage" data-mode="manage">
                 <i class="material-icons app-navi-item__icon">layers</i>
                 <span class="app-navi-item__label" data-i18n="nav.manageShort">관리</span>
-            </button>
-            <button type="button" class="ui-button app-navi-item color-navi app-navi-item--mobile" onclick="switchToMode('inventory')" data-mode="inventory">
+            </a>
+            <a href="/inventory?view=dashboard" class="ui-button app-navi-item color-navi app-navi-item--mobile" data-page="inventory" data-mode="inventory">
                 <i class="material-icons app-navi-item__icon">list_alt</i>
                 <span class="app-navi-item__label" data-i18n="nav.inventoryShort">현황</span>
-            </button>
-            <button type="button" class="ui-button app-navi-item color-navi app-navi-item--mobile" onclick="switchToMode('settings')" data-mode="settings">
+            </a>
+            <a href="/settings" class="ui-button app-navi-item color-navi app-navi-item--mobile" data-page="settings" data-mode="settings">
                 <i class="material-icons app-navi-item__icon">settings</i>
                 <span class="app-navi-item__label" data-i18n="nav.settingsShort">설정</span>
-            </button>
+            </a>
         </nav>
     </div>
 
@@ -487,7 +492,7 @@
         </div>
 
         <div id="app-search-masthead">
-            <a class="app-title-container" href="./" data-i18n-aria-label="common.home" aria-label="YGO Synapse 홈" onclick="event.preventDefault(); switchToMode('home');">
+            <a class="app-title-container" href="./" data-i18n-aria-label="common.home" aria-label="YGO Synapse 홈" data-page="home">
                 <span class="synapse-logo-container" aria-hidden="true">
                     <svg width="0" height="0" focusable="false">
                         <defs>
@@ -1050,7 +1055,7 @@
                                     <section class="dash-section" aria-labelledby="inv-location-heading">
                                         <div class="manage-location-heading">
                                             <h3 id="inv-location-heading">보관 위치별 카드 종류</h3>
-                                            <a class="ui-button ui-button--text color-text-theme color-highlight-theme" href="#location">위치 관리</a>
+                                            <a class="ui-button ui-button--text color-text-theme color-highlight-theme" href="/manage?tab=location" data-page="location">위치 관리</a>
                                         </div>
                                         <div id="inv-location-stats" data-session-panel class="stat-list color-surface-001 shape-rounded-lg">
                                             <div class="loading-spinner-small color-theme-002" role="img" aria-label="보관 위치별 카드 종류 불러오는 중"></div>
@@ -1846,18 +1851,14 @@
     <script src="illustration-images.js?v=20261220-signed-cid" defer></script>
     <script src="illustration-picker.js?v=20261221-i18n6" defer></script>
     <script src="photo-card-geometry.js?v=2" defer></script>
-    <script src="photo-card-ocr.js?v=20261221-ink" defer></script>
     <script src="photo-card-ui.js?v=20261130-candidate-strip-shadow-levels" defer></script>
-    <script src="photo-card-search.js?v=20261221-i18n7" defer></script>
+    <script src="photo-card-search.js?v=mpa1" defer></script>
     <script src="search-illustrations.js?v=20261218-tour-examples-art1" defer></script>
     <script src="catalog-filters.js?v=3-type-labels" defer></script>
     <script src="filter-editor.js?v=5-type-labels" defer></script>
-    <script src="search-navigation.js?v=20261212-search-recent-kinds" defer></script>
+    <script src="search-navigation.js?v=mpa2" defer></script>
     <script src="management-results.js?v=20261221-i18n8" defer></script>
-    <script src="data-transfer.js?v=20261220-signed-cid2" defer></script>
-    <script src="import-attempt.js?v=2" defer></script>
-    <script src="spreadsheet-loader.js?v=1" defer></script>
-    <script src="overlays.js?v=20261215-qty-scroll" defer></script>
+    <script src="overlays.js?v=mpa1" defer></script>
     <script src="catalog-search.js?v=20261221-i18n7" defer></script>
     <script src="owned-cards.js?v=20261221-i18n6" defer></script>
     <script src="auth-session.js?v=2" defer></script>
@@ -1866,9 +1867,19 @@
     <script src="documents.js?v=3-document-list-overlay" defer></script>
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
-    <script src="registration-lookup.js?v=20261221-i18n8" defer></script>
-    <script src="script.js?v=20261221-i18n8" defer></script>
-    <script src="management-locations.js?v=20261221-i18n8" defer></script>
+    <script src="script.js?v=mpa8" defer></script>
+    <template data-page-scripts="manage">
+        <script src="photo-card-ocr.js?v=20261221-ink" defer></script>
+        <script src="registration-lookup.js?v=20261221-i18n8" defer></script>
+    </template>
+    <template data-page-scripts="manage inventory search">
+        <script src="management-locations.js?v=mpa2" defer></script>
+    </template>
+    <template data-page-scripts="settings">
+        <script src="data-transfer.js?v=20261220-signed-cid2" defer></script>
+        <script src="import-attempt.js?v=2" defer></script>
+        <script src="spreadsheet-loader.js?v=1" defer></script>
+    </template>
   <template id="manage-location-card">
       <li class="manage-location-card color-surface-001 shape-rounded003 shadow-medium">
           <span class="manage-location-card__icon color-surface-002 color-text-theme shape-rounded002" aria-hidden="true">
@@ -2177,6 +2188,7 @@
         </footer>
     </div>
 
+    <span hidden id="app-markup-end"></span>
 </body>
 
 </html>

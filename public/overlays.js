@@ -895,5 +895,15 @@
     root.visualViewport?.addEventListener('resize', syncViewport);
     root.visualViewport?.addEventListener('scroll', syncViewport);
     syncViewport();
-    observePanelSizes();
+    // 문서 진입 중에는 번역·탭·등록 행 변경마다 숨은 패널까지 재측정하지 않는다.
+    // 초기 배치가 확정되면 그 크기를 시작점으로 기존 높이 전환을 관찰한다.
+    const html = document.documentElement;
+    if (html.hasAttribute?.('data-entering') && root.MutationObserver) {
+        const initial = new root.MutationObserver(() => {
+            if (html.hasAttribute('data-entering')) return;
+            initial.disconnect();
+            observePanelSizes();
+        });
+        initial.observe(html, { attributes: true, attributeFilter: ['data-entering'] });
+    } else observePanelSizes();
 })(window);

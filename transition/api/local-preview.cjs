@@ -329,6 +329,7 @@ function createLocalPreview({
   imageAccess = createImageAccess({local:true}),
   allowRemoteImage = createLimiter(),
   suggestions,
+  publicPreview = false,
   fetchImpl = fetch,
   fetchEncodedImpl = fetchEncodedResponse,
   logAutocompleteTiming = entry => process.stdout.write(JSON.stringify(entry) + '\n'),
@@ -336,13 +337,15 @@ function createLocalPreview({
 
   if (upstreamOrigin === previewRequestOrigin) upstreamOrigin = previewOrigin;
   if (![previewOrigin, previewFirebaseOrigin].includes(upstreamOrigin)) throw Error('INVALID_PREVIEW_API_ORIGIN');
-  const inventory = process.env.TRANSITION_LOCAL_INVENTORY === '1'
+  const inventory = !publicPreview && process.env.TRANSITION_LOCAL_INVENTORY === '1'
     ? require('./local-inventory.cjs').createLocalInventory({ webRoot, upstreamOrigin, fetchImpl }) : null;
   const findAsset = createPublicAssets(webRoot);
   const findStartupIndex = startupSuggestionIndex(findAsset);
   const readPriorityAsset = createPriorityAssetReader(findAsset);
   const localCardCandidates = createLocalCardCandidates(findAsset, findStartupIndex, readPriorityAsset);
   const appStyles = createAppStyles(findAsset);
+  const pageAssets = require('./page-assets.cjs');
+  const pages = pageAssets.previewPageAssets(webRoot, findAsset, assetSignature);
   const readCardWorker = createCardWorker(findAsset);
   const sendStatic = createStaticSender();
   // 5005 서명과 운영 서명은 분리한다. 이미지나 App Check 증명은 저장하지 않는다.
@@ -382,6 +385,17 @@ function createLocalPreview({
     const json = (status, code) => { writeHeaders(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ success: false, code })); };
     try {
       const url = new URL(req.url, 'http://localhost');
+      // 별도 UI 검증 서버에서는 계정·쓰기·로컬 보유 DB와 인증 중계에 접근하지 않는다.
+      if (publicPreview) {
+        if (!['GET', 'HEAD'].includes(req.method) || req.headers.authorization ||
+            /^\/(?:admin(?:\/|$)|__\/)/.test(url.pathname)) return json(403, 'READ_ONLY');
+        if (url.pathname === '/api/v2/environment') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ environment: 'test', authMode: 'demo' }));
+        }
+        if (url.pathname.startsWith('/api/') && !/^\/api\/v2\/(search|cards|packs|notices|bootstrap)(\/|$)/.test(url.pathname))
+          return json(404, 'NOT_FOUND');
+      }
       if (admin && /^\/admin(?:[/?]|$)/.test(req.url)) return await admin(req, res);
       if (/^\/api\/v2\/inquiries(?:\/|$)/i.test(decodeURIComponent(url.pathname))) return json(404, 'NOT_FOUND');
       if (url.pathname === '/__local/app-check' || url.pathname === '/__local/app-check.js') {
@@ -422,14 +436,22 @@ function createLocalPreview({
           'Content-Length': index.body.length });
         return res.end(req.method === 'HEAD' ? undefined : index.body);
       }
+      if (url.pathname.startsWith(pageAssets.prefix) && ['GET', 'HEAD'].includes(req.method)) {
+        const asset = pages.get(url.pathname);
+        if (!asset) return json(404, 'NOT_FOUND');
+        res.setHeader('Cache-Control', pageAssets.immutable);
+        return await sendStatic(req, res, asset.type, asset.body);
+      }
       if (appStylePath.test(url.pathname) && ['GET', 'HEAD'].includes(req.method)) {
         const bundle = appStyles.get(url.pathname);
         if (!bundle) return json(404, 'NOT_FOUND');
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         return await sendStatic(req, res, 'text/css; charset=utf-8', bundle);
       }
+      // Hosting과 같은 문서 경로만 공통 HTML로 연결한다.
+      const appPage = /^\/(?:search|inventory|manage|settings)\/?$/.test(url.pathname);
       const published = suggestions?.find(url.pathname);
-      const file = ['GET', 'HEAD'].includes(req.method) ? published || await findAsset(url.pathname) : null;
+      const file = ['GET', 'HEAD'].includes(req.method) ? published || await findAsset(appPage ? '/index.html' : url.pathname) : null;
       res.setHeader('Content-Security-Policy', localContentSecurityPolicy(url.pathname, file && req.headers.host));
       if (file) {
         if (published) {
@@ -439,13 +461,17 @@ function createLocalPreview({
         let body;
         const compressible = !url.pathname.startsWith(suggestionDirectory)
           && /^(?:text\/|application\/(?:json|xml|wasm)|image\/svg\+xml|font\/ttf)/.test(file.type);
-        const revalidate = !!suggestions && !url.pathname.startsWith(suggestionDirectory);
+        const fingerprinted = pageAssets.vendor.test(url.pathname);
+        if (fingerprinted) res.setHeader('Cache-Control', pageAssets.immutable);
+        let revalidate = !!suggestions && !fingerprinted && !url.pathname.startsWith(suggestionDirectory);
         if (req.method === 'GET' || compressible || revalidate) {
-          if (url.pathname === '/' || url.pathname === '/index.html') {
+          if (appPage || url.pathname === '/' || url.pathname === '/index.html') {
             const html = await readFile(file.path, 'utf8');
+            // 계정·API 응답과 분리된 공통 앱 문서만 매번 재검증하고 방문 기록 복원을 허용한다.
+            if (html.includes('data-page-build="local"')) revalidate = true;
             const local = html.replace(/(<html\b[^>]*\bdata-backend="supabase")/i,
-              suggestions ? '$1 data-inquiries-disabled' : '$1 data-local-card-candidates="1" data-inquiries-disabled');
-            body = suggestions ? await suggestions.rewrite(local) : await appStyles.rewrite(local);
+              suggestions || publicPreview ? '$1 data-inquiries-disabled' : '$1 data-local-card-candidates="1" data-inquiries-disabled');
+            body = await pages.rewrite(suggestions ? await suggestions.rewrite(local) : await appStyles.rewrite(local));
           } else {
             if (!suggestions && url.pathname === cardWorkerPath) body = await readCardWorker();
             body ??= await readFile(file.path);

@@ -128,7 +128,7 @@
             ]);
             for (const entry of root.performance.getEntriesByType('resource').slice(0, 300)) {
                 const u = new URL(entry.name), path = u.pathname;
-                let category = fixed.get(path);
+                let category = fixed.get(path.replace(/^\/_page\/[a-f0-9]{24}\//, '/'));
                 if (u.hostname === 'identitytoolkit.googleapis.com') category = path.endsWith('/accounts:signInWithIdp') ? 'auth_idp'
                     : path.endsWith('/accounts:lookup') ? 'auth_lookup' : 'auth_config';
                 if (u.hostname === 'securetoken.googleapis.com') category = 'auth_token_refresh';

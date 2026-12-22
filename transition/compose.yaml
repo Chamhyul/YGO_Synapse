@@ -47,6 +47,7 @@ services:
       - ../card-service/src/services/illustrationDelivery.js:/card-service/src/services/illustrationDelivery.js:ro
       - ../card-service/src/services/illustrationAccess.js:/card-service/src/services/illustrationAccess.js:ro
       - ./api/local-preview.cjs:/app/api/local-preview.cjs:ro
+      - ./api/page-assets.cjs:/app/api/page-assets.cjs:ro
       - ./api/local-inventory.cjs:/app/api/local-inventory.cjs:ro
       - ./api/server.cjs:/app/api/server.cjs:ro
       - ./api/repository.cjs:/app/api/repository.cjs:ro

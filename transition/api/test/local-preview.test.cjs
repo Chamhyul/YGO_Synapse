@@ -24,6 +24,44 @@ async function fixture(t, fetchImpl = async () => Response.json({ success: true 
   return { ...app, webRoot, requests, traces, origin: 'http://127.0.0.1:' + app.server.address().port };
 }
 
+test('화면 파일은 내용별로 캐시하고 공통 HTML은 재검증하며 미등록 경로는 저장하지 않는다', async t => {
+  const f = await fixture(t);
+  await fs.mkdir(path.join(f.webRoot, 'i18n/messages'), {recursive:true});
+  const js = path.join(f.webRoot, 'example.js');
+  await fs.writeFile(js, 'const value = 1;');
+  await fs.writeFile(path.join(f.webRoot, 'index.html'),
+    '<html data-page-build="local"><script id="page-dictionaries" type="application/json">{}</script>' +
+    '<link rel="preload" as="script" href="/example.js?v=1"><script src="example.js?v=1"></script>' +
+    '<script src="/__/firebase/init.js"></script><link rel="stylesheet" href="styles/example.css?v=a">');
+  async function readPage(route) {
+    const response = await fetch(f.origin + route);
+    assert.equal(response.headers.get('cache-control'), 'no-cache');
+    const etag = response.headers.get('etag');
+    assert.ok(etag);
+    const unchanged = await fetch(f.origin + route, { headers: { 'If-None-Match': etag } });
+    assert.equal(unchanged.status, 304);
+    const html = await response.text();
+    const src = html.match(/src="(\/_page\/[a-f0-9]{24}\/example.js)"/)[1];
+    assert.ok(html.includes('href="' + src + '"'));
+    assert.ok(html.includes('src="/__/firebase/init.js"'));
+    return [src, html.match(/href="(\/_page\/[a-f0-9]{24}\/styles\/example.css)"/)[1]];
+  }
+  const first = await readPage('/');
+  assert.deepEqual(await readPage('/manage?tab=add'), first);
+  const asset = await fetch(f.origin + first[0]);
+  assert.match(asset.headers.get('cache-control'), /immutable/);
+  assert.equal(await asset.text(), 'const value = 1;');
+  await fs.writeFile(js, 'const value = 22;');
+  const next = await readPage('/inventory');
+  assert.notEqual(next[0], first[0]);
+  assert.equal(next[1], first[1]);
+  assert.equal(await (await fetch(f.origin + next[0])).text(), 'const value = 22;');
+  assert.equal(await (await fetch(f.origin + first[0])).text(), 'const value = 1;');
+  const missing = await fetch(f.origin + first[0].replace('example.js', 'other.js'));
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get('cache-control'), 'no-store');
+});
+
 test('로컬에서는 문의 화면에 비활성 표시를 전달하고 조회와 제출을 중계하지 않는다', async t => {
   const f = await fixture(t);
   await fs.writeFile(path.join(f.webRoot, 'index.html'), '<html data-backend="supabase"><script src="inquiries.js" defer></script></html>');

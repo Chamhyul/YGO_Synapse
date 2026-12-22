@@ -10,6 +10,15 @@ const { createLocalPreview, previewOrigin } = require('../transition/api/local-p
 const root = path.resolve(__dirname, '..');
 const readCompose = file => yaml.load(fs.readFileSync(path.join(root, file), 'utf8'));
 const readPublic = file => fs.readFileSync(path.join(root, 'public', file), 'utf8');
+// 본문의 첫 인라인 스크립트가 사용하는 모듈만 HTML 파싱 중에 허용한다.
+function serveRouteScripts(route, url, origin) {
+    if (url.origin !== origin || route.request().resourceType() !== 'script') return;
+    if (/^\/_page\/[a-f0-9]{24}\/(?:i18n\/locales|page-routes)\.js$/.test(url.pathname)) return route.continue();
+    if (['/i18n/locales.js', '/page-routes.js'].includes(url.pathname)) {
+        return route.fulfill({ contentType: 'text/javascript', body: readPublic(url.pathname.slice(1)) });
+    }
+}
+
 const appCheckSdk = `(() => {
     const events = window.syntheticAppCheckEvents = [];
     let activated = false;
@@ -197,6 +206,8 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
             await page.route('**/*', route => {
                 const request = route.request();
                 const url = new URL(request.url());
+                const script = serveRouteScripts(route, url, origin);
+                if (script) return script;
                 if (request.isNavigationRequest() && url.href === origin + '/') return route.continue();
                 if (url.origin === origin && url.search === '?endpoint-check' && request.resourceType() === 'script') {
                     return route.continue();
@@ -305,6 +316,8 @@ test('비로그인 첫 덱코드 조회가 App Check를 준비하고 덱 카드�
         if (request.isNavigationRequest() && url.pathname === '/') {
             return route.fulfill({ contentType: 'text/html', body: readPublic('index.html') });
         }
+        const script = serveRouteScripts(route, url, origin);
+        if (script) return script;
         if (Object.hasOwn(sdk, url.pathname)) {
             return route.fulfill({ contentType: 'text/javascript', body: sdk[url.pathname] });
         }

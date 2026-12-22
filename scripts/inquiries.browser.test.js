@@ -7,7 +7,7 @@ const test = isolatedBrowserTest({headless:true,args:['--no-sandbox']});
 
 async function settings(browser, width, preview = false) {
     const mobile=width===390;
-    const page=await browser.newPage({viewport:{width,height:850},isMobile:mobile,
+    const page=await browser.newPage({locale:'ko-KR',viewport:{width,height:850},isMobile:mobile,
         ...(mobile?{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'}:{})});
     page.setDefaultTimeout(5000);
     if (preview) await page.addInitScript(() => {

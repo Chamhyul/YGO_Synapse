@@ -125,7 +125,7 @@ function fixture({ initialPage = 'home' } = {}) {
     history: { pushState() { location.hash = ''; } },
     UIStore: { mode: initialPage, lastManageMode: 'add', inventoryMode: 'dashboard' },
     currentToastInstance: null, currentToastMessage: null,
-    updateActiveNav() {}, toggleSearchWrapper() {}, initPageMove() {}, initPageDiscard() {},
+    updateActiveNav() {}, toggleSearchWrapper() {}, observeDesktopCardAlignment() {}, initPageAdd() {}, initPageMove() {}, initPageDiscard() {},
     prepareMembershipEntry() {},
     updateManageFooter() {}, renderInventoryGrid() {}, updateDashboardStats() {}, measureDeferredCardWidths() {},
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },

@@ -901,6 +901,7 @@ let isAppConfigured = false;
 const UIStore = {
     mode: null,
     pendingAuthNavigation: null,
+    pendingFaq: null,
     inventoryMode: 'dashboard',
     lastManageMode: 'add',
     pendingBlurFn: null,
@@ -1209,7 +1210,7 @@ function handleHashChange(skipAutomation = false) {
     // switchToMode의 비동기 해시 잠금 때문에 실제 검색이 생략되지 않게 합니다.
     isInternalHashChange = true;
     try {
-        const hash = window.location.hash.substring(1);
+        const hash = (globalThis.PageRoutes?.read() ?? window.location.hash).substring(1);
 
         // 모달 호출 해시인 경우, 모드 전환을 생략하고 모달만 띄우고 종료
         if (hash === 'terms' || hash === 'privacy') {
@@ -1223,12 +1224,12 @@ function handleHashChange(skipAutomation = false) {
 
         // 일반 모드 진입 시, 모달이 열려 있다면 닫아주기
         const termsModal = document.getElementById('terms-modal');
-        if (termsModal) {
+        if (termsModal && window.location.hash !== '#terms') {
             const inst = M.Modal.getInstance(termsModal);
             if (inst) inst.close();
         }
         const privacyModal = document.getElementById('privacy-modal');
-        if (privacyModal) {
+        if (privacyModal && window.location.hash !== '#privacy') {
             const inst = M.Modal.getInstance(privacyModal);
             if (inst) inst.close();
         }
@@ -1343,8 +1344,8 @@ async function initApp() {
     if (window.YgoDiscordPopup?.isCallback) return;
     document.querySelectorAll('#auto-location-input, #stock-popup .desktop-card-input, #manage-location-name')
         .forEach(bindDesktopFieldDisplay);
-    observeDesktopCardAlignment();
     if (document.documentElement?.dataset?.backend === 'supabase' && !globalThis.AppBackend) {
+        globalThis.PageRoutes?.ready();
         showLoading(false);
         showToast('데이터 연결 모듈을 불러오지 못했습니다. 새로고침해 주세요.', 'toast-error', 'errors.backend');
         return;
@@ -1354,12 +1355,25 @@ async function initApp() {
     if (globalThis.AppBackend?.discordReturnSession) handleDiscordOAuthCallback();
     let uiPrepared = false;
     try {
+    // 화면 모듈과 로컬 캐시를 기다리는 동안 사전 해석까지 진행한다. 적용 순서는 유지한다.
+    const initialRegion = PageRoutes.initialRegion();
+    const initialMessages = YgoI18n.prepare(initialRegion);
+    const pageScripts = globalThis.PageRoutes?.preparePage(location.pathname.slice(1));
     const footerVer = document.getElementById('footer-version');
     if (footerVer) footerVer.textContent = CLIENT_VERSION;
 
     // 로컬 DB 초기화
     const prepareCache = () => ClientCache.init();
-    await (window.YgoLoginTiming?.startupMeasure ? window.YgoLoginTiming.startupMeasure('cache', prepareCache) : prepareCache());
+    const cache = window.YgoLoginTiming?.startupMeasure ? window.YgoLoginTiming.startupMeasure('cache', prepareCache) : prepareCache();
+    if (pageScripts) {
+        const [, loaded] = await Promise.all([cache, pageScripts.then(() => true, () => false)]);
+        if (!loaded) {
+            await loadRegion(initialRegion, initialMessages);
+            showLoading(false);
+            showToast('데이터 연결 모듈을 불러오지 못했습니다. 새로고침해 주세요.', 'toast-error', 'errors.backend');
+            return;
+        }
+    } else await cache;
 
     // DB 복원 후 인스턴스에 안전하게 이름 목록 주입
     if (CardDataStore.allCardNames.length > 0 && cardCacheInstance) {
@@ -1367,7 +1381,9 @@ async function initApp() {
     }
 
     loadTheme();
-    loadRegion();
+    globalThis.PageRoutes?.restoreTabs();
+    if (!globalThis.AppBackend?.discordReturnSession) handleDiscordOAuthCallback();
+    const languageReady = loadRegion(initialRegion, initialMessages);
     checkClearBtn();
     const searchInput = document.getElementById('card-search');
     if (searchInput && !searchInput._isInputBound) {
@@ -1538,26 +1554,18 @@ async function initApp() {
     });
 
     // 홈 검색을 먼저 연결하고 워커의 준비 신호를 처리할 기회를 준다.
-    if (!location.hash && globalThis.YgoCardSuggestionIndex &&
+    if (!(globalThis.PageRoutes?.read() ?? location.hash) && globalThis.YgoCardSuggestionIndex &&
         !document.documentElement.classList.contains('is-mobile-device')) {
         await new Promise(resolve => setTimeout(resolve, 0));
     }
-    initPageAdd();
-
     // 서브 모듈 리스너 및 기능 초기화 일괄 실행
     fetchNotices();
 
-    if (!globalThis.AppBackend?.discordReturnSession) handleDiscordOAuthCallback();
     document.getElementById('manage-common-footer')?.addEventListener('click', event => {
         if (event.target.tagName === 'BUTTON') event.target.blur();
     });
     if (typeof initMobileSearchListeners === 'function') initMobileSearchListeners();
     if (typeof initOverlaySearchListeners === 'function') initOverlaySearchListeners();
-    if (document.documentElement.classList.contains('is-mobile-device')) {
-        renderMobileCards();
-    } else {
-        renderDesktopCards();
-    }
 
     // 구 버전에서 유입된 사용자 온보딩 처리
     startOnboarding();
@@ -1620,11 +1628,13 @@ async function initApp() {
     uiPrepared = true;
     window.YgoAuthBootstrap?.uiPrepared();
     resolveServiceUi();
+    Promise.resolve(languageReady).finally(() => globalThis.PageRoutes?.ready());
+    globalThis.PageRoutes?.listen(handleHashChange, checkUrlHashForModals);
     // 공용 데이터 동기화·자동 검색은 기존 준비 순서를 유지한다.
     await refreshInitialData();
 
     // 동기화 완료 후 자동화 로직만 별도로 추출하여 트리거 (캐시된 데이터 활용 보장)
-    const currentHash = window.location.hash.substring(1);
+    const currentHash = (globalThis.PageRoutes?.read() ?? window.location.hash).substring(1);
     if (currentHash.startsWith('search')) {
         if (!lastSearchState) handleHashChange(false);
     }
@@ -1633,8 +1643,6 @@ async function initApp() {
     if (autoLocWrap) {
         setupCustomDropdown(autoLocWrap, null);
     }
-
-    window.addEventListener('hashchange', handleHashChange);
 
     // 모든 초기화 완료 후 트랜지션 차단 해제 및 FODC 방지 클래스 제거
     requestAnimationFrame(() => {
@@ -1663,6 +1671,7 @@ async function initApp() {
     });
     } finally {
         if (!uiPrepared) {
+            globalThis.PageRoutes?.ready();
             window.YgoAuthBootstrap?.uiFailed();
             rejectServiceUi(new Error('화면 준비 실패'));
         }
@@ -1728,26 +1737,31 @@ function initFluidControlSizing() {
     const manageSegment = document.documentElement.classList.contains('is-mobile-device')
         ? document.getElementById('manage-top-segment') : null;
     const observer = new ResizeObserver(entries => {
+        // 스타일을 쓰기 전에 모든 높이를 읽어 같은 프레임의 재배치를 줄인다.
+        const changes = [];
         for (const { target } of entries) {
             const height = target.getBoundingClientRect().height;
             if (!height) continue;
             if (target === header) {
                 const minimum = parseFloat(getComputedStyle(header).minHeight) || 46;
-                document.documentElement.style.setProperty('--app-header-growth', `${Math.max(0, height - minimum)}px`);
+                changes.push([document.documentElement, '--app-header-growth', `${Math.max(0, height - minimum)}px`]);
             } else if (target === searchBox) {
-                document.documentElement.style.setProperty('--search-controls-height', `${height}px`);
+                changes.push([document.documentElement, '--search-controls-height', `${height}px`]);
             } else if (target === manageSegment) {
-                target.parentElement.style.setProperty('--manage-segment-height', `${height}px`);
+                changes.push([target.parentElement, '--manage-segment-height', `${height}px`]);
             } else if (target.id === 'region-dropdown') {
                 const wrapper = target.closest('.region-container.active');
-                if (wrapper) wrapper.style.setProperty('--region-dropdown-height', target.scrollHeight + 'px');
+                if (wrapper) changes.push([wrapper, '--region-dropdown-height', target.scrollHeight + 'px']);
             } else if (target.id === 'region-wrapper' || target.id === 'search-wrapper') {
-                target.style.setProperty('--measured-capsule-height', `${height}px`);
+                changes.push([target, '--measured-capsule-height', `${height}px`]);
                 // 사용법 행이 사라져도 로고의 정렬 기준은 검색 입력 행 높이로 유지한다.
                 if (target.id === 'search-wrapper') {
-                    document.getElementById('app-search-masthead')?.style.setProperty('--search-row-height', `${height}px`);
+                    changes.push([document.getElementById('app-search-masthead'), '--search-row-height', `${height}px`]);
                 }
             }
+        }
+        for (const [node, name, value] of changes) {
+            if (node && node.style.getPropertyValue(name) !== value) node.style.setProperty(name, value);
         }
         syncMembershipHeader();
     });
@@ -2026,6 +2040,12 @@ function setActivePage(page) {
         setViewActive(section, section === page);
     });
     if (page?.id === 'app-page-manage') measureDeferredCardWidths(page);
+    // 입력을 보존하는 문서 내 복귀에서도 홈이 그려지기 전에 최신 언어를 적용한다.
+    if (page?.id === 'app-page-home' && UIStore.pendingFaq) {
+        const { locale, faq, code } = UIStore.pendingFaq;
+        updateFaqLanguage(locale, faq, code);
+        UIStore.pendingFaq = null;
+    }
 }
 
 /* ==========================================================================
@@ -2035,18 +2055,87 @@ function setActivePage(page) {
 /**
  * 인벤토리 그리드의 전역 상태 관리 객체
  */
-let inventoryGridState = {
-    allData: [],        // 필터링/정렬 전 전체 데이터
-    filteredData: [],   // 필터링/정렬 후 현재 데이터셋
-    displayLimit: 50,   // 현재 표시 중인 행 수
-    sort: {
-        colIndex: 1,    // 기본 정렬: 카드 번호
-        dir: 'asc'      // 'asc' | 'desc'
-    },
-    filters: {},        // { colIndex: Set(선택된값들) } 또는 { colIndex: "검색어" }
-    isRendering: false,
-    lastSyncTime: 0     // 마지막으로 서버와 동기화한 시간
-};
+function createInventoryGridState() {
+    return {
+        allData: [],        // 필터링/정렬 전 전체 데이터
+        filteredData: [],   // 필터링/정렬 후 현재 데이터셋
+        displayLimit: 50,   // 현재 표시 중인 행 수
+        sort: {
+            colIndex: 1,    // 기본 정렬: 카드 번호
+            dir: 'asc'      // 'asc' | 'desc'
+        },
+        filters: {},        // { colIndex: Set(선택된값들) } 또는 { colIndex: "검색어" }
+        isRendering: false,
+        lastSyncTime: 0,
+        rendered: null,
+        appendTimer: null
+    };
+}
+let inventoryGridState = createInventoryGridState();
+
+function invalidateInventoryViews() {
+    cancelInventoryAppend();
+    inventoryGridState.rendered = null;
+    updateDashboardStats.rendered = null;
+    for (const panel of document.querySelectorAll('#app-page-inventory [data-stat-content]')) {
+        delete panel.statEntries;
+        delete panel.statRegion;
+    }
+}
+
+// 같은 문서에 남는 비활성 탭, 입력 시트와 지연 렌더링까지 이전 세션에서 분리한다.
+function resetAccountViews() {
+    invalidateInventoryViews();
+    inventoryGridState = createInventoryGridState();
+    closeInventoryFilter({ restoreFocus: false });
+    for (const id of ['inventory-grid-body', 'grid-status-area', 'inventory-filter-popup', 'mobile-grid-filter-sheet']) {
+        document.getElementById(id)?.replaceChildren();
+    }
+    document.getElementById('grid-append-sensor').hidden = true;
+    document.getElementById('inventory-scroll-area').scrollTop = 0;
+    updateGridHeaderUI();
+    for (const panel of document.querySelectorAll('#app-page-inventory [data-stat-content]')) panel.replaceChildren();
+    for (const id of ['total-cards', 'kind-cards', 'inv-total-cards', 'inv-kind-cards']) {
+        const node = document.getElementById(id);
+        delete node.dataset.i18nNumber;
+        node.textContent = '';
+    }
+    for (const node of document.querySelectorAll('.catalog-search-quantity')) node.textContent = '';
+    globalThis.SearchNavigation?.clearInventory();
+    if (lastSearchState?.type === 'target') lastSearchState.targetRows = [];
+    globalThis.ManagementLocations?.resetAccount();
+    globalThis.RegistrationLookup?.closeInline(false);
+    globalThis.RegistrationLookup?.close();
+    if (currentEditingRow) closeEntryBottomSheet();
+    for (const list of document.querySelectorAll('#app-page-manage [id*="-cards-list-"]')) {
+        list.querySelectorAll('[data-index]').forEach(row => row.remove());
+    }
+    initPageAdd.initialized = false;
+    const auto = document.getElementById('auto-location-input');
+    if (auto) {
+        auto.value = '';
+        delete auto.dataset.raw;
+        handleAutoLocInput(auto);
+        const trigger = document.getElementById('auto-location-trigger');
+        if (trigger) updateMobileAutoLocationButton(auto, trigger);
+    }
+    if (UIStore.mode === 'add') initPageAdd();
+    if (UIStore.mode === 'move') initPageMove({ animateEntrance: false });
+    if (UIStore.mode === 'discard') initPageDiscard({ animateEntrance: false });
+    for (const modal of document.querySelectorAll('[data-result-operation]')) {
+        globalThis.AppManagementResults?.clear(modal);
+        if (!modal.hidden) getAppModal(modal)?.close();
+    }
+    try { sessionStorage.removeItem('pending_action_data'); } catch { /* 저장소 제한 */ }
+}
+
+function cancelInventoryAppend() {
+    clearTimeout(inventoryGridState.appendTimer);
+    inventoryGridState.appendTimer = null;
+    inventoryGridState.isRendering = false;
+    const loader = document.getElementById('grid-bottom-loader');
+    if (loader) loader.hidden = true;
+}
 
 /**
  * [목록 진입점] 인벤토리 그리드 렌더링 상태 결정
@@ -2057,9 +2146,11 @@ async function renderInventoryGrid(forceSync = false) {
     const container = document.getElementById('inventory-grid-container');
     if (!container) return;
 
+    const grid = inventoryGridState;
     // 새로고침 시 인증 세션 복원 완료까지 대기
     if (!window.isAuthInitialized && !globalThis.AppBackend) {
         await waitForAuthInit();
+        if (grid !== inventoryGridState) return;
     }
 
     if (!UserStore.user) {
@@ -2096,6 +2187,7 @@ async function renderInventoryGrid(forceSync = false) {
                 setTimeout(() => { clearInterval(check); resolve(); }, 5000);
             })
         ]).then(() => {
+            if (grid !== inventoryGridState || !UserStore.user) return;
             const data = cardCacheInstance.getInventory();
             if (UserStore.isInitialSyncDone && UserStore.isUserDataSyncDone && data.length > 0) {
                 startGridRendering();
@@ -2109,6 +2201,11 @@ async function renderInventoryGrid(forceSync = false) {
     // 이미 모든 동기화가 끝난 상태에서의 렌더링 결정
     const data = cardCacheInstance.getInventory();
     if (UserStore.isInitialSyncDone && UserStore.isUserDataSyncDone && !forceSync && data.length > 0) {
+        const last = grid.rendered;
+        if (last && last.owner === UserStore.user && last.data === data && last.region === UIStore.currentRegion &&
+            last.mobile === document.documentElement.classList.contains('is-mobile-device') &&
+            last.body.isConnected && last.body.childElementCount === Math.min(grid.displayLimit, grid.filteredData.length) &&
+            document.getElementById('grid-status-area')?.hidden) return;
         startGridRendering();
     } else if (forceSync || (UserStore.isInitialSyncDone && UserStore.isUserDataSyncDone && data.length === 0)) {
         if (forceSync) {
@@ -2143,6 +2240,8 @@ function renderInventoryLoadingState(statusArea) {
  * 사용자 데이터 동기화 확인 및 진행
  */
 async function checkAndSyncInventoryData(force = false) {
+    const grid = inventoryGridState;
+    const current = () => grid === inventoryGridState && UserStore.user && UserStore.inventorySyncStatus === 'ready';
     const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const statusArea = document.getElementById('grid-status-area');
     const tbody = document.getElementById('inventory-grid-body');
@@ -2154,15 +2253,16 @@ async function checkAndSyncInventoryData(force = false) {
             await loadUserData(); // 정의되지 않은 syncUserData 대신 loadUserData 호출
         }
 
-        inventoryGridState.allData = cardCacheInstance.getInventory();
-        inventoryGridState.lastSyncTime = Date.now();
+        if (!current()) return;
+        grid.lastSyncTime = Date.now();
 
         const loaderText = statusArea ? statusArea.querySelector('.grid-loader-text') : null;
         if (loaderText) loaderText.textContent = appMsg`리스트 생성 중`;
 
-        setTimeout(startGridRendering, 300);
+        setTimeout(() => { if (current()) startGridRendering(); }, 300);
 
     } catch (e) {
+        if (grid !== inventoryGridState) return;
         console.error("인벤토리 동기화 실패:", e);
         // [지시] 실패 토스트 메시지 제거
         const data = cardCacheInstance.getInventory();
@@ -2179,6 +2279,8 @@ async function checkAndSyncInventoryData(force = false) {
  */
 function startGridRendering() {
     const appMsg = globalThis.YgoI18n?.text ?? String.raw;
+    cancelInventoryAppend();
+    inventoryGridState.rendered = null;
     inventoryGridState.allData = cardCacheInstance.getInventory();
     inventoryGridState.displayLimit = 50;
 
@@ -2198,6 +2300,12 @@ function startGridRendering() {
  * "데이터를 불러옵니다." 초기 상태 혹은 데이터 없음 상태 표시
  */
 function renderInventoryReadyState(message) {
+    cancelInventoryAppend();
+    inventoryGridState.rendered = null;
+    inventoryGridState.allData = [];
+    inventoryGridState.filteredData = [];
+    const sensor = document.getElementById('grid-append-sensor');
+    if (sensor) sensor.hidden = true;
     const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (message === undefined) message = appMsg`데이터를 불러옵니다.`;
     const tbody = document.getElementById('inventory-grid-body');
@@ -2317,6 +2425,8 @@ function renderInventoryListTable() {
 
     // 첫 배치 렌더링
     renderInventoryBatch(true);
+    inventoryGridState.rendered = { owner: UserStore.user, data: inventoryGridState.allData,
+        region: UIStore.currentRegion, mobile: document.documentElement.classList.contains('is-mobile-device'), body: tbody };
 
     // 스크롤 이벤트 바인딩 (인피니트 스크롤) - 중복 바인딩 방지
     if (!scrollArea.dataset.scrollBound) {
@@ -2365,6 +2475,7 @@ function formatInventoryIllustration(value) {
 }
 
 (() => {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     const panel = document.getElementById('inventory-illustration-tooltip');
     const tbody = document.getElementById('inventory-grid-body');
     const scrollArea = document.getElementById('inventory-scroll-area');
@@ -2490,32 +2601,39 @@ function renderInventoryBatch(isInitial = false, grid = inventoryGridState) {
     const tbody = document.getElementById('inventory-grid-body');
     if (!tbody) return;
 
-    if (isInitial) tbody.replaceChildren();
-
     const start = isInitial ? 0 : grid.displayLimit - 50;
     const end = Math.min(grid.displayLimit, grid.filteredData.length);
-    const Fragment = document.createDocumentFragment();
-
+    // 같은 위치의 표시값과 일러스트가 그대로면 행과 포커스를 보존한다.
+    const fragment = document.createDocumentFragment();
     for (let i = start; i < end; i++) {
         const row = grid.filteredData[i];
-        const tr = document.createElement('tr');
-        tr.innerHTML = `
-            <td>${escapeHTML(globalThis.AppBackend?.inventoryCardLabel?.(row) ?? row[0])}</td>
-            <td>${escapeHTML(row[1])}</td>
-            <td>${escapeHTML(getLocalizedRarity(row[2]))}</td>
-            <td>${escapeHTML(globalThis.YgoI18n?.number?.(row[3]) ?? String(row[3]))}</td>
-            <td>${escapeHTML(globalThis.AppBackend?.demoLabel?.(row[4]) ?? row[4])}</td>
-            <td>${escapeHTML(formatInventoryIllustration(row[5]))}</td>
-        `;
+        const values = [
+            globalThis.AppBackend?.inventoryCardLabel?.(row) ?? row[0], row[1], getLocalizedRarity(row[2]),
+            globalThis.YgoI18n?.number?.(row[3]) ?? String(row[3]),
+            globalThis.AppBackend?.demoLabel?.(row[4]) ?? row[4], formatInventoryIllustration(row[5])
+        ];
         const artworkUrl = grid === inventoryGridState && globalThis.AppBackend?.inventoryArtworkUrl?.(row[6], row[7]);
-        if (artworkUrl) {
-            tr.cells[5].dataset.artworkUrl = artworkUrl;
-            tr.cells[5].tabIndex = 0;
+        let tr = tbody.children[i];
+        if (!tr) {
+            tr = document.createElement('tr');
+            fragment.appendChild(tr);
         }
-        Fragment.appendChild(tr);
+        values.forEach((value, index) => {
+            const cell = tr.cells[index] || tr.insertCell();
+            const text = String(value ?? '');
+            if (cell.textContent !== text) cell.textContent = text;
+        });
+        const art = tr.cells[5];
+        if (artworkUrl) {
+            art.dataset.artworkUrl = artworkUrl;
+            art.tabIndex = 0;
+        } else if (art.dataset.artworkUrl) {
+            delete art.dataset.artworkUrl;
+            art.removeAttribute('tabindex');
+        }
     }
-
-    tbody.appendChild(Fragment);
+    while (tbody.childElementCount > end) tbody.lastElementChild.remove();
+    if (fragment.childElementCount) tbody.appendChild(fragment);
 
     // 더 불러올 데이터가 없으면 센서 숨김
     const sensor = document.getElementById('grid-append-sensor');
@@ -2539,7 +2657,7 @@ function handleGridScroll(e) {
         const loader = document.getElementById('grid-bottom-loader');
         if (loader) loader.hidden = false;
 
-        setTimeout(() => {
+        inventoryGridState.appendTimer = setTimeout(() => {
             inventoryGridState.displayLimit += 50;
             renderInventoryBatch(false);
             if (loader) loader.hidden = true;
@@ -2650,6 +2768,21 @@ document.addEventListener('keydown',event=>{if (event.key==='Escape' && inventor
 function switchToMode(mode, isInstant = false, subMode = null, transitionDuration = 400) {
     if (typeof managementSaves !== 'undefined' && managementSaves.size) return;
     UIStore.pendingAuthNavigation = null;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) isInstant = true;
+    // 첫 진입에 도구를 준비하는 동안 다른 메뉴를 선택하면 마지막 요청만 반영한다.
+    if (['manage', 'add', 'move', 'discard', 'location', 'settings'].includes(mode)) {
+        const ready = globalThis.PageRoutes?.preparePage(mode);
+        if (ready) {
+            UIStore.pendingAuthNavigation = ready;
+            return ready.then(() => {
+                if (UIStore.pendingAuthNavigation === ready) switchToMode(mode, isInstant, subMode, transitionDuration);
+            }, () => {
+                if (UIStore.pendingAuthNavigation !== ready) return;
+                UIStore.pendingAuthNavigation = null;
+                showToast('데이터 연결 모듈을 불러오지 못했습니다. 새로고침해 주세요.', 'toast-error', 'errors.backend');
+            });
+        }
+    }
     if (typeof OnboardingManager !== 'undefined' && OnboardingManager.isActive()) OnboardingManager.stop();
     if (mode !== 'search' && UIStore.mode === 'search' && typeof SearchNavigation !== 'undefined') SearchNavigation.leave();
     // 모바일 검색 모드 활성화 시 다른 페이지로 이동하면 검색창 자동 닫기 + 실제 페이지는 전환 애니메이션 스킵
@@ -2705,7 +2838,7 @@ function switchToMode(mode, isInstant = false, subMode = null, transitionDuratio
             UIStore.inventoryMode = subMode;
         } else {
             // 해시를 분석하여 초기 서브모드 결정
-            const hash = window.location.hash;
+            const hash = globalThis.PageRoutes?.read() ?? window.location.hash;
             if (hash.includes('inventory/list')) UIStore.inventoryMode = 'list';
             else if (hash.includes('inventory/dashboard')) UIStore.inventoryMode = 'dashboard';
         }
@@ -2713,36 +2846,13 @@ function switchToMode(mode, isInstant = false, subMode = null, transitionDuratio
     const previousMode = UIStore.mode;
     if (previousMode === 'location' && mode !== 'location') globalThis.ManagementLocations?.close();
     UIStore.mode = mode;
+    globalThis.PageRoutes?.saveTab(mode);
     updateActiveNav(mode);
     const body = document.body;
     const searchInput = document.getElementById('card-search');
 
-    // URL 해시 업데이트
-    if (!isInternalHashChange) {
-        isInternalHashChange = true;
-        let finalHash = '';
-
-        if (mode === 'home') {
-            finalHash = '';
-        } else if (mode === 'search') {
-            if (window.location.hash.startsWith('#search')) {
-                finalHash = window.location.hash.substring(1);
-            } else {
-                finalHash = 'search';
-            }
-        } else if (mode === 'inventory') {
-            finalHash = `${mode}/${UIStore.inventoryMode}`;
-        } else {
-            finalHash = mode;
-        }
-
-        if (finalHash === '') {
-            // 홈으로 이동 시 해시 제거 (앞/뒤로 가기 히스토리 보존을 위해 pushState 사용)
-            history.pushState(null, '', window.location.pathname + window.location.search);
-        } else {
-            window.location.hash = finalHash;
-        }
-        setTimeout(() => { isInternalHashChange = false; }, 100);
+    if (!isInternalHashChange && globalThis.PageRoutes) {
+        PageRoutes.write(PageRoutes.modeHash(mode, subMode));
     }
 
     if (mode === 'home') {
@@ -2785,14 +2895,21 @@ function switchToMode(mode, isInstant = false, subMode = null, transitionDuratio
     else if (mode === 'search') targetContentId = 'app-page-search';
     else if (isManageMode) {
         targetContentId = 'app-page-manage';
-        // 관리 탭 사이에서는 패널 전환만으로 첫 행을 표시한다.
-        const firstRowOptions = { animateEntrance: currentEl?.id !== targetContentId };
-        if (mode === 'move') initPageMove(firstRowOptions);
-        if (mode === 'discard') initPageDiscard(firstRowOptions);
     }
     else if (mode === 'settings') targetContentId = 'app-page-settings';
 
     const nextEl = document.getElementById(targetContentId);
+    if (nextEl && !nextEl.hasAttribute('data-visited')) {
+        nextEl.setAttribute('data-visited', '');
+        if (isManageMode) observeDesktopCardAlignment();
+    }
+
+    if (isManageMode) {
+        // 관리 탭 사이에서는 패널 전환만으로 첫 행을 표시한다.
+        const firstRowOptions = { animateEntrance: !isInstant && currentEl?.id !== targetContentId };
+        if (mode === 'move') initPageMove(firstRowOptions);
+        if (mode === 'discard') initPageDiscard(firstRowOptions);
+    }
 
     // [버그 수정] 동일 페이지 내에서 세부 모드(탭)만 바뀌는 경우 애니메이션을 생략함
     if (currentEl === nextEl) {
@@ -2932,11 +3049,15 @@ function toggleSearchWrapper(isOpen, { immediate = false, measureOnOpen = false 
 
 
 function initPageAdd() {
+    if (initPageAdd.initialized) return false;
     const isMobile = document.documentElement.classList.contains('is-mobile-device');
     const list = document.getElementById(isMobile ? 'mobile-cards-list-general' : 'desktop-cards-list-general');
-    if (!list) return;
-    list.innerHTML = '';
-    manageAddEntry();
+    if (!list) return false;
+    initPageAdd.initialized = true;
+    // 불러온 입력은 유지하고, 등록 탭에 처음 들어갈 때만 빈 행을 만든다.
+    if (list.querySelector('[data-index]')) return false;
+    manageAddEntry(null, { animateEntrance: false });
+    return true;
 }
 
 function adjustAddCount(delta) {
@@ -3027,13 +3148,9 @@ function handleAddButtonKey(e, type) {
     }
 }
 
-function manageAddEntry(initialData = null) {
-    const isMobile = document.documentElement.classList.contains('is-mobile-device');
-    if (isMobile) {
-        return mobileAddEntry('add', initialData);
-    } else {
-        return desktopAddEntry('add', initialData);
-    }
+function manageAddEntry(initialData = null, options) {
+    const add = document.documentElement.classList.contains('is-mobile-device') ? mobileAddEntry : desktopAddEntry;
+    return add('add', initialData, options);
 }
 
 
@@ -5662,18 +5779,14 @@ function syncRegionOptionSelection(code) {
         option.setAttribute('aria-selected', String(option.dataset.region === code));
     });
 }
-function loadRegion() {
-    let saved;
-    try { saved = localStorage.getItem(REGION_KEY); } catch { /* 저장소 차단 시 브라우저 설정 사용 */ }
-    const code = YgoLocales.resolve(saved, navigator.languages);
+function loadRegion(code, prepared) {
     UIStore.currentRegion = code;
     document.documentElement.dataset.region = code;
     syncRegionOptionSelection(code);
-    initFaqResources();
     const label = document.getElementById('region-text');
     [label.lang, label.textContent] = YgoLocales.regions[code];
     // 카드 조회와 로그인 준비는 번역 다운로드를 기다리지 않는다.
-    void selectRegion(code, true);
+    return selectRegion(code, true, prepared);
 }
 
 // 모든 드롭다운 닫기 (현재는 지역 설정만 및 검색바 등)
@@ -5862,10 +5975,10 @@ function refreshScreenLanguage() {
 }
 
 // 모든 파일이 준비된 마지막 요청만 UI, 저장값과 카드 지역에 반영한다.
-async function selectRegion(code, initial = false) {
+async function selectRegion(code, initial = false, prepared = null) {
     if (!Object.hasOwn(YgoLocales.regions, code)) return;
     if (!initial) closeDropdowns();
-    const messages = await YgoI18n.prepare(code);
+    const messages = await (prepared || YgoI18n.prepare(code));
     if (!messages) return;
     const changed = UIStore.currentRegion !== code;
     UIStore.currentRegion = code;
@@ -5876,10 +5989,15 @@ async function selectRegion(code, initial = false) {
     const search = document.getElementById('card-search');
     if (search?.placeholder) search.placeholder = YgoI18n.t('common.search');
     if (document.getElementById('noti-popup')?.hidden === false) renderNotiPopup();
-    updateFaqLanguage(messages.locale, messages.faq, code);
+    if (document.documentElement.hasAttribute?.('data-document-pages') && UIStore.mode !== 'home') {
+        UIStore.pendingFaq = { locale: messages.locale, faq: messages.faq, code };
+    } else {
+        updateFaqLanguage(messages.locale, messages.faq, code);
+    }
     syncRegionOptionSelection(code);
     if (YgoI18n.label && (changed || initial)) refreshScreenLanguage();
     if (initial) return;
+    globalThis.PageRoutes?.selectRegion();
     try { localStorage.setItem(REGION_KEY, code); } catch { /* 현재 탭에는 적용 */ }
     if (!changed) return;
 
@@ -5999,7 +6117,7 @@ function refreshCurrentSearchResult() {
                 renderCatalogResults(lastSearchState);
             }
         } else {
-            if (window.location.hash.startsWith('#search?')) {
+            if ((globalThis.PageRoutes?.read() ?? window.location.hash).startsWith('#search?')) {
                 handleHashChange(false);
                 return;
             }
@@ -6916,7 +7034,12 @@ function renderOwnedCardsToContainer(rows, container) {
         compareRarity,
         identifyRow: globalThis.AppBackend?.identifyOwnedRow,
         openOwnedStock: UserStore.user && globalThis.AppBackend?.id === 'supabase'
-            ? globalThis.ManagementLocations?.openOwnedStock : undefined,
+            ? globalThis.ManagementLocations?.openOwnedStock ?? (async (anchor, ...args) => {
+                const user = UserStore.user;
+                try { await globalThis.PageRoutes?.preparePage('search'); }
+                catch { return showToast('데이터 연결 모듈을 불러오지 못했습니다. 새로고침해 주세요.', 'toast-error', 'errors.backend'); }
+                if (anchor.isConnected && UserStore.user === user) globalThis.ManagementLocations?.openOwnedStock(anchor, ...args);
+            }) : undefined,
         describeRarity(key, card) {
             const index = rarityReverseMap[key];
             const row = index !== undefined ? rarityRows[index] : null;
@@ -7092,6 +7215,7 @@ function setInventorySyncStatus(status) {
         }
     });
     if (status !== 'ready' && UserStore.user) {
+        globalThis.invalidateInventoryViews?.();
         const pendingText = status === 'error' ? appMsg`확인 실패` : appMsg`확인 중`;
         document.querySelectorAll('.catalog-search-quantity').forEach(node => { node.textContent = pendingText; });
         document.querySelectorAll('.target-inventory-section').forEach(node => { node.textContent = status === 'error' ? appMsg`보유 정보 동기화 실패` : appMsg`보유 정보 동기화 중`; });
@@ -7633,6 +7757,7 @@ function renderInventoryPlaceholder(panel, pending) {
 }
 
 function renderSessionLoading(pending) {
+    if (pending) invalidateInventoryViews();
     document.body.classList.toggle('session-restoring', pending);
     const summary = pending || Boolean(UserStore.user);
     document.getElementById('home-unauth-content').hidden = summary;
@@ -9824,6 +9949,11 @@ function renderDashboardStatList(panelId, entries) {
 
     const content = panel.querySelector('[data-stat-content]');
     const empty = entries.length === 0;
+    if (!empty && content.firstElementChild && !content.hidden && content.statEntries?.length === entries.length &&
+        entries.every(([label, count], i) => content.statEntries[i][0] === label && content.statEntries[i][1] === count) &&
+        content.statRegion === (typeof UIStore === 'undefined' ? null : UIStore.currentRegion)) return;
+    content.statEntries = entries;
+    content.statRegion = typeof UIStore === 'undefined' ? null : UIStore.currentRegion;
     panel.querySelector('.loading-spinner-small').hidden = true;
     content.hidden = false;
     content.classList.toggle('ui-stat-empty', empty);
@@ -9886,6 +10016,9 @@ function updateDashboardStats() {
         return;
     }
 
+    const rows = cardCacheInstance.getInventory?.();
+    const last = updateDashboardStats.rendered;
+    if (rows && last && last.owner === UserStore.user && last.rows === rows && last.region === UIStore.currentRegion) return;
     const invTotalElem = document.getElementById('inv-total-cards');
     const invKindElem = document.getElementById('inv-kind-cards');
     const formatNumber = globalThis.YgoI18n?.number ?? String;
@@ -9901,6 +10034,7 @@ function updateDashboardStats() {
 
     renderDashboardStatList('inv-location-stats', locations);
     renderDashboardStatList('inv-rarity-stats', rarities);
+    if (rows && UserStore.user && typeof UIStore !== 'undefined') updateDashboardStats.rendered = { owner: UserStore.user, rows, region: UIStore.currentRegion };
 }
 
 /**
@@ -9954,6 +10088,10 @@ function switchInventoryMode(mode, instant) {
 
 function updateInventoryUrl() {
     if (UIStore.mode !== 'inventory') return;
+    if (globalThis.PageRoutes) {
+        if (!isInternalHashChange) PageRoutes.write('#inventory/' + UIStore.inventoryMode, true);
+        return;
+    }
     const finalHash = `inventory/${UIStore.inventoryMode}`;
     if (window.location.hash !== '#' + finalHash) {
         isInternalHashChange = true;
@@ -10438,6 +10576,7 @@ function applyServiceAuthState(user, initialData, initialAccount) {
         UserStore.claimsSyncStatus = 'idle';
         globalThis.YgoMembershipClaimsSync?.cancel();
         cardCacheInstance.clearAll();
+        if (previousOwner) globalThis.resetAccountViews?.();
         clearTimeout(inventoryMigrationTimer);
         delete UserStore.settings.membership;
         UserStore.sourceMembership = null;
@@ -10876,7 +11015,11 @@ function getCommonModalOptions() {
                     const currentHash = window.location.hash;
                     if (currentHash === '#terms' || currentHash === '#privacy') {
                         const targetHash = UIStore.lastHashBeforeModal || '';
-                        window.history.pushState(null, null, window.location.pathname + window.location.search + targetHash);
+                        if (history.state?.legalModal) history.back();
+                        else {
+                            window.history.replaceState(history.state, '', window.location.pathname + window.location.search + targetHash);
+                            globalThis.PageRoutes?.remember();
+                        }
                         UIStore.lastHashBeforeModal = '';
                     }
                 }
@@ -10886,8 +11029,9 @@ function getCommonModalOptions() {
                 if (el.id === 'discard-result-modal') handleContinueDiscard();
                 if (el.id === 'legacy-migration-modal') {
                     sessionStorage.removeItem('ygo_redirect_legacy');
-                    const cleanUrl = window.location.protocol + '//' + window.location.host + window.location.pathname + window.location.hash;
-                    window.history.replaceState({ path: cleanUrl }, '', cleanUrl);
+                    const cleanUrl = new URL(location.href);
+                    cleanUrl.searchParams.delete('from');
+                    window.history.replaceState(history.state, '', cleanUrl.href);
                 }
             } finally {
                 // 성공 행 정리 후에도 존재하는 대상으로 초점을 복귀한다.
@@ -10993,6 +11137,8 @@ function renderLinkedAccounts(user) {
             getAccountCardElement('nickname').textContent = appMsg`게스트`;
             getAccountCardElement('joined').textContent = appMsg`가입일: -`;
             getAccountCardElement('nickname-input').value = '';
+            getAccountCardElement('nickname-input').placeholder = '';
+            getAccountCardElement('joined').onLanguageChange = null;
             renderMembershipSettings(null);
         }
     }
@@ -11095,11 +11241,13 @@ function confirmNicknameEdit() {
 async function updateNickname(newNickname) {
     const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (!UserStore.user) return;
-    UserStore.accountRevision++;
-    
+    const owner = UserStore.user;
+    const revision = ++UserStore.accountRevision;
+
     try {
         // Firestore 직접 조작 대신 신설된 updateNickname API 엔드포인트 호출
         const res = await callApi('updateNickname', {}, { nickname: newNickname });
+        if (UserStore.user !== owner || UserStore.accountRevision !== revision) return;
         
         if (res && res.success) {
             showToast(appMsg`닉네임이 성공적으로 변경되었습니다.`, 'toast-main');
@@ -11109,6 +11257,7 @@ async function updateNickname(newNickname) {
             showToast(res?.message || appMsg`닉네임 변경에 실패했습니다.`, 'toast-alert');
         }
     } catch (e) {
+        if (UserStore.user !== owner || UserStore.accountRevision !== revision) return;
         console.error("[Settings] Nickname update error:", e);
         showToast(appMsg`닉네임 변경에 실패했습니다.`, 'toast-alert');
     }
@@ -11465,7 +11614,7 @@ async function startDiscordMembershipVerify() {
                 timingParams: { discordFlow: 'popup', discordStartPrepared: String(wasPrepared), discordNavigationMs: String(navigationMs) } });
             return;
         }
-        sessionStorage.setItem('discord_membership_verification', JSON.stringify(pending));
+        sessionStorage.setItem('discord_membership_verification', JSON.stringify({ ...pending, returnRoute: globalThis.PageRoutes?.read(), returnRegion: globalThis.PageRoutes?.region() }));
         sessionStorage.removeItem('discord_oauth_pending');
         // 이동/복귀 계측에는 계정·state·주소 없이 숫자와 준비 여부만 남긴다.
         try {
@@ -11539,6 +11688,13 @@ async function handleDiscordOAuthCallback(popupProof) {
         const pending = JSON.parse(raw);
         if (!pending || pending.state !== state || !Number.isFinite(pending.expiresAt) || pending.expiresAt <= Date.now()) {
             throw Object.assign(new Error(), { code: 'DISCORD_VERIFICATION_EXPIRED' });
+        }
+        if (!popup && globalThis.PageRoutes && typeof pending.returnRoute === 'string') {
+            const back = new URL(PageRoutes.href(pending.returnRoute), location.origin);
+            if (Object.hasOwn(YgoLocales.regions, pending.returnRegion)) back.searchParams.set('region', pending.returnRegion);
+            history.replaceState(history.state, '', back);
+            PageRoutes.remember();
+            if (UIStore.mode) handleHashChange(false);
         }
         if (!code) { trace?.finish('cancelled'); showToast('Discord 인증을 취소했습니다.', 'toast-info', 'errors.discordCancel'); return; }
         setDiscordMembershipHeader('pending', pending.uid);
@@ -12445,11 +12601,11 @@ function showMigrationResultModal(result) {
     getAppModal(modal).open();
 }
 
-function openLegacyDataImport() {
+async function openLegacyDataImport() {
     if (!checkAuthBeforeAction()) return;
     M.Modal.getInstance(document.getElementById('legacy-migration-modal')).close();
-    switchToMode('settings');
-    openMigrationModal('file');
+    await switchToMode('settings');
+    if (UIStore.mode === 'settings') openMigrationModal('file');
 }
 
 function checkAuthBeforeAction() {
@@ -12473,21 +12629,29 @@ function checkAuthBeforeAction() {
     if (!window.visualViewport) return;
 
     let initialHeight = window.visualViewport.height;
+    const root = document.documentElement;
+    const search = document.getElementById('mobile-search-overlay');
+    let searchKeyboard = false;
 
     const handleResize = () => {
         const currentHeight = window.visualViewport.height;
-        // 높이가 초기 높이의 75% 미만으로 줄어들면 키보드가 올라온 것으로 판단
-        if (currentHeight < initialHeight * 0.75) {
-            document.documentElement.classList.add('nav-hidden');
-        } else {
-            document.documentElement.classList.remove('nav-hidden');
-            // 초기 높이보다 커지는 경우(회전 등) 대응
-            if (currentHeight > initialHeight) {
-                initialHeight = currentHeight;
-            }
+        const keyboardOpen = currentHeight < initialHeight * 0.75;
+        // 검색이 먼저 닫혀도 키보드가 내려오는 도중에 메뉴를 뒤늦게 숨기지 않는다.
+        if (!keyboardOpen) {
+            searchKeyboard = false;
+            initialHeight = Math.max(initialHeight, currentHeight);
+        } else if (search && !search.hidden && !root.classList.contains('modal-open')) {
+            searchKeyboard = true;
         }
+        root.classList.toggle('nav-hidden', keyboardOpen && !searchKeyboard);
     };
 
+    document.addEventListener('focusin', ({ target }) => {
+        if (!searchKeyboard || search.contains(target) || !target.matches('input, textarea, [contenteditable="true"]')) return;
+        // 키보드를 내리지 않고 다른 입력란으로 옮긴 경우에는 기존 숨김을 즉시 적용한다.
+        searchKeyboard = false;
+        root.classList.toggle('nav-hidden', window.visualViewport.height < initialHeight * 0.75);
+    });
     window.visualViewport.addEventListener('resize', handleResize);
 })();
 
@@ -12510,6 +12674,8 @@ function updateTotals() {
 
     // 대시보드 통계도 함께 업데이트
     if (typeof updateDashboardStats === 'function') updateDashboardStats();
+    if (typeof UIStore !== 'undefined' && UIStore.mode === 'inventory' && UIStore.inventoryMode === 'list' &&
+        UserStore.user && UserStore.isUserDataSyncDone) renderInventoryGrid();
 }
 
 /**
@@ -12547,7 +12713,8 @@ function openTermsModal(e) {
 
         // 해시 업데이트 (URL에 명시적으로 노출)
         if (window.location.hash !== '#terms') {
-            window.history.pushState(null, null, '#terms');
+            window.history.pushState({ ...history.state, legalModal: true }, '', '#terms');
+            globalThis.PageRoutes?.remember();
         }
     }
 }
@@ -12567,7 +12734,8 @@ function openPrivacyModal(e) {
 
         // 해시 업데이트
         if (window.location.hash !== '#privacy') {
-            window.history.pushState(null, null, '#privacy');
+            window.history.pushState({ ...history.state, legalModal: true }, '', '#privacy');
+            globalThis.PageRoutes?.remember();
         }
     }
 }
@@ -12593,7 +12761,7 @@ function checkUrlHashForModals() {
 }
 
 // 이벤트 리스너 등록 (새로고침 시 유지 및 URL 직접 접근 지원)
-window.addEventListener('load', checkUrlHashForModals);
+if (!globalThis.PageRoutes) window.addEventListener('load', checkUrlHashForModals);
 /**
  * 데이터 내보내기 모달 열기
  */
@@ -12714,6 +12882,8 @@ function handleManageUI(mode, preserveInputNodes = false) {
         globalThis.ManagementLocations?.render();
         return;
     }
+
+    if (mode === 'add' && initPageAdd()) return;
 
     // 검색 복귀 또는 행 추가·삭제 중 탭 재진입 시 작성 중인 노드를 유지한다.
     const target = document.getElementById(targetId);
@@ -13246,6 +13416,7 @@ function triggerMobileDiscardDelete(idx) {
 let mobileSearchOpenFrame = null;
 let mobileSearchCloseTimer = null;
 let mobileSearchOverlaySequence = 0;
+let mobileSearchLockedNav = null;
 
 function openMobileSearch() {
     const overlay = document.getElementById('mobile-search-overlay');
@@ -13260,6 +13431,12 @@ function openMobileSearch() {
     if (history.state?.mobileSearchOpen) history.replaceState({ ...history.state, ...overlayEntry }, '');
     else history.pushState(overlayEntry, '');
 
+    // 모달이 별도로 잠그는 바깥 컨테이너와 분리해 메뉴만 닫힘 완료까지 차단한다.
+    const nav = document.querySelector('.app-navi--mobile');
+    if (nav && !nav.inert) {
+        mobileSearchLockedNav = nav;
+        nav.inert = true;
+    }
     overlay.hidden = false;
     // display:none에서 복귀한 닫힘 상태를 먼저 계산하여 상단 이동·배경 페이드를 시작한다.
     void overlay.offsetHeight;
@@ -13308,6 +13485,10 @@ function closeMobileSearch(fromPopState = false) {
     
     mobileSearchCloseTimer = setTimeout(() => {
         overlay.hidden = true;
+        if (mobileSearchLockedNav) {
+            mobileSearchLockedNav.inert = false;
+            mobileSearchLockedNav = null;
+        }
         if (input) input.value = '';
         const dropdown = document.getElementById('mobile-custom-dropdown');
         if (dropdown) dropdown.classList.remove('active');

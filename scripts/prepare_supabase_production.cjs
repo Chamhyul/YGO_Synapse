@@ -64,7 +64,8 @@ function prepare(input, hosting, { primaryDomain = false } = {}) {
   const productionRewrite = { source: '/api/v2/**', run: { serviceId: service, region, pinTag: true } };
   const configuredRewrites = hosting?.rewrites?.filter(rule => rule.source === '/api/v2/**') || [];
   if (hosting?.site !== project || hosting.public !== 'public' ||
-      hosting.rewrites?.at(-1)?.source !== '**' || configuredRewrites.length > 1
+      hosting.rewrites?.at(-1)?.source !== '/{search,inventory,manage,settings}{,/}'
+      || hosting.rewrites.at(-1).destination !== '/index.html' || configuredRewrites.length > 1
       || configuredRewrites.some(rule => JSON.stringify(rule) !== JSON.stringify(productionRewrite))) {
     throw Error('기존 운영 Hosting 설정을 확인해 주세요.');
   }

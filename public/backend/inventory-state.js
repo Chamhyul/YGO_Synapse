@@ -81,15 +81,22 @@
  function create(){
   let sequence=0,privateState={profile:null,generation:null,inventoryState:'missing',hasProfile:false,preferences:{},account:null},locations=new Map(),locationOrder=[],memo;
   const root={session:{uid:null,epoch:0,phase:'signed_out'},inventory:{items:null,locations,locationOrder},catalog:{cards:new Map()},readView:null};
-  const changed=()=>{sequence++;memo=undefined;};
+  // 계정·설정 응답만 바뀐 경우 불변 보유 행과 집계는 그대로 사용한다.
+  let inventoryMemo;
+  const metadataChanged=()=>{sequence++;memo=undefined;};
+  const changed=()=>{metadataChanged();inventoryMemo=undefined;};
+  function inventoryView(key,build){
+   if(inventoryMemo?.key===key)return inventoryMemo.value;
+   const value=build();inventoryMemo={key,value};return value;
+  }
   class EntityMap extends Map{set(k,v){super.set(k,Object.freeze(v));changed();return this;}delete(k){const done=super.delete(k);if(done)changed();return done;}clear(){if(this.size){super.clear();changed();}}}
   root.inventory.items=new EntityMap();
-  const aliases={};for(const key of ['profile','generation','inventoryState','hasProfile','preferences','account'])Object.defineProperty(aliases,key,{get:()=>privateState[key],set:value=>{privateState[key]=key==='profile'&&value?new Proxy(value,{set:(target,k,v)=>{target[k]=v;changed();return true;}}):value;changed();}});
+  const aliases={};for(const key of ['profile','generation','inventoryState','hasProfile','preferences','account'])Object.defineProperty(aliases,key,{get:()=>privateState[key],set:value=>{privateState[key]=key==='profile'&&value?new Proxy(value,{set:(target,k,v)=>{target[k]=v;metadataChanged();return true;}}):value;metadataChanged();}});
   Object.defineProperties(aliases,{items:{get:()=>root.inventory.items,set:value=>{root.inventory.items=new EntityMap(value);changed();}},locations:{get:()=>root.inventory.locationOrder.map(id=>root.inventory.locations.get(id)),set:value=>{root.inventory.locations=new Map(value.map(l=>[l.id,l]));root.inventory.locationOrder=value.map(l=>l.id);changed();}}});
   function commit(value){for(const key of ['profile','generation','preferences','account','inventoryState','hasProfile'])if(value[key]!==undefined)aliases[key]=value[key];aliases.items=new Map(value.items.map(i=>[i.id,i]));aliases.locations=value.locations;root.session.uid=value.profile.userId;changed();}
   function clear(){root.session.epoch++;root.session.uid=null;root.session.phase='signed_out';root.inventory.items.clear();aliases.locations=[];aliases.profile=null;aliases.account=null;aliases.preferences={};aliases.generation=null;aliases.inventoryState='missing';aliases.hasProfile=false;root.readView=null;changed();}
   function cached(key,build){if(memo?.key===key&&memo.sequence===sequence)return memo.value;const value=build();memo={key,sequence,value};return value;}
-  return {root,aliases,commit,clear,changed,cached,get sequence(){return sequence;}};
+  return {root,aliases,commit,clear,changed,cached,inventoryView,get sequence(){return sequence;}};
  }
  return Object.freeze({locales,columns,pack,unpack,validate,projectedCards,groupSources,create});
 });

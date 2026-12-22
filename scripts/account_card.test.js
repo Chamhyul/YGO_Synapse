@@ -24,7 +24,7 @@ function setup(extra = {}) {
   };
   const ctx = vm.createContext({
     document: { querySelector: () => card },
-    UserStore: { user: { uid: 'account-uid' }, settings: {} },
+    UserStore: { user: { uid: 'account-uid' }, accountRevision: 0, settings: {} },
     showToast() {}, loadUserData() {}, console,
     ...extra,
   });

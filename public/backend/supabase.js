@@ -98,14 +98,19 @@ const client=(()=>{
    includeToken=false;
   }
   if(registrationOwner)requireRegistrationOwner(registrationOwner);
+  const epoch=store.root.session.epoch;
   const firebaseUser=state.firebaseUser;
+  const checkSession=()=>{
+   if(!includeToken)return;
+   if(epoch!==store.root.session.epoch || firebaseUser!==state.firebaseUser)throw Error('서비스 계정이 변경되었습니다.');
+   if(firebaseUser)requireRegistrationOwner(firebaseUser);
+  };
   const token=registrationOwner ? (preparedToken ?? await awaitApiPreparation(firebaseUser.getIdToken(),signal))
    : includeToken ? (firebaseUser ? await awaitApiPreparation(firebaseUser.getIdToken(),signal) : state.token) : null;
-  if(includeToken && firebaseUser!==state.firebaseUser)throw Error('서비스 계정이 변경되었습니다.');
-  if(registrationOwner)requireRegistrationOwner(registrationOwner);
+  checkSession();
   if(state.localInventory && token && !appCheck && /^(bootstrap|registration|locations|inventory|preferences|profile|membership|clearUserData|checkSheet|migrateFromData|migrateFromSheet)(?:[/?]|$)/.test(path)){
    appCheck=await getRegistrationAppCheck(signal);
-   if(firebaseUser!==state.firebaseUser)throw Error('서비스 계정이 변경되었습니다.');
+   checkSession();
   }
   const operation=path.startsWith('registration')?'getRegistrationStatus':/^(bootstrap|catalog\/inventory-batches|catalog\/registration)/.test(path)?'getUserData':null;
   const timing=operation && root.YgoLoginTiming?.request(operation);
@@ -119,6 +124,7 @@ const client=(()=>{
    ...(direct?{mode:'cors',credentials:'omit',redirect:'error'}:{}),
    headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(token?{Authorization:'Bearer '+token}:{}),...(appCheck?{'X-Firebase-AppCheck':appCheck}:{}),...(resultStream?{Accept:'application/x-ndjson'}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}));
   const value=await run('response_json',()=>res.ok && resultStream ? resultStream.read(res) : res.json());
+  checkSession();
   if(!res.ok)throw Object.assign(Error(value.message||value.code||'SERVICE_UNAVAILABLE'),{status:res.status,code:value.code});
   return value;
  }
@@ -186,7 +192,10 @@ const client=(()=>{
   return [raw?.name||item.name,raw?.number||(p?numberKey(p):item.number||'미확인 수록'),rarity,Number(item.quantity),item.locationName,
    raw?.illustration||(item.artworkId?artSlot(card,{artworkId:item.artworkId}):'미확정'),item.cid||'',item.id,item.printingId,item.variantId,item.locationId];
  }
- function snapshot(){return store.cached(UIStore.currentRegion||'ko',buildSnapshot);}
+ function snapshot(){
+  const region=UIStore.currentRegion||'ko';
+  return store.cached(region,()=>buildSnapshot(store.inventoryView(region,buildInventoryView)));
+ }
  function inventoryRarityLabel(key){
   if(typeof key!=='string')return;
   if(key.startsWith(unmatchedRarityPrefix))return key.slice(unmatchedRarityPrefix.length);
@@ -260,7 +269,11 @@ const client=(()=>{
   }
   return {cards:Object.freeze(cards),numbers:[...usedNumbers].sort(),numbersByName,numberBaseByLabel};
  }
- function buildSnapshot(){
+ function buildSnapshot(view=buildInventoryView()){
+  return {success:true,...state.account,nickname:state.profile?.nickname||state.profile?.userId||'',createdAt:state.profile?.createdAt||null,
+   ...view,settings:{...state.preferences,nickname:state.profile?.nickname||state.profile?.userId||'',membership:state.account?.membership||{status:'unknown'}}};
+ }
+ function buildInventoryView(){
   const allCards=[],managementEntries=[],displayLocations=new Map(),kindKeys=new Set(),rarities={},rarityLabels=new Map();let amount=0;
   for(const item of state.items.values()){
    const fields=row(item);allCards.push(Object.freeze(fields));amount+=fields[3];
@@ -274,11 +287,9 @@ const client=(()=>{
     if(rarity)rarities[rarity]=(rarities[rarity]||0)+fields[3];
    }
   }
-  return {success:true,...state.account,nickname:state.profile?.nickname||state.profile?.userId||'',createdAt:state.profile?.createdAt||null,
-   allCards:Object.freeze(allCards),amount,locations:Object.fromEntries(state.locations.map(l=>[l.name,[]])),rarities:{},
+  return {allCards:Object.freeze(allCards),amount,locations:Object.fromEntries(state.locations.map(l=>[l.name,[]])),rarities:{},
    inventoryDisplaySummary:{version:1,amount,kindCount:kindKeys.size,locations:Object.fromEntries([...displayLocations].map(([name,kinds])=>[name,[...kinds]])),rarities,rarityLabels},
-   managementInventory:managementInventory(managementEntries),
-   settings:{...state.preferences,nickname:state.profile?.nickname||state.profile?.userId||'',membership:state.account?.membership||{status:'unknown'}}};
+   managementInventory:managementInventory(managementEntries)};
  }
  function receive(value){
   store.commit({...value,account:value.membership?{accountRole:value.accountRole,membership:value.membership,sourceMembership:value.sourceMembership,membershipClaims:value.membershipClaims,claimsPending:value.claimsPending}:state.account});
@@ -861,7 +872,7 @@ const client=(()=>{
  async function login(){
   await ready();let value;
   if(portfolioDemo){
-   const {createDemo}=await import('../demo/session.js');
+   const {createDemo}=await import('/demo/session.js');
    state.demoSession=await createDemo();
    for(const card of state.demoSession.cards)if(!cardFor(card.cid))putCard(card);
    index();
@@ -913,19 +924,96 @@ const client=(()=>{
    return request(true);
   }
  }
+ function installInventoryView(value,user,current){
+  const candidate=root.YgoInventoryState.validate(value,user.uid),projected=root.YgoInventoryState.projectedCards(candidate);
+  if(!current())throw Error('서비스 계정이 변경되었습니다.');
+  const merged=new Map([...store.root.catalog.cards].filter(([,card])=>!card.projectionOnly));
+  for(const card of projected)if(!merged.has(card.cid))merged.set(card.cid,card);
+  state.cards=[...merged.values()];
+  store.root.readView={version:1,rulesVersion:value.rulesVersion,locale:value.locale,inventoryState:value.inventoryState};
+  if(projected.length)measureLoginStage('catalog_index',index,'getUserData');
+ }
+ // 다른 탭에는 변경 여부만 알린다. 내용은 각 탭이 자신의 인증으로 확인한다.
+ let inventoryChannel;
+ function watchInventory(user){
+  stopWatchingInventory();
+  if(!user || !root.BroadcastChannel)return;
+  let channel;
+  try{channel=new root.BroadcastChannel('synapse-inventory');}catch{return;}
+  const epoch=store.root.session.epoch;
+  const current=()=>epoch===store.root.session.epoch && state.firebaseUser===user &&
+   root.firebase.auth().currentUser===user && UserStore.user===user;
+  let pending=false,running=false,timer;
+  function schedule(){
+   clearTimeout(timer);
+   if(pending && !running && !document.hidden && current())timer=setTimeout(refresh,150);
+  }
+  async function refresh(){
+   if(!current() || document.hidden || state.pending.size || UserStore.inventorySyncStatus!=='ready')return;
+   running=true;
+   let failed=false;
+   pending=false;
+   const region=UIStore.currentRegion;
+   try{
+    const result=await registration(user,undefined,{includeUserData:true});
+    if(!current())return;
+    if(!result?.success)return;
+    if(result.registered===false){clearClientSession();return;}
+    const value=result.initialView;
+    if(result.registered!==true || value?.success!==true || value.profile?.userId!==user.uid ||
+     !older(state.profile.revision,value.profile.revision))return;
+    if(region!==UIStore.currentRegion || state.pending.size || UserStore.inventorySyncStatus!=='ready'){
+     pending=true;
+     return;
+    }
+    installInventoryView(value,user,current);
+    // 현재 탭의 권한과 편집 중인 설정은 별도 검증 경로를 유지한다.
+    store.commit({items:value.items,locations:value.locations,generation:value.generation,
+     inventoryState:value.inventoryState,hasProfile:value.hasProfile,profile:{...state.profile,revision:value.profile.revision}});
+    applyUserData(snapshot(),{includeSettings:false});
+   }catch{
+    // 일시적인 오류는 다음 탭 복귀나 변경 신호에서 재확인한다.
+    pending=true;
+    failed=true;
+   }finally{
+    running=false;
+    if(!failed)schedule();
+   }
+  }
+  channel.onmessage=event=>{
+   if(event.data==='changed'){pending=true;schedule();}
+  };
+  document.addEventListener('visibilitychange',schedule);
+  inventoryChannel={channel,schedule,close(){
+   clearTimeout(timer);
+   document.removeEventListener('visibilitychange',schedule);
+   channel.close();
+  }};
+ }
+ function stopWatchingInventory(){
+  inventoryChannel?.close();
+  inventoryChannel=null;
+ }
+ const inventoryWrites=new Set(['addCards','moveCards','discardCards','addLocation','deleteLocation',
+  'mergeLocation','renameLocation','moveLocation','clearUserData','migrateFromData','migrateFromSheet']);
+ async function request(action,params,data){
+  if(!inventoryChannel || !inventoryWrites.has(action))return dispatch(action,params,data);
+  const before=state.profile?.revision, watcher=inventoryChannel;
+  try{return await dispatch(action,params,data);}
+  finally{
+   if(watcher===inventoryChannel){
+    if(before!==state.profile?.revision)watcher.channel.postMessage('changed');
+    watcher.schedule();
+   }
+  }
+ }
  async function finishLogin(value,user,isCurrent=()=>true,signal){
   const token=state.token;
   const firebaseUser=state.firebaseUser;
   const current=()=>isCurrent() && token===state.token && firebaseUser===state.firebaseUser && !signal?.aborted;
   const cards=measureLoginStage('inventory_catalog',async()=>{
    if(Object.hasOwn(value,'version')){
-    const candidate=root.YgoInventoryState.validate(value,user.uid),projected=root.YgoInventoryState.projectedCards(candidate);
-    if(!current())throw Error('서비스 계정이 변경되었습니다.');
-    const merged=new Map([...store.root.catalog.cards].filter(([,card])=>!card.projectionOnly));
-    for(const card of projected)if(!merged.has(card.cid))merged.set(card.cid,card);
-    state.cards=[...merged.values()];
-    store.root.readView={version:1,rulesVersion:value.rulesVersion,locale:value.locale,inventoryState:value.inventoryState};
-    if(projected.length)measureLoginStage('catalog_index',index,'getUserData');
+    installInventoryView(value,user,current);
    }else await loadInventoryCards(value.items,current,signal,value.inventoryCatalogVersion===1,value.inventoryCatalogVersion===1 && value.inventoryCatalogBatchVersion===1,value.inventoryCatalogWireVersion===1,value.inventoryCatalog);
   },'getUserData');
   await (signal ? awaitApiPreparation(cards,signal) : cards);
@@ -948,6 +1036,7 @@ const client=(()=>{
   if(UIStore.mode==='inventory' && UIStore.inventoryMode==='list')renderInventoryGrid();
   updateUserInfoCard(user,{Nickname:state.profile.nickname,createdAt:state.profile.createdAt});renderLinkedAccounts(user);showLoading(false);getAppModal(document.getElementById('auth-modal'))?.close();
   store.root.session.phase='ready';
+  watchInventory(firebaseUser);
   endRender?.(true);root.YgoLoginTiming?.current()?.checkpoint('inventory_ready');
   if(!firebaseUser)showToast(portfolioDemo?'체험 모드입니다. 새로고침하면 샘플 데이터로 돌아갑니다.':'샘플 계정으로 연결했습니다.','',portfolioDemo?'common.demo':'common.sample');
   if(typeof OnboardingManager !== 'undefined')OnboardingManager.authChanged(true);return user;
@@ -1215,6 +1304,7 @@ const client=(()=>{
   }
  }
  async function dispatch(action,params={},data){
+  const sessionEpoch=store.root.session.epoch;
   if(['getRegistrationStatus','completeRegistration'].includes(action) && state.firebaseUser){
    const user=state.firebaseUser;
    if(action==='completeRegistration'){
@@ -1224,6 +1314,7 @@ const client=(()=>{
    return registration(user);
   }
   await ready();
+  if(sessionEpoch!==store.root.session.epoch)throw Error('서비스 계정이 변경되었습니다.');
   if(Object.hasOwn(membershipActions,action)){
    const endpoint=membershipActions[action], [provider]=endpoint.split('/');
    if(!state.firebaseUser || !state.membershipProviders?.includes(provider))return unavailable();
@@ -1235,6 +1326,7 @@ const client=(()=>{
   if(action==='getUserData'){
    if(data?.membershipClaimsOnly)return prepareMembershipEntry({claimsOnly:true});
    await prepareMembershipEntry();
+   if(sessionEpoch!==store.root.session.epoch)throw Error('서비스 계정이 변경되었습니다.');
    return inventorySnapshot();
   }
   if(action==='clearUserData')return clearInventory();
@@ -1283,7 +1375,12 @@ const client=(()=>{
    }
    return {success:true};
   }
-  if(action==='updateNickname'){state.profile={...state.profile,...(await api('profile',{nickname:data?.nickname||params.nickname})).profile};return {success:true,nickname:state.profile.nickname};}
+  if(action==='updateNickname'){
+   const value=await api('profile',{nickname:data?.nickname||params.nickname});
+   if(sessionEpoch!==store.root.session.epoch)throw Error('서비스 계정이 변경되었습니다.');
+   state.profile={...state.profile,...value.profile};
+   return {success:true,nickname:state.profile.nickname};
+  }
   if(action==='searchPack'){
    const {packs}=await api('packs?'+new URLSearchParams({name:params.packName||''}),undefined,{includeToken:false});
    const filtered=params.locale?packs.filter(pack=>pack.locale===params.locale):packs;
@@ -1324,7 +1421,7 @@ const client=(()=>{
   }
   return unavailable();
  }
- return {inventoryCardLabel,inventoryPrintingLabel,state,store,ready,login,loginFirebase,registration,dispatch,snapshot,inventoryRarityLabel,inventoryCsvEntry,metadata,artSlot,getCardNumberLocale,registrationOptions,registrationSuggestions,registrationNumberCards,registrationNumber,search,rememberSearchResults,catalogSuggestions,getCachedCardSuggestions,getCachedLocalCardSuggestions,getCachedMainSuggestions,resolveMainSuggestions,ensureCard,resolveDeckCardIds,lookupPhotoCardNames,prepareMembershipEntry,requestMembership,applyMembershipResult,packSuggestions,fetchPackPage,
+ return {inventoryCardLabel,inventoryPrintingLabel,state,store,ready,login,loginFirebase,registration,dispatch,request,stopWatchingInventory,snapshot,inventoryRarityLabel,inventoryCsvEntry,metadata,artSlot,getCardNumberLocale,registrationOptions,registrationSuggestions,registrationNumberCards,registrationNumber,search,rememberSearchResults,catalogSuggestions,getCachedCardSuggestions,getCachedLocalCardSuggestions,getCachedMainSuggestions,resolveMainSuggestions,ensureCard,resolveDeckCardIds,lookupPhotoCardNames,prepareMembershipEntry,requestMembership,applyMembershipResult,packSuggestions,fetchPackPage,
   isQualifiedNumber:value=>state.cards.some(card=>card.printings.some(printing=>matchesNumber(printing,value)))};
 })();
 let registrationAppCheck;
@@ -2179,6 +2276,7 @@ async function retrySignIn(){
  return openFirebaseSession(user);
 }
 function clearClientSession({preserveLogin=false}={}){
+ client.stopWatchingInventory();
  if(portfolioDemo)client.state.demoSession=null;
  locationCache=undefined;
  clearServiceRegistration();
@@ -2190,17 +2288,21 @@ function clearClientSession({preserveLogin=false}={}){
  if(discordResult){discordResult.hidden=true;discordResult.textContent='';}
  if(!preserveLogin){setServiceLoginPending(false);loginAppCheckWarmup=null;}
  root.YgoInquiries?.reset();
- client.state.token=null;client.state.firebaseUser=null;client.state.account=null;sessionStorage.removeItem('synapse-sql-ui-session');
+ client.state.token=null;client.state.firebaseUser=null;client.state.account=null;
+ try{sessionStorage.removeItem('synapse-sql-ui-session');}catch{/* 저장소 제한 중에도 메모리를 비운다. */}
  client.state.pending.clear();client.store.clear();client.state.cards=client.state.cards.filter(card=>!card.projectionOnly);applyServiceAuthState(null);applyMembershipStatus(null);refreshNoticeReadState();showLoading(false);
  if(!preserveLogin)setSessionRestoring(false);
  toggleLoginBtn();
 }
 async function signOut(){
- if(client.state.auth==='firebase'){
-  try{const auth=await authEnvironment;await auth?.signOut();}
-  catch(_){showToast('로그아웃을 완료하지 못했습니다.','toast-warn', 'errors.logoutIncomplete');return;}
+ // SDK 응답이나 다른 탭의 알림을 기다리는 동안에도 이전 계정 내용을 표시하지 않는다.
+ try{clearClientSession();}
+ finally{
+  if(client.state.auth==='firebase'){
+   try{const auth=await authEnvironment;await auth?.signOut();}
+   catch(_){showToast('로그아웃을 완료하지 못했습니다.','toast-warn', 'errors.logoutIncomplete');}
+  }
  }
- clearClientSession();
 }
 async function refreshInitialData() {await client.ready();UserStore.isInitialSyncDone=true;checkAndHideInitialLoading();}
 function notifyUnavailable() {showToast('이 기능은 아직 Supabase API에 연결되지 않았습니다.', 'toast-warn', 'errors.unavailable');}
@@ -2237,7 +2339,7 @@ root.AppBackend = Object.freeze({
   publicRefresh: false,
  }),
  syncOnboarding, readNoticesStorageKey, syncReadNotices, fetchNotices: () => client.dispatch('getNotices'),
- ready: client.ready, request: client.dispatch, initAuth, prepareSignIn, prepareSearchServer, signIn, retrySignIn, signOut, refreshInitialData, notifyUnavailable,
+ ready: client.ready, request: client.request, initAuth, prepareSignIn, prepareSearchServer, signIn, retrySignIn, signOut, refreshInitialData, notifyUnavailable,
  finishRegistration:client.loginFirebase,
  get inventoryState(){return {phase:client.store.root.session.phase,uid:client.store.root.session.uid,revision:client.state.profile?.revision,generation:client.state.generation,inventoryState:client.state.inventoryState};},
  getInventoryRarityLabel:client.inventoryRarityLabel,

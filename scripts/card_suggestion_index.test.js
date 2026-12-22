@@ -101,9 +101,60 @@ test('Hosting은 후보와 정렬 자료를 보존한 작은 전체 열 색인�
     const published = path.join(root, config.hosting.public);
     assert.equal(staged.directory, first.directory);
     assert.equal(fs.readFileSync(path.join(published, oldDirectory.slice(1), 'worker.js'), 'utf8'), 'previous worker');
-    assert.equal(fs.readFileSync(path.join(published, 'index.html'), 'utf8'), html);
+    const publishedHtml = fs.readFileSync(path.join(published, 'index.html'), 'utf8');
+    const script = publishedHtml.match(/src="(\/_page\/[a-f0-9]{24}\/script\.js)"/)[1];
+    assert.ok(publishedHtml.includes('href="' + script + '"'));
+    assert.deepEqual(fs.readFileSync(path.join(published, script)), fs.readFileSync(path.join(web, 'script.js')));
+    assert.equal(publishedHtml.match(/<script id="published-card-suggestion-index".*?<\/script>/)[0],
+        html.match(/<script id="published-card-suggestion-index".*?<\/script>/)[0]);
+    assert.ok(config.hosting.headers.some(entry => entry.source === '/_page/**' &&
+        entry.headers.some(header => header.key === 'Cache-Control' && header.value.includes('immutable'))));
     assert.ok(config.hosting.headers.some(header => header.source === oldDirectory + '**'));
     assert.ok(config.hosting.headers.some(header => header.source === first.directory + 'startup-index'));
+
+    assert.equal(staged.preservedPageAssets, 0, '기존 SPA에는 해시 화면 파일이 없다.');
+    await t.test('열린 탭의 직전 화면 파일만 보존하고 누락·변조된 자산은 배포하지 않는다', async () => {
+        const previous = new Map();
+        const changed = ['management-locations.js', 'styles/layout.css', 'i18n/messages/zh-Hans/home.json'];
+        for (const name of changed) {
+            const url = [...publishedHtml.matchAll(/"(\/_page\/[a-f0-9]{24}\/[^"]+)"/g)]
+                .map(match => match[1]).find(url => url.endsWith('/' + name));
+            assert.ok(url, name);
+            previous.set(url, fs.readFileSync(path.join(published, url)));
+        }
+        // 이 테스트만 별도의 배포 원본을 사용한다.
+        const release = path.join(directory, 'page-update');
+        const source = path.join(release, 'public');
+        fs.cpSync(web, source, { recursive: true });
+        for (const name of changed) fs.appendFileSync(path.join(source, name), '\n');
+        const files = [...live.files, ...[...previous.keys()].map(path => ({ path }))];
+        const requests = [];
+        const prepareRelease = (content = publishedHtml, read = name => new Response(previous.get(name))) =>
+            prepareHosting({ root: release, configuration, live: { ...live, files, versionName: 'sites/ygo-synapse/versions/abc' },
+                fetchPublic: async url => {
+                    if (url.pathname === '/index.html') return new Response(content);
+                    if (!url.pathname.startsWith('/_page/')) return fetchPublic(url);
+                    assert.equal(url.searchParams.get('hosting-version'), 'abc');
+                    requests.push(url.pathname);
+                    return read(url.pathname);
+                } });
+        const result = await prepareRelease();
+        assert.equal(result.preservedPageAssets, previous.size);
+        assert.deepEqual(requests.sort(), [...previous.keys()].sort());
+        const destination = path.join(release, config.hosting.public);
+        const currentHtml = fs.readFileSync(path.join(destination, 'index.html'), 'utf8');
+        for (const [name, bytes] of previous) {
+            assert.deepEqual(fs.readFileSync(path.join(destination, name)), bytes);
+            assert.ok(!currentHtml.includes(name));
+        }
+        // 직전 HTML에서 사라진 더 오래된 파일은 다음 배포에 누적하지 않는다.
+        const repeated = await prepareRelease(currentHtml);
+        assert.equal(repeated.preservedPageAssets, 0);
+        for (const name of previous.keys()) assert.ok(!fs.existsSync(path.join(destination, name)));
+        await assert.rejects(prepareRelease(publishedHtml, () => new Response('wrong')), /내용이 주소와 다릅니다/);
+        await assert.rejects(prepareRelease(publishedHtml, () => new Response('', { status: 404 })), /HTTP 404/);
+        await assert.rejects(prepareRelease(publishedHtml + '"/_page/../../private/file.js"'), /파일 목록/);
+    });
 
     const replacement = path.join(directory, 'replacement');
     writeCsv(path.join(directory, 'names.csv'), [...names, ['특별 배포판', -1]]);
