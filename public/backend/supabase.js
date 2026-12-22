@@ -1506,15 +1506,46 @@ function prepareLoginServer(){
   pending.finally(()=>{if(loginServerPreparation===pending)loginServerPreparation=null;});
  }catch(_){} // 준비 실패·시간 초과를 OAuth 실패로 전파하지 않는다.
 }
+let lastGoogleConnection=-Infinity,googleModulePending=false;
+function refreshGoogleConnections(){
+ if(!productionHost || performance.now()-lastGoogleConnection<10000)return;
+ try{
+  for(const link of document.head.querySelectorAll('link[data-auth-connection]'))link.replaceWith(link.cloneNode());
+  lastGoogleConnection=performance.now();
+ }catch(_){} // 연결 힌트는 선택 사항이다.
+}
+async function prepareGooglePopup(auth){
+ if(typeof root.gapi?.load!=='function')await loadFirebaseScript(googleApiLoaderUrl);
+ if(loginInProgress || auth.currentUser || serviceLoginFailureCode || googleModulePending ||
+    root.gapi?.iframes?.Iframe || typeof root.gapi?.load!=='function')return;
+ // 라이브러리만 준비한다. 인증 iframe과 팝업은 Firebase에서 생성한다.
+ googleModulePending=true;
+ const done=()=>{googleModulePending=false;};
+ try{root.gapi.load('gapi.iframes',{callback:done,onerror:done,timeout:10000,ontimeout:done});}
+ catch(_){done();}
+}
+let observedLoginButton;
+function observeSettingsLogin(){
+ const button=document.getElementById('settings-google-login-btn');
+ if(!button || button===observedLoginButton)return;
+ observedLoginButton=button;
+ button.addEventListener('pointerenter',prepareSignIn);
+ button.addEventListener('focus',prepareSignIn);
+ try{
+  if(root.IntersectionObserver)new root.IntersectionObserver(entries=>{
+   if(!button.closest('[inert]') && entries.some(entry=>entry.isIntersecting && entry.intersectionRatio>0))prepareSignIn();
+  },{threshold:0.01}).observe(button);
+ }catch(_){} // 화면 관찰이 불가능해도 포인터와 키보드로 준비할 수 있다.
+}
 function prepareSignIn(){
  // 환경 확인에 성공한 로그인 화면에서만 준비하며, 실패 안내에는 재발급을 걸지 않는다.
  if(!authEnvironment || loginInProgress || registrationCheckPending || pendingServiceAuthUser || serviceLoginFailureCode)return;
  return authEnvironment.then(auth=>{
   if(auth && !auth.currentUser && client.state.auth==='firebase'){
    prepareLoginConnection(true);
-   if(productionHost && !loginInProgress && typeof root.gapi?.load!=='function'){
-    // 팝업은 사용자의 클릭에서 기존 Firebase 로딩 경로로 시작할 수 있다.
-    void loadFirebaseScript(googleApiLoaderUrl).catch(()=>{});
+   if(productionHost && !loginInProgress){
+    refreshGoogleConnections();
+    void prepareGooglePopup(auth).catch(()=>{});
    }
    return prepareRegistrationAppCheck();
   }
@@ -2163,6 +2194,7 @@ function initAuth() {
   if(productionHost)connectProductionServices();
   const auth=await (resume?.auth || loadFirebaseAuth());
   preparedFirebaseAuth=auth;
+  if(productionHost)observeSettingsLogin();
   if(resume)resume.allowRestore(true);
   else observeFirebaseAuth(auth);
   return auth;
@@ -2246,6 +2278,7 @@ async function signIn(providerName) {
   if(auth.currentUser)return await openFirebaseSession(auth.currentUser);
   const provider=getProviderInstance(providerName);
   if(!provider)throw Error('로그인 방법을 선택해 주세요.');
+  if(providerName==='google')refreshGoogleConnections();
   prepareLoginServer();
   root.YgoLoginTiming?.provider('popup');
   const popupTiming=providerName==='google'?root.YgoLoginTiming?.beginPopup():undefined;

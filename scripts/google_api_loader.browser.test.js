@@ -131,3 +131,64 @@ test('기본 로더가 실패하면 Firebase가 자체 로딩하고 App Check �
   } finally { await f.close(); }
  }
 });
+
+test('환경 설정 버튼이 보이면 모달과 준비를 공유하고 클릭 전에는 인증과 서버 준비를 시작하지 않는다',async()=>{
+ const f=await fixture({settingsLogin:true,openModal:false,directRead:true,coldAppCheck:true});
+ try{
+  await f.page.route(loaderUrl,r=>r.fulfill({contentType:'application/javascript',body:`
+   window.gapi={load(name,opts){fixture.modules.push(name);fixture.finish=()=>{gapi.iframes={Iframe:class{}};opts.callback();};}};
+  `}));
+  await f.page.evaluate(()=>{
+   fixture.modules=[];
+   fixture.hints=[...document.head.querySelectorAll('[data-auth-connection]')];
+   document.getElementById('settings-test').hidden=false;
+  });
+  await f.page.waitForFunction(()=>fixture.finish!==undefined);
+  await f.page.locator('#settings-google-login-btn').focus();
+  await f.page.evaluate(()=>{toggleAuthModal();fixture.finish();AppBackend.prepareSignIn();});
+  assert.deepEqual(await f.page.evaluate(()=>[fixture.modules,fixture.activations,fixture.appCheckForces,fixture.popupCalls,
+   fixture.hints.filter(h=>!h.isConnected).length,document.head.querySelectorAll('[data-auth-connection]').length]),
+   [['gapi.iframes'],[false],[],0,3,3]);
+  assert.equal(f.calls.filter(c=>c.origin!=='https://ygo-synapse.web.app').length,0);
+  await f.page.locator('#settings-google-login-btn').click();
+  assert.deepEqual(await f.page.evaluate(()=>[fixture.popupCalls,fixture.popupActivated]),[1,true]);
+  await f.page.evaluate(()=>fixture.completePopup());
+  await ready(f);
+  assert.equal(requests(f,'registration').length,1);
+ }finally{await f.close();}
+});
+
+test('iframe 라이브러리 준비 실패 후에도 환경 설정의 Google 로그인은 기존 증명을 유지한다',async()=>{
+ const f=await fixture({settingsLogin:true,openModal:false});
+ try{
+  await f.page.evaluate(()=>{
+   window.gapi={load(){fixture.attempted=true;throw Error('synthetic');}};
+   document.getElementById('settings-test').hidden=false;
+  });
+  await f.page.waitForFunction(()=>fixture.attempted);
+  await f.page.locator('#settings-google-login-btn').click();
+  await f.page.evaluate(()=>fixture.completePopup());await ready(f);
+  assert.equal(requests(f,'registration')[0].appCheck,'synthetic-app-check');
+  assert.equal(await f.page.evaluate(()=>fixture.popupCalls),1);
+ }finally{await f.close();}
+});
+
+test('비활성 설정 화면에서는 준비하지 않고 라이브러리 응답이 없어도 클릭을 기다리게 하지 않는다',async()=>{
+ const f=await fixture({settingsLogin:true,openModal:false,coldAppCheck:true});
+ try{
+  await f.page.evaluate(()=>{
+   window.gapi={load(){fixture.waiting=true;}};
+   const panel=document.getElementById('settings-test');
+   panel.inert=true;panel.hidden=false;
+   return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+  });
+  assert.deepEqual(await f.page.evaluate(()=>[!!fixture.waiting,fixture.activations]),[false,[]]);
+  await f.page.evaluate(()=>{document.getElementById('settings-test').inert=false;});
+  await f.page.locator('#settings-google-login-btn').focus();
+  assert.equal(await f.page.evaluate(()=>fixture.waiting),true);
+  await f.page.locator('#settings-google-login-btn').click();
+  assert.equal(await f.page.evaluate(()=>fixture.popupActivated),true);
+  await f.page.evaluate(()=>fixture.completePopup());await ready(f);
+  assert.equal(requests(f,'registration').length,1);
+ }finally{await f.close();}
+});

@@ -114,9 +114,9 @@
 
     <template data-unconnected-service="auth-preconnect">
     <!-- 인증에 필요한 외부 연결만 미리 준비한다. 실제 요청과 인증 검사는 기존 SDK가 수행한다. -->
-    <link rel="preconnect" href="https://accounts.google.com">
-    <link rel="preconnect" href="https://apis.google.com">
-    <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
+    <link data-auth-connection rel="preconnect" href="https://accounts.google.com">
+    <link data-auth-connection rel="preconnect" href="https://apis.google.com">
+    <link data-auth-connection rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
     <link rel="dns-prefetch" href="https://accounts.google.com">
     <link rel="dns-prefetch" href="https://apis.google.com">
     <link rel="dns-prefetch" href="https://identitytoolkit.googleapis.com">

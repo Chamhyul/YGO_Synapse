@@ -5,6 +5,8 @@ const {sharedChromium}=require('./browser-test.cjs');
 const app=fs.readFileSync('public/script.js','utf8'),backend=fs.readFileSync(process.env.LOGIN_BACKEND_SOURCE||'public/backend/supabase.js','utf8');
 const html=fs.readFileSync('public/index.html','utf8'),claimsSync=fs.readFileSync('public/membership-claims-sync.js','utf8');
 const modal=html.slice(html.indexOf('    <div id="auth-modal"'),html.indexOf('    <!-- SNS 인증 이후'));
+const settingsLogin=html.match(/<button type="button" id="settings-google-login-btn"[\s\S]*?<\/button>/)[0];
+const authHints=html.match(/<template data-unconnected-service="auth-preconnect">[\s\S]*?<\/template>/)[0];
 function fn(name){return fnFromSource(name,app);}
 function fnFromSource(name,source){const start=source.search(new RegExp(`^(?:async )?function ${name}\\(`,'m'));assert(start>=0,name);const tail=source.slice(start),end=tail.slice(1).search(/\n(?:async )?function /);return end<0?tail:tail.slice(0,end+1);}
 function gate(){let resolve;const promise=new Promise(r=>resolve=r);return{promise,resolve};}
@@ -113,7 +115,7 @@ async function fixture(options={},sharedBrowser){
    await route.fulfill({status:200,json:response});traffic.completed.push(position);
   }finally{page.off('requestfailed',onFailure);traffic.active--;}
  }
- const functions=['showLoading','setServiceLoginPending','getApiAppCheckToken','awaitApiPreparation','toggleAuthModal','toggleLoginBtn','retryServiceLoginConfirmation','signInWithProvider','clearServiceRegistration','openServiceRegistration','setRegistrationSaving','toggleRegistrationButton','reportAuthFailure','refreshMembershipClaims','followMembershipClaims','getAccountCardElement','renderMembershipSettings','applyMembershipStatus','updateUserInfoCard'].map(fn).join('\n');
+ const functions=['showLoading','setServiceLoginPending','getApiAppCheckToken','awaitApiPreparation','toggleAuthModal','signInFromAccountCard','toggleLoginBtn','retryServiceLoginConfirmation','signInWithProvider','clearServiceRegistration','openServiceRegistration','setRegistrationSaving','toggleRegistrationButton','reportAuthFailure','refreshMembershipClaims','followMembershipClaims','getAccountCardElement','renderMembershipSettings','applyMembershipStatus','updateUserInfoCard'].map(fn).join('\n');
  const routeHandler=async route=>{
   const url=new URL(route.request().url());
   if(url.href==='https://apis.google.com/js/api.js'){
@@ -206,6 +208,7 @@ async function fixture(options={},sharedBrowser){
   }
   if(url.pathname!=='/')return route.abort();
   await route.fulfill({contentType:'text/html',body:`<!doctype html><meta charset="utf-8">
+   ${options.settingsLogin?authHints+'<div id="settings-test" hidden>'+settingsLogin+'</div>':''}
    ${modal}<div id="signup-modal" class="modal" hidden><input id="terms-agree-cb"><input id="privacy-agree-cb"><p id="signup-status"></p><button id="signup-complete-btn"></button></div>
    <div id="home-unauth-content"></div><div id="home-auth-content" hidden></div><div id="loading-overlay" hidden><span id="loading-text"></span></div><output id="applied">0</output><section data-account-card><span data-account="membership"></span><span data-account="nickname"></span><span data-account="joined"></span></section><button id="auth-capsule-btn"><span class="auth-icon"></span></button>
    <script>
