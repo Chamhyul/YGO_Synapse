@@ -55,7 +55,8 @@ async function checkCloudRun(client, config, liveConfig) {
 }
 
 async function readPublic(name, fetchPublic, versionName) {
-    assert(name === '/index.html' || indexAsset.test(name) || pageAssets.pageAsset.test(name),
+    assert(name === '/index.html' || indexAsset.test(name) || pageAssets.pageAsset.test(name)
+        || pageAssets.extraManifest.test(name),
         '운영 공개 자산 경로가 올바르지 않습니다.');
     const url = new URL(name, host);
     if (versionName) url.searchParams.set('hosting-version', versionName.split('/').at(-1));
@@ -86,10 +87,21 @@ async function downloadLegacy(files, output, fetchPublic) {
 }
 
 // 열려 있는 탭은 배포 후에도 이전 HTML의 지연 모듈과 번역 사전을 요청한다.
-// 현재 운영 HTML이 직접 참조하는 파일만 이월해 이전 세대가 계속 누적되지 않게 한다.
+// 현재 운영 문서와 부가 목록에서 참조한 한 세대만 이월한다.
 async function preservePageAssets(live, html, current, output, fetchPublic) {
     const published = new Set(live.files.map(file => file.path));
     const previous = new Set(Array.from(html.matchAll(/"(\/_page\/[^"]+)"/g), match => match[1]));
+    const manifests = [...published].filter(name => pageAssets.extraManifest.test(name));
+    assert(manifests.length <= 1, '운영 화면의 부가 파일 목록이 여러 개입니다.');
+    if (manifests.length) {
+        const [name] = manifests;
+        const raw = await readPublic(name, fetchPublic, live.versionName);
+        assert.equal(pageAssets.contentHash(raw), pageAssets.extraManifest.exec(name)[1], '부가 파일 목록 내용이 주소와 다릅니다.');
+        const entries = JSON.parse(raw);
+        assert(Array.isArray(entries) && entries.every(key => typeof key === 'string'
+            && pageAssets.pageAsset.test(key) && published.has(key)), '운영 부가 파일 목록을 확인해 주세요.');
+        for (const key of entries) previous.add(key);
+    }
     const pending = [...previous].filter(name => !current.has(name));
     for (let i = 0; i < pending.length; i += 6) {
         await Promise.all(pending.slice(i, i + 6).map(async name => {

@@ -156,6 +156,55 @@ test('Hosting은 후보와 정렬 자료를 보존한 작은 전체 열 색인�
         await assert.rejects(prepareRelease(publishedHtml + '"/_page/../../private/file.js"'), /파일 목록/);
     });
 
+    await t.test('별도 페이지와 지연 파일은 하위 파일 변경을 반영하고 직전 배포의 의존성도 복구한다', async () => {
+        const { pageAsset, extraManifest, contentHash } = require('../transition/api/page-assets.cjs');
+        const get = (dir, name) => fs.readFileSync(path.join(dir, name), 'utf8');
+        const files = fs.readdirSync(published, { recursive: true }).map(name => '/' + name.split(path.sep).join('/'))
+            .filter(name => pageAsset.test(name) || extraManifest.test(name));
+        const manifest = files.find(key => extraManifest.test(key));
+        const extra = JSON.parse(get(published, manifest));
+        const current = new Set([...extra, ...Array.from(publishedHtml.matchAll(/"(\/_page\/[^"]+)"/g), m => m[1])]);
+        assert.deepEqual(current, new Set(files.filter(name => pageAsset.test(name))));
+        for (const file of current) {
+            assert.equal(contentHash(fs.readFileSync(path.join(published, file))), pageAsset.exec(file)[1], file);
+        }
+        const asset = name => {
+            const url = files.find(key => key.endsWith('/' + name));
+            assert.ok(url, name);
+            return url;
+        };
+        for (const [parent, name] of [
+            ['index.html', 'card-suggestion-usage.js'], ['index.html', 'card-suggestion-index.js'],
+            ['landing/index.html', 'styles/layout.css'], ['landing/index.html', 'landing/landing.js'],
+            ['notice.html', 'i18n/browser.js'], ['discord-popup.html', 'discord-popup.js'],
+            ['palette/specimen.js', 'palette/examples.js'], ['demo/session.js', 'demo/cards.json'],
+            ['onboarding.js', 'demo/session.js'], ['backend/supabase.js', 'demo/session.js'],
+            ['photo-card-search.js', 'photo-card-worker.js'], ['photo-card-worker.js', 'vendor/opencv.js'],
+            ['photo-card-model-worker.js', 'vendor/ort.min.js'], ['landing/search.js', 'card-suggestion-index.js'],
+        ]) {
+            assert.ok(get(published, parent.endsWith('.html') ? parent : asset(parent)).includes(asset(name)), parent);
+        }
+        const root = path.join(directory, 'extra-update');
+        fs.cpSync(web, path.join(root, 'public'), { recursive: true });
+        for (const name of ['demo/cards.json', 'landing/landing.js']) fs.appendFileSync(path.join(root, 'public', name), '\n');
+        const update = (read = name => fs.readFileSync(path.join(published, name))) => prepareHosting({
+            root, configuration, live: { ...live, files: [...live.files, ...files.map(path => ({ path }))] },
+            fetchPublic: url => url.pathname === '/index.html' || url.pathname.startsWith('/_page/')
+                ? new Response(read(url.pathname)) : fetchPublic(url),
+        });
+        const next = await update();
+        const dest = path.join(root, config.hosting.public);
+        assert.equal(next.preservedPageAssets, 5);
+        for (const name of ['demo/cards.json', 'demo/session.js', 'onboarding.js', 'backend/supabase.js', 'landing/landing.js']) {
+            assert.equal(get(dest, asset(name)), get(published, asset(name)));
+        }
+        assert.ok(!get(dest, 'landing/index.html').includes(asset('landing/landing.js')));
+        assert.ok(!get(dest, 'index.html').includes(asset('onboarding.js')));
+        assert.ok(get(dest, 'index.html').includes(script));
+        assert.ok(!fs.existsSync(path.join(dest, manifest)));
+        await assert.rejects(update(name => name === manifest ? '[]' : get(published, name)), /부가 파일 목록 내용/);
+    });
+
     const replacement = path.join(directory, 'replacement');
     writeCsv(path.join(directory, 'names.csv'), [...names, ['특별 배포판', -1]]);
     writeCsv(path.join(directory, 'numbers.csv'), [...numbers, ['TEST-EN001', -1]]);

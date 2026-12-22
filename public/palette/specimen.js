@@ -60,7 +60,7 @@ function renderTokens() {
 // 같은 색상값을 가진 surface/text 토큰도 원래 역할에 맞게 구분된다.
 function combinationTokens(node) {
   const declarations = new Map();
-  const sheet = [...document.styleSheets].find(sheet => sheet.href && new URL(sheet.href).pathname === '/styles/components.css');
+  const sheet = [...document.styleSheets].find(sheet => sheet.href && new URL(sheet.href).pathname.endsWith('/styles/components.css'));
   if (!sheet) return null;
   for (const rule of sheet.cssRules) {
     if (!rule.selectorText?.startsWith('.color-') || !node.matches(rule.selectorText)) continue;

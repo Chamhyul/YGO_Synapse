@@ -15,10 +15,12 @@ function loadSession() {
         importScripts('vendor/ort.min.js');
         // ORT uses dynamic import for its .mjs runtime; a bare relative
         // specifier such as vendor/... cannot be resolved by the browser.
-        ort.env.wasm.wasmPaths = new URL('vendor/', self.location.href).href;
+        // 배포 시 워커에만 추가되는 해시 디렉터리를 제거하고 하위 설치 경로는 유지한다.
+        const source = self.location.href.replace(/\/_page\/[a-f0-9]{24}\//, '/');
+        ort.env.wasm.wasmPaths = new URL('vendor/', source).href;
         ort.env.wasm.numThreads = 1;
         self.postMessage({ type: 'progress', stage: 'loading-model' });
-        const session = await ort.InferenceSession.create(new URL('vendor/ygo-card-detector.onnx', self.location.href).href, {
+        const session = await ort.InferenceSession.create(new URL('vendor/ygo-card-detector.onnx', source).href, {
             executionProviders: ['wasm'], logSeverityLevel: 3,
         });
         self.postMessage({ type: 'progress', stage: 'warming-up' });

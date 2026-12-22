@@ -20,6 +20,23 @@ test('공통 문서 빌드 번호는 HTML·번역·화면 파일을 반영하고
     assert.notEqual(first, await version(html.replace('id="app-markup-end"', 'id="app-markup-end" data-test')));
 });
 
+test('별도 문서와 고정 스크립트·스타일만 재검증하고 해시 주소에는 적용하지 않는다', () => {
+    const { matchesGlob } = require('node:path').posix;
+    const { headers } = require('../firebase.json').hosting;
+    const policies = path => headers.filter(rule => matchesGlob(path, rule.source))
+        .flatMap(rule => rule.headers.filter(h => h.key === 'Cache-Control').map(h => h.value));
+    const paths = fs.readdirSync('public', { recursive: true }).map(name => '/' + name.replaceAll('\\', '/'))
+        .filter(path => /\.(?:js|mjs|css|html)$/.test(path) && !path.startsWith('/vendor/ui/') && path !== '/index.html');
+    for (const name of [...paths, '/landing', '/landing/', '/demo', '/demo/', '/palette', '/palette/']) {
+        const values = policies(name);
+        assert.equal(values.length, 1, name);
+        assert.match(values[0], /\bno-cache\b/, name);
+        assert.match(values[0], /\bmust-revalidate\b/, name);
+    }
+    for (const name of ['/_page/123/styles/base.css', '/_page/123/script.js', '/_card-suggestions/123/worker.js',
+        '/vendor/ui/123.css']) assert.deepEqual(policies(name), [], name);
+});
+
 function fixture() {
     const listeners = {}, requests = [];
     let saved, now = Date.now(), markup = build;
