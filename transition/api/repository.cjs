@@ -71,19 +71,26 @@ const loginStateSql=`select subject.*,
   from (${bootstrapStateSql}) subject`;
 // 로그인은 같은 스냅샷의 카탈로그에서 이름·팩·그림·레어도를 한 번만 읽는다.
 // 미매칭 원문과 가져오기 번호의 우선순위는 일반 보유 조회와 같다.
-const loginItemsSql=`select i.id,i.variant_id::text as "variantId",v.rarity_id::text as "rarityId",
+// 고정된 두 SELECT만 생성한다. 캐시 사용 여부는 DB 역할의 읽기 권한으로 결정한다.
+function loginItemsSql(cached){
+  const source=cached?'catalog.login_variants_v1 v on v.id=i.variant_id':
+    'catalog.printing_variants v on v.id=i.variant_id left join catalog.card_printings p on p.id=v.printing_id';
+  return `select i.id,i.variant_id::text as "variantId",v.rarity_id::text as "rarityId",
   i.location_id as "locationId",i.quantity::text,
-  (select p.cid::text from catalog.card_printings p where p.id=v.printing_id) as cid,
+  ${cached?'v':'p'}.cid::text as cid,
   v.printing_id::text as "printingId",i.import_details->>'number' as "importNumber",
   i.unresolved_details->>'number' as "unresolvedNumber",
   case when i.import_key is not null then coalesce(i.import_details,i.unresolved_details) end as "importDetails",
   i.unresolved_details->>'name' as name,i.unresolved_details->>'rarity' as rarity,
   v.artwork_source_id::text as "artworkSourceId",v.is_active as "isActive"
   from app.inventory_items i
-  left join catalog.printing_variants v on v.id=i.variant_id`;
-const loginReadQueries=require('./login-read.cjs').createLoginReadQueries(loginStateSql,loginItemsSql);
+  left join ${source}`;
+}
+const {createLoginReadQueries}=require('./login-read.cjs');
+const loginReadQueries=createLoginReadQueries(loginStateSql,loginItemsSql(false));
+const cachedReadQueries=createLoginReadQueries(loginStateSql,loginItemsSql(true));
 // 가입 조건 때문에 보유 조회가 생략되어도 RLS 누출 여부는 별도로 검사한다.
-const prepareLoginSql = [...loginReadQueries.map(sql=>sql.replace(/\$1\b/g,"''")),
+const prepareLoginSql = queries=>[...queries.map(sql=>sql.replace(/\$1\b/g,"''")),
   'select 1 from app.inventory_items limit 1'].join(';\n');
 function createRepository(db) {
   const sheetImports = new Map();
@@ -284,13 +291,14 @@ function createRepository(db) {
           current_setting('transaction_read_only') as readonly,
           current_setting('transaction_isolation') as isolation,
           coalesce(has_table_privilege(to_regclass('catalog.login_cards_v1'),'SELECT'),false) as cached,
-          ${detailAccessSql} as "detailCache"`);
+          ${detailAccessSql} as "detailCache",
+          coalesce(has_table_privilege(to_regclass('catalog.login_variants_v1'),'SELECT'),false) as variants`);
       const scope=setup[1]?.rows?.[0];
       if(setup.length!==2 || setup[0]?.command!=='BEGIN' || setup[1]?.command!=='SELECT' ||
          scope?.uid!=='' || scope.readonly!=='on' || scope.isolation!=='repeatable read'){
         throw Error('DB 준비에서 빈 UID 격리가 유지되지 않았습니다.');
       }
-      const result = await client.query(prepareLoginSql);
+      const result = await client.query(prepareLoginSql(scope.variants?cachedReadQueries:loginReadQueries));
       if (!Array.isArray(result) || result.length !== 3 || result.some(r=>r.command!=='SELECT'||r.rows.length)) {
         throw Error('DB 준비에서 빈 UID 격리가 유지되지 않았습니다.');
       }
@@ -321,8 +329,13 @@ function createRepository(db) {
   async function loginView(uid,locale='ko',{timing=(_name,work)=>work(),onTiming}={}){
     if(!locales.includes(locale))throw fail('INVALID_QUERY');
     if(typeof db.withUserRead!=='function')return db.withUser(uid,async client=>require('./login-view.cjs').projectLogin(client,await readBootstrap(client,uid,timing),locale,{timing}),{readOnly:true,onTiming});
-    return db.withUserRead(uid,loginReadQueries,async(client,[subject,inventory])=>{
+    const cached=db.hasLoginVariants?.()===true;
+    return db.withUserRead(uid,cached?cachedReadQueries:loginReadQueries,async(client,[subject,inventory])=>{
       const state=subject.rows[0];if(!state?.registered)throw fail('REGISTRATION_REQUIRED',403);
+      // 미매칭 원문은 variantId 자체가 없다. 실제 판본 누락만 같은 UID·RR에서 원본으로 재조회한다.
+      if(cached && inventory.rows.some(row=>row.variantId!==null && row.cid===null)){
+        inventory=await timing('db_variant_fallback',()=>client.query(loginReadQueries[1],[uid]));
+      }
       return require('./login-view.cjs').projectLogin(client,bootstrapData(state,inventory.rows),locale,{timing,onTiming,loginCache:state.loginCache,detailCache:state.detailCache,compactItems:true});
     },{onTiming,loginTiming:true});
   }

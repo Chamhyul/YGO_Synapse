@@ -140,7 +140,7 @@ function createDatabase(connectionString, max = 4, expectedRole = 'synapse_trans
       throw error;
     } finally { client.release(broken); }
   }
-  let initialPool;
+  let initialPool,loginVariants=false;
   async function preparePool() {
     if(!prepareCatalog)return;
     // 두 연결은 서로 독립적이다. 한쪽 준비가 실패해도 나머지 획득을 기다린 뒤 모두 반납한다.
@@ -153,9 +153,12 @@ function createDatabase(connectionString, max = 4, expectedRole = 'synapse_trans
     initialPool ||= preparePool().catch(error=>{initialPool=undefined;throw error;});
     await initialPool;
     const { rows: [role] } = await pool.query(`
-      select current_user as name, not (rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication) as restricted
+      select current_user as name,
+        coalesce(has_table_privilege(to_regclass('catalog.login_variants_v1'),'SELECT'),false) as variants,
+        not (rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication) as restricted
       from pg_roles where rolname = current_user`);
     if (role?.name !== expectedRole || !role.restricted) throw Error('DB 계정 권한이 올바르지 않습니다.');
+    loginVariants=role.variants===true;
     // 역할 확인 뒤 고정된 스키마 검사 세 개를 한 번에 보낸다.
     await pool.query(`
       select cid from catalog.cards limit 1;
@@ -172,7 +175,7 @@ function createDatabase(connectionString, max = 4, expectedRole = 'synapse_trans
     const { rows: [state] } = await pool.query('select ready from app.transition_release_readiness');
     return state?.ready === true;
   }
-  return { pool, queryCatalog, withUser, readUser, withUserRead, ready, writesReady, close: () => pool.end(),
+  return { pool, hasLoginVariants:()=>loginVariants, queryCatalog, withUser, readUser, withUserRead, ready, writesReady, close: () => pool.end(),
     ...(prepareMembership ? {writeMembershipNonce} : {}) };
 }
 module.exports = { createDatabase };

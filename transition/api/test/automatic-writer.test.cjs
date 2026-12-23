@@ -9,6 +9,10 @@ test('partial publication preserves unknown totals and existing IDs, then final 
  const snapshot=(cid,pending)=>({cid,pages:[{locale:'es',common:{card_type:'Monster',atk:0,def:0},localized:{name:'Synthetic '+cid,ciid:pending?[]:[1],text:'known text'},rows:pending?[]:[row(cid)],pendingRows:pending?[{...row(cid),ciid:null,rarityLabel:null,displayCode:null,status:'awaiting_release',missingFields:['rarityLabel','displayCode','ciid'],releaseDate:'2099-01-01',recheckOn:'2099-01-01',checkedOn:'2026-11-05'}]:[]}]});
  try{
   await writeSnapshot(crawler,snapshot(a,true),{verify:true});await writeSnapshot(crawler,snapshot(b,false),{verify:true});
+  // 별도 갱신 작업 전에도 크롤러가 커밋한 공개 판본만 즉시 반영된다.
+  const cached=await admin.query(`select c.cid from catalog.login_variants_v1 c
+   join catalog.card_printings p on p.id=c.printing_id where p.pid=$1 order by c.cid`,[pid]);
+  assert.deepEqual(cached.rows,[{cid:b}]);
   const pack={pid,locale:'es',name:'Synthetic preview',cids:[a,b]};await recordPartialPack(crawler,pack);
   assert.equal((await admin.query('select reported_card_count from catalog.packs where pid=$1',[pid])).rows[0].reported_card_count,null);
   assert.equal((await admin.query('select count(*)::int n from catalog.printing_variants v join catalog.card_printings p on p.id=v.printing_id where p.cid=$1',[a])).rows[0].n,0);

@@ -28,7 +28,7 @@ function countDatabase(db,measurement){const clients=new WeakSet();db.pool.on('a
   return new Promise(resolve=>setTimeout(resolve,measurement.delay)).then(()=>query(...args));
  };
 });}
-async function prepare(){
+async function prepare({extraModes=[],counts=[0,1,64,1000],configure}={}){
  await seed(admin);
  if(compact){
   while((await admin.query('select catalog.refresh_login_cards_v1() as n')).rows[0].n>0){}
@@ -39,7 +39,7 @@ async function prepare(){
   }
  }
  await admin.query("create role roundtrip_member_test login password 'local_test_only' in role synapse_membership_writer");
- for(const count of [0,1,64,1000]){
+ for(const count of counts){
   const uid='synthetic-roundtrip-'+count;users.set(count,uid);
   await admin.query('insert into app.user_subjects(user_id)values($1)',[uid]);
   await admin.query("insert into app.user_profiles(user_id,nickname,registration_completed)values($1,'합성 회원',true)",[uid]);
@@ -52,10 +52,11 @@ async function prepare(){
    where p.cid between 920001 and $2 and p.pid='sql-bench-1' and s.official_ciid=1`,[uid,920000+count]);
  }
  await admin.query('analyze app.user_subjects;analyze app.user_profiles;analyze app.inventory_heads;analyze app.inventory_items;analyze app.storage_locations;analyze app.user_preferences');
- for(const mode of modes){
+ for(const mode of [...modes,...extraModes]){
   const variant=mode==='items'||mode==='details';
   const createDb=variant?require('/workspace/'+mode+'/api/db.cjs').createDatabase:!combined && mode==='before'?beforeDb:afterDb,measurement={active:false,calls:0,delay:0};
   const db=compact?createDb(process.env.DATABASE_URL,1,'synapse_transition_api',{prepareCatalog:true}):createDb(process.env.DATABASE_URL);
+  await configure?.(mode,db);
   if(mode==='after' && combined)await require('./fixtures/login-sql-experiment.cjs').combine(db);
   if(mode==='after' && sample)require('./fixtures/login-sql-experiment.cjs').sampleSize(db,sample);
   const url=new URL(process.env.DATABASE_URL);url.username='roundtrip_member_test';
@@ -71,7 +72,11 @@ async function request(mode,count,locale){
  return new Promise((resolve,reject)=>{const req=http.request({hostname:'127.0.0.1',port:system.app.server.address().port,path:route,headers:{Authorization:'Bearer '+uid,'X-Firebase-AppCheck':'synthetic-proof','Accept-Encoding':'gzip'}},res=>{
   const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>{const wire=Buffer.concat(chunks),raw=res.headers['content-encoding']==='gzip'?gunzipSync(wire):wire;
    const phases=Object.fromEntries((res.headers['server-timing']||'').split(',').map(pair=>pair.trim().split(';dur=')));
-   resolve({catalogMs:Number(phases.db_catalog_sql||0),readMs:Number(phases.db_read_batch),inventoryMs:Number(phases.inventory_read),status:res.statusCode,body:JSON.parse(raw),wireBytes:wire.length,decodedBytes:raw.length});});});req.on('error',reject);req.end();});
+   const metrics={};
+   for(const key of ['first_read','state_pg','items_pg','read_other','catalog_pg','catalog_other','transform']){
+    const ms=Number(phases['db_'+key]);if(Number.isFinite(ms))metrics[key]=ms;
+   }
+   resolve({metrics,catalogMs:Number(phases.db_catalog_sql||0),readMs:Number(phases.db_read_batch),inventoryMs:Number(phases.inventory_read),status:res.statusCode,body:JSON.parse(raw),wireBytes:wire.length,decodedBytes:raw.length});});});req.on('error',reject);req.end();});
 }
 async function load(mode,count,delay=0,locale='ko'){
  const m=systems[mode].measurement;m.calls=0;m.delay=delay;m.active=true;
