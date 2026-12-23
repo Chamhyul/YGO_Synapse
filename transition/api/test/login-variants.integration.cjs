@@ -12,7 +12,7 @@ function local(key){
  return u.href;
 }
 
-test('공개 판본 캐시와 원본 조인은 응답이 동일하고 변경·롤백·누락·읽기 권한을 구분한다',async()=>{
+test('판본 뷰는 원본 RLS와 CID 제약을 유지하고 변경·롤백·누락·읽기 권한을 구분한다',async()=>{
  const admin=new Pool({connectionString:local('TEST_ADMIN_DATABASE_URL')});
  const db=createDatabase(local('DATABASE_URL'),1);
  const uid='demo-'+randomUUID().replaceAll('-','');
@@ -21,11 +21,13 @@ test('공개 판본 캐시와 원본 조인은 응답이 동일하고 변경·�
  try{
   await db.ready();
   assert.equal(db.hasLoginVariants(),true);
-  const {rows:[acl]}=await admin.query(`select relrowsecurity as secured,
+  const {rows:[acl]}=await admin.query(`select relkind='v' and 'security_invoker=true'=any(reloptions) as invoker,
+   (select relrowsecurity from pg_class where oid='catalog.printing_variants'::regclass) as secured,
+   has_column_privilege('synapse_transition_crawler','catalog.printing_variants','login_cid','UPDATE') as override,
    has_table_privilege('synapse_transition_crawler',oid,'INSERT,UPDATE,DELETE,TRUNCATE') as writes,
-   has_function_privilege('synapse_transition_api','catalog.sync_login_variant_v1()','EXECUTE') as execute
+   has_function_privilege('synapse_transition_api','catalog.set_variant_login_cid()','EXECUTE') as execute
    from pg_class where oid='catalog.login_variants_v1'::regclass`);
-  assert.deepEqual(acl,{secured:true,writes:false,execute:false});
+  assert.deepEqual(acl,{invoker:true,secured:true,override:false,writes:false,execute:false});
   await assert.rejects(db.pool.query('delete from catalog.login_variants_v1 where false'),{code:'42501'});
   await repo.createDemo(uid);
   const baseline=await direct.loginView(uid);
@@ -44,15 +46,17 @@ test('공개 판본 캐시와 원본 조인은 응답이 동일하고 변경·�
    assert.deepEqual(await read(),baseline);
    await c.query('rollback');
    assert.deepEqual(await read(),baseline);
-   await c.query('delete from catalog.login_variants_v1 where id=$1',[id]);
-   assert.deepEqual(await read(),baseline);
+   await assert.rejects(c.query('update catalog.printing_variants set login_cid=0 where id=$1',[id]),{code:'23503'});
+   // 뷰에서 행을 삭제하면 실제 판본이 삭제되므로 해당 조회에만 누락을 주입한다.
+   const missing=createRepository({...db,withUserRead:(user,queries,work,options)=>
+    db.withUserRead(user,queries,async(client,results)=>{
+     results[1].rows[0].cid=null;
+     return work(client,results);
+    },options)});
+   assert.deepEqual(await missing.loginView(uid,'ko',{timing:(key,work)=>{phases.push(key);return work();}}),baseline);
    assert(phases.includes('db_variant_fallback'));
   }finally{
    await c.query('rollback');
-   await c.query(`insert into catalog.login_variants_v1(id,printing_id,artwork_source_id,cid,rarity_id,is_active)
-    select v.id,v.printing_id,v.artwork_source_id,p.cid,v.rarity_id,v.is_active
-    from catalog.printing_variants v join catalog.card_printings p on p.id=v.printing_id
-    where v.id=$1 on conflict(id) do nothing`,[id]);
    c.release();
   }
   await admin.query('revoke select on catalog.login_variants_v1 from synapse_transition_api');
