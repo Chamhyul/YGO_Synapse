@@ -12,7 +12,7 @@
         const scroller = () => document.getElementById('app-page-search');
         const own = state => state?.searchNavigation;
         const routes = root.PageRoutes;
-        const address = () => routes ? location.pathname + location.search + (routes.demo ? location.hash : '') : location.hash;
+        const address = () => routes ? location.pathname + location.search : location.hash;
         const hashFor = state => {
             const hash = legacyHash(state);
             return routes ? routes.href(hash) : hash;

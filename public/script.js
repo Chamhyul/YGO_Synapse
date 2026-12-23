@@ -1358,7 +1358,7 @@ async function initApp() {
     // 화면 모듈과 로컬 캐시를 기다리는 동안 사전 해석까지 진행한다. 적용 순서는 유지한다.
     const initialRegion = PageRoutes.initialRegion();
     const initialMessages = YgoI18n.prepare(initialRegion);
-    const pageScripts = globalThis.PageRoutes?.preparePage(location.pathname.slice(1));
+    const pageScripts = globalThis.PageRoutes?.preparePage(PageRoutes.pagePath().slice(1));
     const footerVer = document.getElementById('footer-version');
     if (footerVer) footerVer.textContent = CLIENT_VERSION;
 
@@ -12713,7 +12713,7 @@ function openTermsModal(e) {
 
         // 해시 업데이트 (URL에 명시적으로 노출)
         if (window.location.hash !== '#terms') {
-            window.history.pushState({ ...history.state, legalModal: true }, '', '#terms');
+            window.history.pushState({ ...history.state, legalModal: true }, '', location.pathname + location.search + '#terms');
             globalThis.PageRoutes?.remember();
         }
     }
@@ -12734,7 +12734,7 @@ function openPrivacyModal(e) {
 
         // 해시 업데이트
         if (window.location.hash !== '#privacy') {
-            window.history.pushState({ ...history.state, legalModal: true }, '', '#privacy');
+            window.history.pushState({ ...history.state, legalModal: true }, '', location.pathname + location.search + '#privacy');
             globalThis.PageRoutes?.remember();
         }
     }

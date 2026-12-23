@@ -48,14 +48,55 @@ export async function createDemo({ tour = false } = {}) {
             number: printing.number, locale: printing.locale }, location, quantity);
     }
 
-    const binder = place(example('컬렉션 바인더'));
-    const deck = place(example('푸른 눈 덱'), true);
-    const box = place(example('교환용 박스'));
-    for (const card of cards) {
-        add(card, card.variants[0], binder, 1);
-        if (['4007', '4842', '4342'].includes(card.cid)) add(card, card.variants[0], deck, card.cid === '4007' ? 3 : 1);
-        if (['4041', '4088', '4844'].includes(card.cid)) add(card, card.variants[0], box, 2);
+    // 안내용 예시는 현재 체험 중인 보유 목록을 읽거나 덮어쓰지 않는다.
+    let saved;
+    if (!tour) {
+        try { saved = JSON.parse(sessionStorage.getItem('inventory')); } catch {}
     }
+    if (saved && Array.isArray(saved.items) && Array.isArray(saved.locations) && Array.isArray(saved.cards)) {
+        profile.nickname = saved.nickname;
+        profile.revision = saved.revision;
+        Object.assign(preferences, saved.preferences);
+        locations.push(...saved.locations);
+        for (const location of locations) nextPosition = Math.max(nextPosition, location.position + 1);
+        for (const item of saved.items) items.set(item.id, item);
+        for (const card of saved.cards) {
+            const index = cards.findIndex(seed => seed.cid === card.cid);
+            if (index < 0) cards.push(card);
+            else cards[index] = card;
+        }
+    } else {
+        const binder = place(example('컬렉션 바인더'));
+        const deck = place(example('푸른 눈 덱'), true);
+        const box = place(example('교환용 박스'));
+        for (const card of cards) {
+            add(card, card.variants[0], binder, 1);
+            if (['4007', '4842', '4342'].includes(card.cid)) add(card, card.variants[0], deck, card.cid === '4007' ? 3 : 1);
+            if (['4041', '4088', '4844'].includes(card.cid)) add(card, card.variants[0], box, 2);
+        }
+    }
+
+    // 새로 등록한 판본은 다음 문서에서도 추가 인증이나 카탈로그 요청 없이 표시한다.
+    function save(catalog) {
+        const owned = [...items.values()];
+        const variants = new Set(owned.map(item => item.variantId));
+        const extra = [];
+        for (const card of catalog) {
+            const selected = card.variants.filter(v => variants.has(v.id));
+            if (!selected.length) continue;
+            const keep = (list, key) => list.filter(row => selected.some(v => v[key] === row.id));
+            extra.push({
+                cid: card.cid, name: card.name, inventoryOnly: true, variants: selected,
+                printings: keep(card.printings, 'printingId'), artworks: keep(card.artworks, 'artworkId'),
+                rarities: keep(card.rarities, 'rarityId'),
+                localizations: card.localizations.map(({locale, name}) => ({locale, name}))
+            });
+        }
+        sessionStorage.setItem('inventory', JSON.stringify({
+            nickname: profile.nickname, revision: profile.revision, preferences, locations, items: owned, cards: extra
+        }));
+    }
+    if (!tour && !saved) save(cards);
 
     function update(result) {
         const fromRevision = profile.revision;
@@ -130,5 +171,10 @@ export async function createDemo({ tour = false } = {}) {
     }
 
     // 화면에서 응답을 수정해도 세션에 저장한 수량과 위치는 유지한다.
-    return { cards, label, request: (...args) => structuredClone({ success: true, ...handle(...args) }) };
+    function request(path, body, catalog = cards) {
+        const result = handle(path, body, catalog);
+        if (!tour && body !== undefined) save(catalog);
+        return structuredClone({ success: true, ...result });
+    }
+    return { cards, label, request };
 }

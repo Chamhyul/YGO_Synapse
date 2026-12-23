@@ -4,7 +4,10 @@
     const tabs = ['add', 'move', 'discard', 'location'];
     const views = ['dashboard', 'list'];
     const pages = ['/', '/manage', '/inventory', '/settings', '/search'];
-    const demo = location.pathname === '/demo';
+    const demo = 'demo' in document.documentElement.dataset;
+    const prefix = demo ? '/demo' : '';
+    const pagePath = (url = location) => demo && (url.pathname === prefix || url.pathname.startsWith(prefix + '/'))
+        ? url.pathname.slice(prefix.length) || '/' : url.pathname;
     const html = document.documentElement;
     const current = () => new URL(location.href);
     const region = () => {
@@ -35,7 +38,6 @@
         return values;
     }
     function href(hash) {
-        if (demo) return location.pathname + location.search + hash;
         const source = new URL(hash || '#home', location.href).hash.slice(1);
         const [mode, sub] = source.split('?')[0].split('/');
         const url = new URL('/', location.origin);
@@ -51,28 +53,27 @@
             if (mode === 'location' && sub) url.hash = '#location/' + sub;
         } else if (mode === 'settings') url.pathname = '/settings';
         if (region()) url.searchParams.set('region', region());
-        return path(url);
+        return prefix + (demo && url.pathname === '/' ? url.search + url.hash : path(url));
     }
     function read(url = current()) {
-        if (demo) return url.hash;
+        const pathname = pagePath(url);
         const p = url.searchParams;
-        if (url.pathname === '/manage') {
+        if (pathname === '/manage') {
             const tab = p.get('tab');
             if (tab === 'location' && url.hash.startsWith('#location/')) return url.hash;
             return '#' + (tabs.includes(tab) ? tab : 'add');
         }
-        if (url.pathname === '/inventory') return '#inventory/' + (views.includes(p.get('view')) ? p.get('view') : 'dashboard');
-        if (url.pathname === '/settings') return '#settings';
-        if (url.pathname !== '/search') return '';
+        if (pathname === '/inventory') return '#inventory/' + (views.includes(p.get('view')) ? p.get('view') : 'dashboard');
+        if (pathname === '/settings') return '#settings';
+        if (pathname !== '/search') return '';
         const query = searchParams(p, false);
         return query.size ? '#search?' + query : '#search';
     }
     function normalize() {
-        if (demo) return;
         const url = current();
         if (url.searchParams.has('state') && (url.searchParams.has('code') || url.searchParams.has('error'))) return;
-        if (url.pathname === '/index.html') url.pathname = '/';
-        if (url.pathname.endsWith('/') && pages.includes(url.pathname.slice(0, -1))) url.pathname = url.pathname.slice(0, -1);
+        if (pagePath(url) === '/index.html' || url.pathname === '/demo/') url.pathname = prefix || '/';
+        if (url.pathname.endsWith('/') && pages.includes(pagePath(url).slice(0, -1))) url.pathname = url.pathname.slice(0, -1);
         if (/^#(?:home|search|manage|inventory|add|move|discard|location|settings)(?:[/?]|$)/.test(url.hash)) {
             const next = new URL(href(url.hash), location.origin);
             if (url.searchParams.get('from') === 'legacy') next.searchParams.set('from', 'legacy');
@@ -144,7 +145,7 @@
         window.addEventListener('hashchange', sync);
     }
     const supports = 'onpageswap' in window && 'onpagereveal' in window && 'CSSViewTransitionRule' in window;
-    if (supports && !demo) html.dataset.documentPages = '';
+    if (supports) html.dataset.documentPages = '';
     // 일반 메뉴와 검색은 문서를 유지한다. 화면별 스크립트는 최초 진입 때만 실행한다.
     const pending = new Map();
     const loaded = new Set();
@@ -162,7 +163,7 @@
         const page = tabs.includes(mode) ? 'manage' : mode;
         const tasks = [];
         for (const template of document.querySelectorAll('template[data-page-scripts]')) {
-            if (supports && !demo && !template.dataset.pageScripts.split(' ').includes(page)) continue;
+            if (supports && !template.dataset.pageScripts.split(' ').includes(page)) continue;
             for (const source of template.content.querySelectorAll('script[src]')) {
                 const src = new URL(source.getAttribute('src'), document.baseURI).href;
                 if (loaded.has(src)) continue;
@@ -206,7 +207,7 @@
     }
     // 새 탭·새로고침·직접 진입은 원본 문서를 사용하고 최초 표시를 막지 않는다.
     async function prepareDocumentCache() {
-        if (!navigator.serviceWorker || !html.dataset.pageBuild || !pages.includes(location.pathname)
+        if (!navigator.serviceWorker || !html.dataset.pageBuild || !pages.includes(pagePath())
             || window.YgoDiscordPopup?.isCallback || document.hidden) return;
         try {
             if (!navigator.serviceWorker.controller) {
@@ -248,7 +249,7 @@
         void document.body.offsetHeight;
         requestAnimationFrame(() => {
             html.removeAttribute('data-instant');
-            if (supports && !demo) requestAnimationFrame(() => {
+            if (supports) requestAnimationFrame(() => {
                 void warmPageScripts();
                 void prepareDocumentCache();
             });
@@ -276,7 +277,7 @@
         // 일반 방문 기록은 즉시 복원하고, 저장된 검색 화면 복귀만 새로 이동할 때처럼 펼친다.
         const destination = event.activation?.entry?.url;
         const searchReturn = event.activation?.navigationType === 'traverse' && destination &&
-            new URL(destination).pathname === '/search';
+            pagePath(new URL(destination)) === '/search';
         if (!searchReturn || matchMedia('(prefers-reduced-motion: reduce)').matches) {
             skipTransition(event.viewTransition);
         }
@@ -285,9 +286,9 @@
         const from = window.navigation?.activation?.from?.url || document.referrer;
         if (!from) return;
         const previousPage = new URL(from);
-        if (previousPage.origin !== location.origin || !pages.includes(previousPage.pathname)) return;
-        const fromMode = previousPage.pathname.slice(1) || 'home';
-        const toMode = location.pathname.slice(1) || 'home';
+        if (previousPage.origin !== location.origin || !pages.includes(pagePath(previousPage))) return;
+        const fromMode = pagePath(previousPage).slice(1) || 'home';
+        const toMode = pagePath().slice(1) || 'home';
         if (fromMode === toMode) return;
         const items = document.querySelectorAll('.app-navi-item');
         for (const item of items) {
@@ -298,8 +299,8 @@
             for (const item of items) delete item.dataset.navMotion;
         });
         if (html.classList.contains('is-mobile-device')) return;
-        const wasHome = previousPage.pathname === '/';
-        const isHome = location.pathname === '/';
+        const wasHome = pagePath(previousPage) === '/';
+        const isHome = pagePath() === '/';
         if (wasHome === isHome) return;
         html.dataset.searchMotion = isHome ? 'expand' : 'compact';
         // 이전 문서의 실제 위치와 높이를 출발점으로 쓴다. 새 문서 쪽은 브라우저의
@@ -364,7 +365,7 @@
         if (!event.viewTransition) return;
         const transition = event.viewTransition;
         const navigationType = performance.getEntriesByType('navigation')[0]?.type;
-        const searchReturn = location.pathname === '/search' && history.state?.searchNavigation &&
+        const searchReturn = pagePath() === '/search' && history.state?.searchNavigation &&
             (navigationType === 'back_forward' || window.navigation?.activation?.navigationType === 'traverse');
         if (!searchReturn || html.hasAttribute('data-recheck-session') || sessionHint() ||
             matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -398,8 +399,7 @@
     }
     // 긴 검색 결과가 비동기로 다시 만들어지는 경우 브라우저의 첫 복원 시점에는 높이가 부족하다.
     window.addEventListener('pagehide', event => {
-        if (demo) return;
-        if (event.persisted && (sessionHint() || (typeof UserStore !== 'undefined' && UserStore.user))) {
+        if (!demo && event.persisted && (sessionHint() || (typeof UserStore !== 'undefined' && UserStore.user))) {
             html.dataset.recheckSession = '';
         }
         if (!window.scrollY && !history.state?.pageScroll) return;
@@ -421,5 +421,5 @@
         }
         observer.observe(document.body);
     }
-    window.PageRoutes = { preparePage, restoreTabs, saveTab, listen, remember, href, read, region, initialRegion, messagePath, write, ready, normalize, selectRegion, modeHash, modal, demo };
+    window.PageRoutes = { pagePath, preparePage, restoreTabs, saveTab, listen, remember, href, read, region, initialRegion, messagePath, write, ready, normalize, selectRegion, modeHash, modal, demo };
 })();

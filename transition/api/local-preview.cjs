@@ -462,7 +462,8 @@ function createLocalPreview({
         return await sendStatic(req, res, 'text/css; charset=utf-8', bundle);
       }
       // Hosting과 같은 문서 경로만 공통 HTML로 연결한다.
-      const appPage = /^\/(?:search|inventory|manage|settings)\/?$/.test(url.pathname);
+      const appPage = /^\/(?:demo\/)?(?:search|inventory|manage|settings)\/?$/.test(url.pathname)
+        || /^\/demo(?:\/(?:index\.html)?)?$/.test(url.pathname);
       const published = suggestions?.find(url.pathname);
       const file = ['GET', 'HEAD'].includes(req.method) ? published || await findAsset(appPage ? '/index.html' : url.pathname) : null;
       res.setHeader('Content-Security-Policy', localContentSecurityPolicy(url.pathname, file && host, !!file && bonjour));

@@ -1,7 +1,7 @@
 /* public의 기본 데이터 연결. 미연결 기능은 기존 구현을 보존하고 API 폴백 없이 안내한다. */
 (function (root) {
 'use strict';
-const portfolioDemo=root.location.pathname==='/demo';
+const portfolioDemo=root.PageRoutes?.demo ?? /^\/demo(?:\/|$)/.test(root.location.pathname);
 const directLoginOrigin='https://ygo-supabase-production-e4pt3uwcya-du.a.run.app';
 const localPhotoPreview=['localhost','127.0.0.1'].includes(location.hostname) && location.port==='5005';
 const localArtworkPreview=location.port==='5005';
@@ -2355,7 +2355,10 @@ async function retrySignIn(){
 }
 function clearClientSession({preserveLogin=false}={}){
  client.stopWatchingInventory();
- if(portfolioDemo)client.state.demoSession=null;
+ if(portfolioDemo){
+  client.state.demoSession=null;
+  sessionStorage.removeItem('inventory');
+ }
  locationCache=undefined;
  clearServiceRegistration();
  firebaseLoginTask=null;

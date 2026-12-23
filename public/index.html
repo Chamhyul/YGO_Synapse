@@ -8,35 +8,79 @@
         if (location.pathname === '/' && location.search === '?portfolio-demo') {
             history.replaceState(null, '', '/demo' + location.hash);
         }
-        if (location.pathname === '/demo') {
-            // 최근 검색·온보딩·인증 복귀 정보가 실제 서비스 탭과 섞이지 않도록 한다.
-            for (const key of ['localStorage', 'sessionStorage']) {
+        (() => {
+            const key = 'synapse.portfolio.v1';
+            let tab;
+            try { tab = window.sessionStorage; } catch { /* 저장소 차단 시 현재 문서에서만 유지 */ }
+            if (!/^\/demo(?:\/|$)/.test(location.pathname)) {
+                try { tab?.removeItem(key); } catch {}
+                return;
+            }
+            // 하위 주소에서도 공통 스크립트와 워커, 약관 파일은 루트에서 읽는다.
+            const base = document.createElement('base');
+            base.href = '/';
+            document.head.append(base);
+            document.documentElement.dataset.demo = '';
+            const reload = performance.getEntriesByType('navigation')[0]?.type === 'reload';
+            const resume = history.state?.demoResume;
+            if (resume) {
+                const { demoResume, ...state } = history.state;
+                history.replaceState(state, '');
+            }
+            let saved = null;
+            try {
+                if (reload && !resume) tab?.removeItem(key);
+                saved = tab?.getItem(key);
+            } catch {}
+            // 실제 계정의 저장소를 노출하지 않고 데모 데이터와 탭 선택만 문서 사이에 공유한다.
+            const persistent = new Set(['inventory', 'synapse.tab.manage', 'synapse.tab.inventory', 'synapse.tab.pageScripts']);
+            for (const name of ['localStorage', 'sessionStorage']) {
                 const data = new Map();
-                Object.defineProperty(window, key, { value: {
+                const session = name === 'sessionStorage';
+                if (session && saved) {
+                    try {
+                        for (const [k, v] of JSON.parse(saved)) if (persistent.has(k)) data.set(k, v);
+                    } catch { data.clear(); }
+                }
+                function save(k) {
+                    if (!session || !tab || !persistent.has(k)) return;
+                    try {
+                        const next = JSON.stringify([...data].filter(([k]) => persistent.has(k)));
+                        if (saved !== next) tab.setItem(key, next);
+                        saved = next;
+                    } catch { tab = null; }
+                }
+                Object.defineProperty(window, name, { value: {
                     get length() { return data.size; },
                     key: index => [...data.keys()][index] ?? null,
-                    getItem: name => data.get(String(name)) ?? null,
-                    setItem: (name, value) => { data.set(String(name), String(value)); },
-                    removeItem: name => data.delete(String(name)),
-                    clear: () => data.clear()
+                    getItem: k => data.get(String(k)) ?? null,
+                    setItem(k, value) { data.set(String(k), String(value)); save(k); },
+                    removeItem(k) { data.delete(String(k)); save(k); },
+                    clear() { data.clear(); save('inventory'); }
                 } });
             }
-        }
+            // 뒤로 가기로 복구된 이전 문서는 최신 탭 데이터로 다시 연다.
+            window.addEventListener('pageshow', event => {
+                if (!event.persisted || !tab || tab.getItem(key) === saved) return;
+                history.replaceState({ ...history.state, demoResume: true }, '');
+                location.reload();
+            });
+        })();
     </script>
     <script src="backend/inventory-state.js?v=20261220-signed-cid" defer></script>
     <script id="card-autocomplete-matching" src="card-name-autocomplete.js?v=20261209-shared-priority" defer></script>
-    <link rel="preload" as="script" href="script.js?v=mpa8" fetchpriority="high">
-    <link rel="preload" as="script" href="/page-routes.js?v=10">
+    <link rel="preload" as="script" href="script.js?v=20261223-demo-routes" fetchpriority="high">
+    <link rel="preload" as="script" href="/page-routes.js?v=20261223-demo-routes">
     <script id="page-dictionaries" type="application/json">{}</script>
     <script src="/i18n/locales.js?v=5"></script>
     <link rel="expect" href="#app-markup-end" blocking="render">
-    <script src="/page-routes.js?v=10"></script>
+    <script src="/page-routes.js?v=20261223-demo-routes"></script>
     <link rel="stylesheet" href="/styles/page-routes.css?v=8">
     <script src="i18n/core.js?v=2" defer></script>
     <script src="i18n/browser.js?v=11" defer></script>
     <script src="inquiries.js?v=20261221-i18n6" defer></script>
     <script src="artwork-access.js?v=20261218-preview1" defer></script>
-    <script src="backend/supabase.js?v=20261221-i18n7" defer></script>
+    <script src="backend/supabase.js?v=20261223-demo-routes" defer></script>
     <!-- 기존 OAuth 복귀 주소는 유지하고, 팝업만 일반 앱 부팅 전에 분리한다. -->
     <script>
         (function () {
@@ -99,7 +143,7 @@
                 ? Promise.resolve() : scriptReady(matchingScript);
             const usageScript = document.createElement('script');
             usageScript.src = '/card-suggestion-usage.js?v=20261209-local-bootstrap';
-            const trackUsage = location.pathname !== '/demo';
+            const trackUsage = !('demo' in document.documentElement.dataset);
             const usageReady = trackUsage ? scriptReady(usageScript) : Promise.resolve();
             window.YgoCardSuggestionStartup = { worker, manifest, priority, matchingReady, usageReady };
             const controllerScript = document.createElement('script');
@@ -193,7 +237,7 @@
     <script>
         // 앱 초기화 전에 파일만 받는다. 환경 확인과 SDK 실행은 기존 인증 모듈이 맡는다.
         (() => {
-            if (location.pathname === '/demo' || window.YgoDiscordPopup?.isCallback || window.firebase) return;
+            if ('demo' in document.documentElement.dataset || window.YgoDiscordPopup?.isCallback || window.firebase) return;
             const production = ['ygosynapse.com', 'ygo-synapse.web.app', 'ygo-synapse.firebaseapp.com'].includes(location.hostname);
             if (!production && document.documentElement.dataset.localCardCandidates !== '1') return;
             const template = document.querySelector('template[data-unconnected-service="firebase-auth"]');
@@ -1847,7 +1891,7 @@
 
     <script src="feedback.js?v=20261221-i18n" defer></script>
     <script src="help-button.js?v=20261221-i18n" defer></script>
-    <script src="onboarding.js?v=20261221-i18n8" defer></script>
+    <script src="onboarding.js?v=20261223-demo-routes" defer></script>
     <script src="illustration-images.js?v=20261220-signed-cid" defer></script>
     <script src="illustration-picker.js?v=20261221-i18n6" defer></script>
     <script src="photo-card-geometry.js?v=2" defer></script>
@@ -1856,7 +1900,7 @@
     <script src="search-illustrations.js?v=20261218-tour-examples-art1" defer></script>
     <script src="catalog-filters.js?v=3-type-labels" defer></script>
     <script src="filter-editor.js?v=5-type-labels" defer></script>
-    <script src="search-navigation.js?v=mpa2" defer></script>
+    <script src="search-navigation.js?v=20261223-demo-routes" defer></script>
     <script src="management-results.js?v=20261221-i18n8" defer></script>
     <script src="overlays.js?v=mpa1" defer></script>
     <script src="catalog-search.js?v=20261221-i18n7" defer></script>
@@ -1867,7 +1911,7 @@
     <script src="documents.js?v=3-document-list-overlay" defer></script>
     <script src="membership-claims-sync.js?v=7-not-required" defer></script>
     <script src="discord-popup.js?v=4" defer></script>
-    <script src="script.js?v=mpa8" defer></script>
+    <script src="script.js?v=20261223-demo-routes" defer></script>
     <template data-page-scripts="manage">
         <script src="photo-card-ocr.js?v=20261221-ink" defer></script>
         <script src="registration-lookup.js?v=20261221-i18n8" defer></script>

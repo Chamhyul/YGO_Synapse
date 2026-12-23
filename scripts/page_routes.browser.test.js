@@ -63,7 +63,7 @@ async function setup(browser, mobile = false, fallback = false) {
         const req = route.request(), url = new URL(req.url());
         if (url.origin !== origin || req.method() !== 'GET' || req.headers().authorization) return route.abort();
         if (url.pathname === '/api/v2/environment') return route.fulfill({ json: { authMode: 'demo' } });
-        const file = path.join(root, /^\/(?:demo|inventory|search|manage|settings)?$/.test(url.pathname)
+        const file = path.join(root, /^\/(?:demo\/)?(?:demo|inventory|search|manage|settings)?$/.test(url.pathname)
             ? 'index.html' : url.pathname);
         if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return route.abort();
         return route.fulfill({ path: file });
@@ -194,19 +194,46 @@ test('초기 사전 재사용과 화면 도구 사전 다운로드, 첫 방문�
     assert.deepEqual(errors, []);
 });
 
-test('체험판은 같은 문서에서 해시 주소와 탭 기록을 유지한다', async browser => {
-    const { page, errors } = await setup(browser);
+for (const mobile of [false, true]) test('데모 메뉴·방문 기록은 체험 데이터를 유지한다 ' + (mobile ? '모바일' : '데스크톱'), async browser => {
+    const { page, errors } = await setup(browser, mobile);
     await page.goto(origin + '/demo');
-    await page.waitForSelector('#app-page-home.active');
-    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-instant'));
+    await page.waitForFunction(() => window.AppBackend?.inventoryState.phase === 'ready' &&
+        !document.documentElement.hasAttribute('data-instant'));
     const id = await page.evaluate(() => window.documentId);
-    await page.locator('.app-navi-item--sidebar[data-page=manage]').click();
+    assert.deepEqual(await page.evaluate(() => [
+        PageRoutes.href('#search?m=1&key=test'), PageRoutes.href('#location/abc'),
+        !!document.querySelector('script[src*="registration-lookup"]'),
+    ]), ['/demo/search?q=test&mode=name', '/demo/manage?tab=location#location/abc', false]);
+    const nav = mode => page.locator((mobile ? '.app-navi--mobile' : '.app-sidebar') + ' [data-page="' + mode + '"]');
+    await nav('manage').click();
     await page.waitForSelector('#app-page-manage.active');
-    assert.equal(page.url(), origin + '/demo#add');
+    assert.equal(page.url(), origin + '/demo/manage?tab=add');
+    const snapshot = () => page.evaluate(() => [window.documentId, AppBackend.getLocationRows(), AppBackend.getInventoryLocations()]);
+    await page.evaluate(async () => {
+        const row = AppBackend.getLocationRows()[0].slice(0, 7);
+        row[3] = 2;
+        row[4] = '추가 보관함';
+        await AppBackend.request('addCards', {}, { rows: [row] });
+        AppBackend.refreshInventory();
+    });
+    const saved = await snapshot();
+    assert.equal(saved[0], id);
+    assert.equal(saved[1].reduce((n, row) => n + row[3], 0), 23);
+    assert.equal(saved[2].at(-1).name, '추가 보관함');
+    await nav('inventory').click();
+    await page.waitForSelector('#app-page-inventory.active');
+    assert.equal(page.url(), origin + '/demo/inventory?view=dashboard');
+    assert.deepEqual(await snapshot(), saved);
     await page.goBack();
+    await page.waitForSelector('#app-page-manage.active');
+    assert.deepEqual(await snapshot(), saved);
+    await page.goForward();
+    await page.waitForSelector('#app-page-inventory.active');
+    assert.deepEqual(await snapshot(), saved);
+    await nav('home').click();
     await page.waitForSelector('#app-page-home.active');
     assert.equal(page.url(), origin + '/demo');
-    assert.equal(await page.evaluate(() => window.documentId), id);
+    assert.deepEqual(await snapshot(), saved);
     assert.deepEqual(errors, []);
 });
 

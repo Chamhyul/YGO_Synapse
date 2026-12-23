@@ -52,7 +52,7 @@ test('데스크톱 온보딩은 데모 초기값을 사용하고 자동 위치�
             ['add',3,'#manage-auto-loc-container'],
             ['location',7,'#stock-rows .stock-printing button']
         ]) {
-            switchToMode(mode,true);
+            await switchToMode(mode,true);
             await frame();
             await frame();
             const draft = find('#auto-location-input');
@@ -99,7 +99,7 @@ for (const mobile of [false,true]) {
             const checks = await page.evaluate(async mode => {
                 const find = s => document.querySelector(s);
                 const settle = () => new Promise(resolve => setTimeout(resolve,350));
-                switchToMode(mode,true);
+                await switchToMode(mode,true);
                 await settle();
                 await OnboardingManager.start(mode,true);
                 const next = () => find('.onboarding-btn-next').click();
@@ -150,7 +150,7 @@ for (const mobile of [false,true]) {
             progress.textContent = '2 / 2';
             const states = [], results = [], counters = [];
             for (const mode of ['location','add','move','discard','inventory']) {
-                switchToMode(mode,true);
+                await switchToMode(mode,true);
                 await wait();
                 await OnboardingManager.start(mode,true);
                 for (const [i,[key,,,phase]] of ONBOARDING_STEPS[mode].entries()) {

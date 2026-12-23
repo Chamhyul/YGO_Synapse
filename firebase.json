@@ -78,7 +78,7 @@
         ]
       },
       {
-        "source": "/{search,inventory,manage,settings}{,/}",
+        "source": "/{,demo/}{search,inventory,manage,settings}{,/}",
         "headers": [
           {
             "key": "Cache-Control",
@@ -145,6 +145,14 @@
           "region": "asia-northeast3",
           "pinTag": true
         }
+      },
+      {
+        "source": "/demo{,/,/index.html}",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/demo/{search,inventory,manage,settings}{,/}",
+        "destination": "/index.html"
       },
       {
         "source": "/{search,inventory,manage,settings}{,/}",

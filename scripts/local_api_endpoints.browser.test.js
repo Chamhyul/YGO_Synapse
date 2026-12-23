@@ -135,7 +135,7 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
         await page.goto(origin + '/demo#inventory');
         const ready = () => page.waitForFunction(() => window.AppBackend?.inventoryState.phase === 'ready', null, { timeout: 8000 });
         await ready();
-        assert.equal(page.url(), origin + '/demo#inventory');
+        assert.equal(page.url(), origin + '/demo/inventory?view=dashboard');
         const summary = () => page.evaluate(() => ({
             sdk: typeof window.firebase, places: AppBackend.getInventoryLocations().length,
             total: AppBackend.getLocationRows().reduce((n, row) => n + row[3], 0),
@@ -153,7 +153,7 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
         const results = await page.evaluate(async () => {
             const row = AppBackend.getLocationRows()[0];
             const request = (name, data) => AppBackend.request(name, {}, data);
-            const add = await request('addCards', { rows: [[...row.slice(0, 7)]] });
+            const add = await request('addCards', { rows: [[...row.slice(0, 3), 3, ...row.slice(4, 7)]] });
             const target = AppBackend.getInventoryLocations().find(l => l.id !== row[10]);
             const move = await request('moveCards', { moves: [{
                 selection: { locationId: row[10], variantId: row[9] }, targetLocationId: target.id, moveQty: 1,
@@ -163,7 +163,29 @@ test('5005는 같은 주소의 API로 요청하고 공개 조회와 계정 요�
             return [add, move, discard].map(result => result.operationResults[0].status);
         });
         assert.deepEqual(results, ['success', 'success', 'success']);
-        assert.deepEqual(await summary(), { ...seed, places: 4 });
+        const changed = { ...seed, places: 4, total: 23 };
+        assert.deepEqual(await summary(), changed);
+        const inventory = () => page.evaluate(() => ({
+            rows: AppBackend.getLocationRows(),
+            places: AppBackend.getInventoryLocations().map(({ id, name }) => [id, name])
+        }));
+        const before = await inventory();
+        assert.equal(before.places.at(-1)[1], '체험용 위치');
+        for (const url of ['/demo/manage?tab=location', '/demo/settings', '/demo', '/demo/inventory?view=list']) {
+            const response = await page.goto(origin + url);
+            assert.equal(response.status(), 200);
+            await ready();
+            assert.equal(page.url(), origin + url);
+            assert.deepEqual(await summary(), changed);
+            assert.deepEqual(await inventory(), before);
+        }
+        await page.locator('#inventory-grid-body').getByText('GPC1-KR002', { exact: true }).first().waitFor({timeout: 3000});
+        await page.goBack();
+        await ready();
+        assert.deepEqual(await inventory(), before);
+        await page.goForward();
+        await ready();
+        assert.deepEqual(await inventory(), before);
         await page.reload();
         await ready();
         assert.deepEqual(await summary(), seed);

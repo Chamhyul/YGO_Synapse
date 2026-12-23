@@ -284,7 +284,8 @@ for (const width of [390, 1280]) for (const [language, copy] of Object.entries(c
                 discard: ui['카드 제거 완료!'], import: ui['카드 가져오기 완료!']
             });
             assert.equal(await page.locator('#auto-location-input').inputValue(), '등록');
-            assert.deepEqual(await page.evaluate(() => {
+            assert.deepEqual(await page.evaluate(async () => {
+                await PageRoutes.preparePage('settings');
                 const { label, value } = CatalogFilters.definitions.kind.options[0];
                 const places = [{ name: '등록', isDeck: false }, { name: '이동', isDeck: true }];
                 const csv = AppDataTransfer.toCsv([], null, places);

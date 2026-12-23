@@ -27,7 +27,7 @@ test('별도 문서와 고정 스크립트·스타일만 재검증하고 해시 
         .flatMap(rule => rule.headers.filter(h => h.key === 'Cache-Control').map(h => h.value));
     const paths = fs.readdirSync('public', { recursive: true }).map(name => '/' + name.replaceAll('\\', '/'))
         .filter(path => /\.(?:js|mjs|css|html)$/.test(path) && !path.startsWith('/vendor/ui/') && path !== '/index.html');
-    for (const name of [...paths, '/landing', '/landing/', '/demo', '/demo/', '/palette', '/palette/']) {
+    for (const name of [...paths, '/landing', '/landing/', '/demo', '/demo/', '/demo/manage', '/demo/inventory', '/demo/search', '/demo/settings', '/palette', '/palette/']) {
         const values = policies(name);
         assert.equal(values.length, 1, name);
         assert.match(values[0], /\bno-cache\b/, name);
@@ -90,10 +90,13 @@ test('다른 경로와 쿼리는 같은 익명 문서 한 개만 재사용하고
     assert.deepEqual(app.requests, [shell]);
 });
 
-test('로그인·API·데모·외부 진입·새로고침·방문 기록에는 캐시로 응답하지 않는다', async () => {
+test('로그인·API·데모 경계·외부 진입·새로고침·방문 기록에는 캐시로 응답하지 않는다', async () => {
     const app = fixture();
     await app.prepare(build, false, '/demo');
-    assert.deepEqual(app.requests, []);
+    assert.deepEqual(app.requests, [shell]);
+    const demo = await app.visit('/demo/manage?tab=move', { referrer: origin + '/demo' });
+    assert.equal(demo.headers.get('X-Synapse-Build'), build);
+    assert.equal(app.visit('/demo/manage'), undefined);
     await app.prepare();
     for (const path of ['/admin', '/demo', '/?portfolio-demo', '/landing/', '/api/v2/environment',
         '/__/auth/handler', '/settings?code=example&state=test', '/manage?foo=1']) {

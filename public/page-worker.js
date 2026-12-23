@@ -4,10 +4,11 @@
 const cacheName = 'synapse-page-shell-v1';
 const shell = new URL('/index.html', self.location.origin).href;
 const paths = new Set(['/', '/manage', '/inventory', '/settings', '/search']);
+const demoPaths = new Set([...paths].map(path => path === '/' ? '/demo' : '/demo' + path));
 const params = new Set(['tab', 'view', 'region', 'q', 'mode', 'cid', 'number', 'target', 'photo']);
 const maxAge = 5 * 60 * 1000;
 function appPage(url) {
-    return url.origin === self.location.origin && paths.has(url.pathname)
+    return url.origin === self.location.origin && (paths.has(url.pathname) || demoPaths.has(url.pathname))
         && [...url.searchParams.keys()].every(name => params.has(name));
 }
 
@@ -53,6 +54,7 @@ self.addEventListener('fetch', event => {
     const url = new URL(request.url);
     const from = new URL(request.referrer);
     if (!appPage(url) || !appPage(from) || from.pathname === url.pathname) return;
+    if (demoPaths.has(url.pathname) !== demoPaths.has(from.pathname)) return;
     event.respondWith(caches.match(shell, { cacheName }).catch(() => null)
         .then(response => fresh(response) ? response : fetch(request)));
 });

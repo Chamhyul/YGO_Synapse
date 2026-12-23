@@ -757,7 +757,7 @@ const OnboardingManager = (() => {
         const uid = userId(), backend = globalThis.AppBackend;
         if (!uid || !backend?.syncOnboarding) return;
         const claimed = {};
-        if (backend.capabilities?.guestOnboardingTransfer !== false && globalThis.location?.pathname !== '/demo') {
+        if (backend.capabilities?.guestOnboardingTransfer !== false && !globalThis.PageRoutes?.demo) {
             guestPages(pages => {
                 for (const [page,entry] of Object.entries(pages)) {
                     if (entry.owner === null) entry.owner = uid;
@@ -1031,7 +1031,7 @@ const OnboardingManager = (() => {
     }
 
     async function start(page, force = false) {
-        if (!force && globalThis.location?.pathname === '/demo') return;
+        if (!force && globalThis.PageRoutes?.demo) return;
         if (!userId() && (!force || globalThis.AppBackend?.restoringSession)) return;
         if (!UserStore.isUserDataSyncDone || UIStore.mode !== page || !Object.hasOwn(ONBOARDING_STEPS,page)) return;
         if (!force && (pending || isActive || isPageDone(page) || document.activeElement?.matches('input:not([type=radio]):not([type=checkbox]), textarea, [contenteditable="true"]'))) return;
@@ -1073,7 +1073,7 @@ const OnboardingManager = (() => {
         }
         if (isActive) stop();
         owner = userId();
-        if (globalThis.location?.pathname === '/demo') globalThis.AppFeedback?.dismissToast();
+        if (globalThis.PageRoutes?.demo) globalThis.AppFeedback?.dismissToast();
         previousFocus = document.activeElement;
         isActive = true;
         createOverlay();

@@ -59,6 +59,23 @@ test('공개 화면의 실제 문서 이동 후 뒤로·앞으로 가기는 기�
         await page.waitForFunction(id => performance.timeOrigin !== id && location.pathname === '/' &&
             performance.getEntriesByType('navigation')[0]?.type === 'reload' &&
             !document.documentElement.hasAttribute('data-instant'), home);
+        // 이전 데모 문서가 복원돼도 다른 화면에서 수정한 수량을 과거 값으로 덮지 않는다.
+        const demoReady = () => page.waitForFunction(() => window.AppBackend?.inventoryState.phase === 'ready');
+        await visit('/demo/inventory?view=dashboard');
+        await demoReady();
+        await visit('/demo/manage?tab=add');
+        await demoReady();
+        await page.evaluate(async () => {
+            const row = AppBackend.getLocationRows()[0].slice(0, 7);
+            row[3] = 5;
+            await AppBackend.request('addCards', {}, {rows: [row]});
+        });
+        await page.goBack({ waitUntil: 'commit' });
+        await page.waitForFunction(() => location.pathname === '/demo/inventory' &&
+            window.AppBackend?.getLocationRows().reduce((n, row) => n + row[3], 0) === 26);
+        await page.reload();
+        await demoReady();
+        assert.equal(await page.evaluate(() => AppBackend.getLocationRows().reduce((n, row) => n + row[3], 0)), 21);
         assert.deepEqual(errors, []);
         await page.close();
     }
