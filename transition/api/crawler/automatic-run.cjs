@@ -11,12 +11,17 @@ function createAutomaticCollector({limiter,guard=async()=>{},fetchPage=fetch}){
 }
 // 크롤러의 저장 트랜잭션과 분리한다. 실패한 묶음은 다음 실행에서 다시 처리한다.
 async function refreshLoginCards(client){
- const available=await client.query("select to_regprocedure('catalog.refresh_login_cards_v1()') is not null as ready");
+ const available=await client.query("select to_regprocedure('catalog.refresh_login_cards_v1()') is not null as ready, to_regprocedure('catalog.refresh_login_details_v1()') is not null as details");
  if(!available.rows[0].ready)return 0;
  let total=0;
  for(let batch=0;batch<128;batch++){
   const {rows:[{count}]}=await client.query('select catalog.refresh_login_cards_v1() as count');
   total+=count;
+  if(!count)break;
+ }
+ // 기존 카드 갱신 건수와 별도로 수록 팩·레어도만 작은 묶음으로 재생성한다.
+ if(available.rows[0].details)for(let batch=0;batch<128;batch++){
+  const {rows:[{count}]}=await client.query('select catalog.refresh_login_details_v1() as count');
   if(!count)break;
  }
  return total;

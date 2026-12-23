@@ -63,22 +63,24 @@ const bootstrapStateSql=`
         from app.user_subjects s left join app.user_profiles p on p.user_id=s.user_id
         left join app.inventory_heads h on h.user_id=s.user_id where s.user_id=$1`;
 // 마이그레이션 전 DB와 같은 읽기 묶음을 사용한다. 개인 정보 응답에는 포함하지 않는다.
+const detailAccessSql=['login_printings_v1','login_rarities_v1','login_pending_v1']
+  .map(table=>`coalesce(has_table_privilege(to_regclass('catalog.${table}'),'SELECT'),false)`).join(' and ');
 const loginStateSql=`select subject.*,
-  coalesce(has_table_privilege(to_regclass('catalog.login_cards_v1'),'SELECT'),false) as "loginCache"
+  coalesce(has_table_privilege(to_regclass('catalog.login_cards_v1'),'SELECT'),false) as "loginCache",
+  ${detailAccessSql} as "detailCache"
   from (${bootstrapStateSql}) subject`;
 // 로그인은 같은 스냅샷의 카탈로그에서 이름·팩·그림·레어도를 한 번만 읽는다.
 // 미매칭 원문과 가져오기 번호의 우선순위는 일반 보유 조회와 같다.
 const loginItemsSql=`select i.id,i.variant_id::text as "variantId",v.rarity_id::text as "rarityId",
-  i.location_id as "locationId",i.quantity::text,p.cid::text,p.id::text as "printingId",
-  coalesce(i.import_details->>'number',p.number,i.unresolved_details->>'number') as number,
-  p.number_status as "numberStatus",p.locale,
+  i.location_id as "locationId",i.quantity::text,
+  (select p.cid::text from catalog.card_printings p where p.id=v.printing_id) as cid,
+  v.printing_id::text as "printingId",i.import_details->>'number' as "importNumber",
+  i.unresolved_details->>'number' as "unresolvedNumber",
   case when i.import_key is not null then coalesce(i.import_details,i.unresolved_details) end as "importDetails",
-  coalesce(i.unresolved_details->>'name','미확인 카드') as name,
-  coalesce(i.unresolved_details->>'rarity','미확인') as rarity,
-  v.artwork_source_id::text as "artworkSourceId",v.is_active as "isActive",s.name as "locationName"
-  from app.inventory_items i join app.storage_locations s on s.id=i.location_id
-  left join catalog.printing_variants v on v.id=i.variant_id
-  left join catalog.card_printings p on p.id=v.printing_id`;
+  i.unresolved_details->>'name' as name,i.unresolved_details->>'rarity' as rarity,
+  v.artwork_source_id::text as "artworkSourceId",v.is_active as "isActive"
+  from app.inventory_items i
+  left join catalog.printing_variants v on v.id=i.variant_id`;
 const loginReadQueries=require('./login-read.cjs').createLoginReadQueries(loginStateSql,loginItemsSql);
 // 가입 조건 때문에 보유 조회가 생략되어도 RLS 누출 여부는 별도로 검사한다.
 const prepareLoginSql = [...loginReadQueries.map(sql=>sql.replace(/\$1\b/g,"''")),
@@ -275,11 +277,19 @@ function createRepository(db) {
   }
   async function prepareLoginRead(client) {
     // 실제 로그인 SQL을 고정된 빈 UID로만 준비한다. 개인 행이 하나라도 보이면 연결을 거부한다.
-    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     try {
-      const scope = await client.query(`select set_config('synapse.uid', '', true) as uid,
-        coalesce(has_table_privilege(to_regclass('catalog.login_cards_v1'),'SELECT'),false) as cached`);
-      if (scope.rows[0]?.uid !== '') throw Error('DB 준비에서 빈 UID 격리가 유지되지 않았습니다.');
+      // 개인 테이블 접근 전 읽기 전용 트랜잭션과 빈 UID를 한 번의 왕복으로 확인한다.
+      const setup=await client.query(`BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+        select set_config('synapse.uid', '', true) as uid,
+          current_setting('transaction_read_only') as readonly,
+          current_setting('transaction_isolation') as isolation,
+          coalesce(has_table_privilege(to_regclass('catalog.login_cards_v1'),'SELECT'),false) as cached,
+          ${detailAccessSql} as "detailCache"`);
+      const scope=setup[1]?.rows?.[0];
+      if(setup.length!==2 || setup[0]?.command!=='BEGIN' || setup[1]?.command!=='SELECT' ||
+         scope?.uid!=='' || scope.readonly!=='on' || scope.isolation!=='repeatable read'){
+        throw Error('DB 준비에서 빈 UID 격리가 유지되지 않았습니다.');
+      }
       const result = await client.query(prepareLoginSql);
       if (!Array.isArray(result) || result.length !== 3 || result.some(r=>r.command!=='SELECT'||r.rows.length)) {
         throw Error('DB 준비에서 빈 UID 격리가 유지되지 않았습니다.');
@@ -290,7 +300,7 @@ function createRepository(db) {
         left join lateral (select p.id,v.rarity_id from catalog.card_printings p
           left join catalog.printing_variants v on v.printing_id=p.id
           where p.cid=c.cid order by p.id,v.id limit 1) sample on true`);
-      if(rows.length)await require('./login-view.cjs').projectLogin(client,{items:rows,locations:[]},'ko',{loginCache:scope.rows[0].cached});
+      if(rows.length)await require('./login-view.cjs').projectLogin(client,{items:rows,locations:[]},'ko',{loginCache:scope.cached,detailCache:scope.detailCache});
     } finally {await client.query('ROLLBACK');}
   }
   async function readBootstrap(client,uid,timing=(_name,work)=>work()) {
@@ -313,7 +323,7 @@ function createRepository(db) {
     if(typeof db.withUserRead!=='function')return db.withUser(uid,async client=>require('./login-view.cjs').projectLogin(client,await readBootstrap(client,uid,timing),locale,{timing}),{readOnly:true,onTiming});
     return db.withUserRead(uid,loginReadQueries,async(client,[subject,inventory])=>{
       const state=subject.rows[0];if(!state?.registered)throw fail('REGISTRATION_REQUIRED',403);
-      return require('./login-view.cjs').projectLogin(client,bootstrapData(state,inventory.rows),locale,{timing,loginCache:state.loginCache,compactItems:true});
+      return require('./login-view.cjs').projectLogin(client,bootstrapData(state,inventory.rows),locale,{timing,loginCache:state.loginCache,detailCache:state.detailCache,compactItems:true});
     },{onTiming});
   }
   async function createDemo(uid) {

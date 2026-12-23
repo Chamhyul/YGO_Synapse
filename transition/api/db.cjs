@@ -133,17 +133,17 @@ function createDatabase(connectionString, max = 4, expectedRole = 'synapse_trans
       select current_user as name, not (rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication) as restricted
       from pg_roles where rolname = current_user`);
     if (role?.name !== expectedRole || !role.restricted) throw Error('DB 계정 권한이 올바르지 않습니다.');
-    await pool.query('select cid from catalog.cards limit 1');
-    // 새 API에 필요한 스키마를 확인한다. 업무 행을 읽거나 적용 여부를 변경하지 않는다.
+    // 역할 확인 뒤 고정된 스키마 검사 세 개를 한 번에 보낸다.
     await pool.query(`
+      select cid from catalog.cards limit 1;
       select s.user_id,h.state,r.status,r.bound_generation,i.import_key,i.import_details,c.verified
       from app.user_subjects s
       left join app.inventory_heads h using (user_id)
       left join app.inventory_import_receipts r using (user_id)
       left join app.inventory_items i using (user_id)
       cross join app.import_receipt_coverage c
-      limit 0`);
-    await pool.query('select user_id,provider,status,level_name from app.user_memberships limit 0');
+      limit 0;
+      select user_id,provider,status,level_name from app.user_memberships limit 0`);
   }
   async function writesReady() {
     const { rows: [state] } = await pool.query('select ready from app.transition_release_readiness');

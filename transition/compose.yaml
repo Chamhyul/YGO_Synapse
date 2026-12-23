@@ -97,6 +97,7 @@ services:
       - ./supabase/migrations/20261220022000_manual_printing_replacements.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzzz-07-manual-replacements.sql:ro
       - ./supabase/migrations/20261220031900_catalog_pack_membership_visibility.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzzz-08-membership-visibility.sql:ro
       - ./supabase/migrations/20261222103917_login_catalog_cache.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzzz-09-login-cache.sql:ro
+      - ./supabase/migrations/20261223003200_login_printing_cache.sql:/docker-entrypoint-initdb.d/99zzzzzzzzzzz-10-login-printings.sql:ro
     tmpfs: [/var/lib/postgresql/data]
     networks: [isolated]
     healthcheck:

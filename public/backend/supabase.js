@@ -359,8 +359,17 @@ const client=(()=>{
   const races=['Dragon','Zombie','Fiend','Pyro','Sea Serpent','Rock','Machine','Fish','Dinosaur','Insect','Beast','Beast-Warrior','Plant','Aqua','Warrior','Winged Beast','Fairy','Spellcaster','Thunder','Reptile','Creator God','Divine-Beast','Psychic','Wyrm','Cyberse','Illusion'];
   const properties=['Normal','Effect','Ritual','Fusion','Synchro','Xyz','Pendulum','Spirit','Toon','Tuner','Union','Gemini','Flip','Link','Special Summon','Normal Spell','Continuous Spell','Quick-Play Spell','Field Spell','Equip Spell','Ritual Spell','Normal Trap','Continuous Trap','Counter Trap'];
   const info={10:card.type==='Spell'?1:card.type==='Trap'?2:0,11:(card.properties||[]).map(p=>properties.indexOf(p)).filter(i=>i>=0),12:card.lv,13:attributes.indexOf(card.attribute),14:races.indexOf(card.race),15:card.atk,16:card.def,17:card.pendulumScale};
-  locales.forEach((locale,index)=>{const localized=card.localizations?.find(l=>l.locale===locale);if(!localized)return;const arts=(card.artworks||[]).filter(a=>a.locales.includes(locale));info[index]=[localized.name,arts.map(a=>slots(card).get(a.id)),[],localized.text||'',localized.pendulumText||''];});
-  const cardLocales=locales.filter(locale=>card.localizations?.some(localized=>localized.locale===locale));
+  const cardLocales=[];
+  for(const localized of card.localizations||[]){
+   const index=locales.indexOf(localized.locale);
+   if(index>=0 && !Object.hasOwn(info,index))info[index]=[localized.name,[],[],localized.text||'',localized.pendulumText||''];
+  }
+  for(let i=0;i<locales.length;i++){
+   if(!Object.hasOwn(info,i))continue;
+   const locale=locales[i];
+   cardLocales.push(locale);
+   for(const art of card.artworks||[])if(art.locales.includes(locale))info[i][1].push(slots(card).get(art.id));
+  }
   const linkLocale=cardLocales.includes(UIStore.currentRegion)?UIStore.currentRegion:cardLocales[0]||UIStore.currentRegion||'ko';
   return {success:true,cid:card.cid,name:card.name,info,isFull:card.inventoryOnly!==true,cachedAt:Date.now(),linkData:{id:card.cid,locale:linkLocale,locales:cardLocales},sqlArtworks:card.artworks};
  }
@@ -386,35 +395,46 @@ const client=(()=>{
   return {printingId:printing?.id ?? null,illustrationArtworks,illustrations:Object.keys(illustrationArtworks),
    rarities:['레어도',...new Set(variants.map(v=>v.rarityId))]};
  }
- function indexSearchTerms(){
+ function indexSearchTerms(cards=state.cards,numbersByCard){
   const summaries = [...state.summaries.values()];
-  const cards = state.cards;
-  CardDataStore.allCardNames = [...new Set([...summaries, ...cards].flatMap(card => (card.localizations || []).map(localized => localized.name)))];
-  CardDataStore.allCardNumbers = [...new Set(summaries.flatMap(card => card.matchedNumbers || [])
-   .concat(cards.flatMap(card => searchablePrintings(card).map(numberKey))))];
+  const names=new Set();
+  for(const source of [summaries,cards])for(const card of source)for(const entry of card.localizations||[])names.add(entry.name);
+  CardDataStore.allCardNames=[...names];
+  const numbers=new Set(summaries.flatMap(card=>card.matchedNumbers||[]));
+  for(const card of cards){
+   const keys=searchablePrintings(card).map(numberKey);
+   numbersByCard?.push(keys);
+   for(const key of keys)numbers.add(key);
+  }
+  CardDataStore.allCardNumbers=[...numbers];
   updateNormalizedNames();
   cardCacheInstance.setAllKnownNumbers?.(CardDataStore.allCardNumbers);
  }
  function index(){
   store.changed();
+  const cards=state.cards,numbersByCard=[];
   numberCounts.clear();
-  for (const card of state.cards) {
+  for (const card of cards) {
    for (const {number,count} of card.projectionOnly?card.numberUsage:card.printings) {
     if (number) numberCounts.set(number, (numberCounts.get(number) || 0) + (card.projectionOnly?Number(count):1));
    }
   }
-  measureLoginStage('catalog_names',indexSearchTerms,'getUserData');
+  measureLoginStage('catalog_names',()=>indexSearchTerms(cards,numbersByCard),'getUserData');
   measureLoginStage('catalog_packs',()=>{
-  CardDataStore.masterJSON.pack=Object.fromEntries(state.cards.flatMap(c=>c.printings.map(p=>[`${p.pid}_${p.locale}`,{name:p.packName,totalCards:p.reportedCardCount||1}])));
+  CardDataStore.masterJSON.pack=Object.fromEntries(cards.flatMap(c=>c.printings.map(p=>[`${p.pid}_${p.locale}`,{name:p.packName,totalCards:p.reportedCardCount||1}])));
   },'getUserData');
   measureLoginStage('catalog_rarities',()=>{
-  CardDataStore.masterJSON.rarity=[['display',...locales],...[...state.cards.reduce((map,c)=>{for(const r of c.rarities||[])if(!map.has(r.id))map.set(r.id,r);return map;},new Map()).values()].map(r=>[r.id,...locales.map(locale=>r.labels[locale]||r.labels.en||r.labels.ja||Object.values(r.labels)[0]||r.displayCode||'미확인')])];
+  CardDataStore.masterJSON.rarity=[['display',...locales],...[...cards.reduce((map,c)=>{for(const r of c.rarities||[])if(!map.has(r.id))map.set(r.id,r);return map;},new Map()).values()].map(r=>[r.id,...locales.map(locale=>r.labels[locale]||r.labels.en||r.labels.ja||Object.values(r.labels)[0]||r.displayCode||'미확인')])];
   },'getUserData');
   measureLoginStage('catalog_metadata',()=>{
   updatePackNamesCache();
   ClientCache.rebuildMasterIndexes();
   isAppConfigured=true;
-  for(const card of state.cards){ClientCache.registerCid(card.cid,[card.name,...(card.localizations||[]).map(l=>l.name)],searchablePrintings(card).map(numberKey));cidMetaMemoryCache.set(card.cid,metadata(card));}
+  for(let i=0;i<cards.length;i++){
+   const card=cards[i];
+   ClientCache.registerCid(card.cid,[card.name,...(card.localizations||[]).map(l=>l.name)],numbersByCard[i]);
+   cidMetaMemoryCache.set(card.cid,metadata(card));
+  }
   },'getUserData');
  }
  const cardRequests=new Map();
@@ -927,9 +947,10 @@ const client=(()=>{
  function installInventoryView(value,user,current){
   const candidate=root.YgoInventoryState.validate(value,user.uid),projected=root.YgoInventoryState.projectedCards(candidate);
   if(!current())throw Error('서비스 계정이 변경되었습니다.');
-  const merged=new Map([...store.root.catalog.cards].filter(([,card])=>!card.projectionOnly));
+  const merged=new Map();
+  for(const [cid,card] of store.root.catalog.cards)if(!card.projectionOnly)merged.set(cid,card);
   for(const card of projected)if(!merged.has(card.cid))merged.set(card.cid,card);
-  state.cards=[...merged.values()];
+  store.root.catalog.cards=merged;store.changed();
   store.root.readView={version:1,rulesVersion:value.rulesVersion,locale:value.locale,inventoryState:value.inventoryState};
   if(projected.length)measureLoginStage('catalog_index',index,'getUserData');
  }

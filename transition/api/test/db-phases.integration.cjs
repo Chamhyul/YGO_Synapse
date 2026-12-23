@@ -55,7 +55,7 @@ test('준비 중 빈 UID 격리가 깨지면 준비 실패로 닫고 트랜잭�
   const queries=[],repo=createRepository({}),client={query:async sql=>{
    queries.push(sql);
    if(sql.includes('registered_subject'))return [0,1,2].map(i=>({command:'SELECT',rows:i===index?[{}]:[]}));
-   return {rows:[{uid:''}]};
+   return [{command:'BEGIN'},{command:'SELECT',rows:[{uid:'',readonly:'on',isolation:'repeatable read'}]}];
   }};
   await assert.rejects(repo.prepareLoginRead(client),/빈 UID 격리/);
   assert.equal(queries.at(-1),'ROLLBACK');assert(!queries.some(sql=>sql.includes('join lateral')));
@@ -99,4 +99,17 @@ test('로그인 묶음 SQL의 계측을 켜도 전체 응답과 비등록 거부
  const db=createDatabase(local()),repo=createRepository(db),uid='demo-'+randomUUID().replaceAll('-','');try{await repo.createDemo(uid);const a=await repo.loginView(uid),r=recorder(),b=await repo.loginView(uid,'ko',r);assert.deepEqual(b,a);assert(r.phases.db_read_batch>=0);assert(r.phases.db_catalog_sql>=0);assert(r.phases.db_commit>=0);
  const denied=recorder();await assert.rejects(repo.loginView('synthetic-no-profile','ko',denied),/REGISTRATION_REQUIRED/);assert(denied.phases.db_read_batch>=0);assert(!Object.hasOwn(denied.phases,'db_items_sql'));assert(denied.phases.db_rollback>=0);
  }finally{await db.close();}
+});
+
+test('빈 UID와 읽기 전용 반복 읽기가 확인되기 전에는 개인 SQL을 실행하지 않는다',async()=>{
+ for(const invalid of [{uid:'other'},{readonly:'off'},{isolation:'read committed'}]){
+  const queries=[],client={query:async sql=>{
+   queries.push(sql);
+   return [{command:'BEGIN'},{command:'SELECT',rows:[{uid:'',readonly:'on',isolation:'repeatable read',...invalid}]}];
+  }};
+  await assert.rejects(createRepository({}).prepareLoginRead(client),/빈 UID 격리/);
+  assert.equal(queries.length,2);
+  assert.doesNotMatch(queries[0],/app\./);
+  assert.equal(queries[1],'ROLLBACK');
+ }
 });

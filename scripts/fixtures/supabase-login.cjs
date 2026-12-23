@@ -34,6 +34,7 @@ async function fixture(options={},sharedBrowser){
   for(const art of card.artworks)for(const source of art.sources)Object.assign(source,{cid,groupId:art.id});
   for(const v of card.variants)Object.assign(v,{cid,artworkSourceId:'s'+cid,rarity:'울트라',displayCode:null,sourceCiid:3});
   for(const r of card.rarities)Object.assign(r,{sortOrder:1,displayCodes:{}});
+  if(control.multilingual)card.localizations=['ko','ja','ae','cn','en','de','fr','it','es','pt'].map(locale=>({...card.localizations[0],locale,name:locale==='ko'?card.name:card.name+' '+locale}));
   if(control.denseCards)for(let i=0;i<8;i++){
    card.printings.push({...card.printings[0],id:'extra-'+cid+'-'+i,number:'EXTRA-'+cid+'-'+i});
    card.variants.push({...card.variants[0],id:'extra-v-'+cid+'-'+i,printingId:'extra-'+cid+'-'+i});
@@ -158,6 +159,9 @@ async function fixture(options={},sharedBrowser){
       if(control.badView==='shape')view.catalog.cards[0].pop();
       if(control.badView==='complete')view.complete=false;
       if(control.badView==='summary')view.summary.quantity='999999';
+      if(control.badView==='zeroCount')view.catalog.numbers[0][2]='0';
+      if(control.badView==='paddedCount')view.catalog.numbers[0][2]='01';
+      if(control.badView==='missingNumber')view.catalog.numbers[0][1]+=':other';
       if(control.badView==='numberDuplicate')view.catalog.numbers.push(view.catalog.numbers[0]);
       if(control.badView==='sourceGroup')view.items[0].artworkId='foreign';
       if(control.badView==='variant')view.items[1].variantId=view.items[0].variantId;
@@ -277,7 +281,7 @@ async function fixture(options={},sharedBrowser){
    fixture.state=()=>({uid:UserStore.user?.uid||null,claims:UserStore.claimsSyncStatus,pending:serviceLoginPending,checking:registrationCheckPending,failed:serviceLoginFailureCode});
    ${functions}
    ${options.loginTiming ? fs.readFileSync('public/login-timing.js','utf8') : ''}
-   ${fs.readFileSync('public/backend/inventory-state.js','utf8')}
+   ${options.inventorySource||fs.readFileSync('public/backend/inventory-state.js','utf8')}
    fixture.sdkStartedAt=performance.now();
    ${options.discordReturnState ? `sessionStorage.setItem('discord_membership_verification',JSON.stringify({uid:user.uid,state:${JSON.stringify(options.discordReturnState)},expiresAt:Date.now()+10000}));` : ''}
    ${source}

@@ -12,7 +12,16 @@
  const positive=v=>Number.isSafeInteger(v)&&v>0;
  const catalogNumber=v=>Number.isInteger(v)&&v!==0&&v>=-2147483648&&v<=2147483647;
  const decimal=v=>typeof v==='string'&&/^(0|[1-9]\d{0,39})$/.test(v);
- function unpack(name,rows){if(!Array.isArray(rows))fail();return rows.map(row=>{if(!Array.isArray(row)||row.length!==columns[name].length)fail();return Object.fromEntries(columns[name].map((key,i)=>[key,row[i]]));});}
+ function unpack(name,rows){
+  if(!Array.isArray(rows))fail();
+  const keys=columns[name];
+  return rows.map(row=>{
+   if(!Array.isArray(row)||row.length!==keys.length)fail();
+   const value={};
+   for(let i=0;i<keys.length;i++)value[keys[i]]=row[i];
+   return value;
+  });
+ }
  function pack(name,rows){return rows.map(row=>columns[name].map(key=>row[key]??null));}
  function groupSources(rows){const result=new Map();for(const source of rows){const id=source.groupId||'source:'+source.id,key=source.cid+':'+id;if(!result.has(key))result.set(key,{cid:source.cid,id,locales:[],sources:[]});const art=result.get(key);art.sources.push(source);if(source.released&&!art.locales.includes(source.locale))art.locales.push(source.locale);}return [...result.values()];}
  function validate(view,uid){
@@ -44,9 +53,15 @@
   }
   for(const r of decoded.rarities){if(!identifier(r.id)||rarities.has(r.id)||!object(r.labels)||!object(r.displayCodes)||Object.values(r.labels).some(v=>typeof v!=='string')||Object.values(r.displayCodes).some(v=>typeof v!=='string'))fail();rarities.set(r.id,r);}
   const numbers=new Set(),localized=new Set();
-  for(const n of decoded.numbers){const key=JSON.stringify([n.cid,n.number]);if(!cards.has(n.cid)||typeof n.number!=='string'||!decimal(n.count)||BigInt(n.count)<1n||numbers.has(key))fail();numbers.add(key);}
+  // 검증된 CID는 정수 문자열이므로 번호 안에 구분자가 있어도 키가 겹치지 않는다.
+  for(const n of decoded.numbers){
+   if(!cards.has(n.cid)||typeof n.number!=='string'||!decimal(n.count)||n.count==='0')fail();
+   const key=n.cid+':'+n.number;
+   if(numbers.has(key))fail();
+   numbers.add(key);
+  }
   for(const l of decoded.localizations){const key=l.cid+':'+l.locale;if(!cards.has(l.cid)||!locales.includes(l.locale)||typeof l.name!=='string'||localized.has(key))fail();localized.add(key);}
-  for(const p of printings.values())if(p.number!==null&&!numbers.has(JSON.stringify([p.cid,p.number])))fail();
+  for(const p of printings.values())if(p.number!==null&&!numbers.has(p.cid+':'+p.number))fail();
   const items=new Set(),ownedCids=new Set(),ownedPrintings=new Set(),variants=new Map();let quantity=0n;for(const item of view.items){
    if(!object(item)||!identifier(item.id)||items.has(item.id)||!locations.has(item.locationId)||!decimal(item.quantity)||BigInt(item.quantity)>BigInt(Number.MAX_SAFE_INTEGER))fail();items.add(item.id);quantity+=BigInt(item.quantity);
    if(item.quantity==='0'||typeof item.name!=='string'||typeof item.locationName!=='string'||item.locationName!==locations.get(item.locationId).name
@@ -93,7 +108,7 @@
   root.inventory.items=new EntityMap();
   const aliases={};for(const key of ['profile','generation','inventoryState','hasProfile','preferences','account'])Object.defineProperty(aliases,key,{get:()=>privateState[key],set:value=>{privateState[key]=key==='profile'&&value?new Proxy(value,{set:(target,k,v)=>{target[k]=v;metadataChanged();return true;}}):value;metadataChanged();}});
   Object.defineProperties(aliases,{items:{get:()=>root.inventory.items,set:value=>{root.inventory.items=new EntityMap(value);changed();}},locations:{get:()=>root.inventory.locationOrder.map(id=>root.inventory.locations.get(id)),set:value=>{root.inventory.locations=new Map(value.map(l=>[l.id,l]));root.inventory.locationOrder=value.map(l=>l.id);changed();}}});
-  function commit(value){for(const key of ['profile','generation','preferences','account','inventoryState','hasProfile'])if(value[key]!==undefined)aliases[key]=value[key];aliases.items=new Map(value.items.map(i=>[i.id,i]));aliases.locations=value.locations;root.session.uid=value.profile.userId;changed();}
+  function commit(value){for(const key of ['profile','generation','preferences','account','inventoryState','hasProfile'])if(value[key]!==undefined)aliases[key]=value[key];aliases.items=value.items.map(i=>[i.id,i]);aliases.locations=value.locations;root.session.uid=value.profile.userId;changed();}
   function clear(){root.session.epoch++;root.session.uid=null;root.session.phase='signed_out';root.inventory.items.clear();aliases.locations=[];aliases.profile=null;aliases.account=null;aliases.preferences={};aliases.generation=null;aliases.inventoryState='missing';aliases.hasProfile=false;root.readView=null;changed();}
   function cached(key,build){if(memo?.key===key&&memo.sequence===sequence)return memo.value;const value=build();memo={key,sequence,value};return value;}
   return {root,aliases,commit,clear,changed,cached,inventoryView,get sequence(){return sequence;}};

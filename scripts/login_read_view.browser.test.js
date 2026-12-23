@@ -15,7 +15,7 @@ for(const inventoryCount of [0,1,64,100,1000])test(`읽기 모델 ${inventoryCou
  }
  assert.deepEqual(values[1].snapshot,values[0].snapshot);
 });
-for(const badView of ['version','missingVersion','count','foreign','location','duplicate','printing','source','shape','complete','summary','numberDuplicate','sourceGroup','variant'])test('손상된 읽기 모델 '+badView+'는 부분 적용이나 구형 경로로 우회하지 않는다',async()=>{
+for(const badView of ['version','missingVersion','count','foreign','location','duplicate','printing','source','shape','complete','summary','numberDuplicate','zeroCount','paddedCount','missingNumber','sourceGroup','variant'])test('손상된 읽기 모델 '+badView+'는 부분 적용이나 구형 경로로 우회하지 않는다',async()=>{
  const f=await fixture({inventoryCount:3,modelFixture:true,readView:true,badView,account});try{await signIn(f);await failed(f);assert.equal(await f.page.locator('#applied').textContent(),'0');assert.equal(requests(f,'catalog/inventory-batches').length,0);assert.equal(requests(f,'bootstrap').length,0);}finally{await f.close();}
 });
 test('읽기 모델도 계정 전환 뒤 늦은 응답을 적용하지 않는다',async()=>{
