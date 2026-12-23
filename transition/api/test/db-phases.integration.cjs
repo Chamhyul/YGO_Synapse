@@ -113,3 +113,46 @@ test('빈 UID와 읽기 전용 반복 읽기가 확인되기 전에는 개인 SQ
   assert.equal(queries[1],'ROLLBACK');
  }
 });
+
+test('로그인 시간은 연결별 첫 시도에만 첫 조회를 표시하고 사용자 응답에 섞이지 않는다',async()=>{
+ const db=createDatabase(local(),1,'synapse_transition_api',{prepareCatalog:true});
+ const repo=createRepository(db),uid='demo-'+randomUUID().replaceAll('-','');
+ try{
+  await repo.createDemo(uid);
+  let baseline;
+  for(const fresh of [true,false,true]){
+   if(fresh)(await db.pool.connect()).release(true);
+   const r=recorder(),view=await repo.loginView(uid,'ko',r),p=r.phases;
+   baseline??=view;
+   assert.deepEqual(view,baseline);
+   assert.equal(Object.hasOwn(p,'db_first_read'),fresh);
+   for(const key of ['state_pg','items_pg','read_other','catalog_pg','catalog_other','transform'])assert(p['db_'+key]>=0,key);
+   if(fresh)assert.equal(p.db_first_read,p.db_read_batch);
+   assert(Math.abs(p.db_state_pg+p.db_items_pg+p.db_read_other-p.db_read_batch)<0.001);
+   assert(p.db_catalog_pg+p.db_catalog_other<=p.db_catalog_sql+1);
+  }
+  assert.deepEqual(await repo.loginView(uid),baseline);
+  assert.deepEqual(await repo.loginView(uid,'ko',{onTiming:()=>{throw Error('controlled');}}),baseline);
+ }finally{await db.close();}
+});
+
+test('DB 경과 시간이 드라이버 측정보다 크면 음수 잔여 시간만 생략한다',async()=>{
+ const db=createDatabase(local(),1),repo=createRepository(db),uid='demo-'+randomUUID().replaceAll('-','');
+ try{
+  await repo.createDemo(uid);
+  const baseline=await repo.loginView(uid),r=recorder();
+  const c=await db.pool.connect(),query=c.query.bind(c);
+  c.query=async(sql,...args)=>{
+   const result=await query(sql,...args);
+   if(Array.isArray(result)&&sql.includes('as elapsed'))result[5].rows[0].elapsed=60000;
+   if(result.rows?.[0]?.elapsed!==undefined)result.rows[0].elapsed=60000;
+   return result;
+  };
+  c.release();
+  assert.deepEqual(await repo.loginView(uid,'ko',r),baseline);
+  assert(r.phases.db_items_pg>0);
+  assert.equal(r.phases.db_catalog_pg,60000);
+  assert.equal(r.phases.db_read_other,undefined);
+  assert.equal(r.phases.db_catalog_other,undefined);
+ }finally{await db.close();}
+});

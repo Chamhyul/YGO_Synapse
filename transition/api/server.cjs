@@ -243,7 +243,7 @@ function createServer({ config, database, authentication, repository, loadNotice
   const demoRequests = [];
   const server = http.createServer(async (req, res) => {
     const start = performance.now(), phases=Object.create(null);
-    const onTiming=(name,ms)=>{if(/^(db|membership_db)_(acquire|connect|prepare|pool_wait|sql|begin|uid|commit|rollback|read_batch)$/.test(name)&&Number.isFinite(ms)&&ms>=0)phases[name]=(phases[name]||0)+ms;};
+    const onTiming=(name,ms)=>{if((/^(db|membership_db)_(acquire|connect|prepare|pool_wait|sql|begin|uid|commit|rollback|read_batch)$/.test(name)||/^db_(first_read|state_pg|items_pg|read_other|catalog_pg|catalog_other|transform)$/.test(name))&&Number.isFinite(ms)&&ms>=0)phases[name]=(phases[name]||0)+ms;};
     const timed=async(name,work)=>{const at=performance.now();try{return await work();}finally{phases[name]=(phases[name]||0)+performance.now()-at;}};
     const serverTiming=()=>[`api;dur=${(performance.now()-start).toFixed(1)}`,...Object.entries(phases).map(([name,ms])=>`${name};dur=${ms.toFixed(1)}`)].join(',');
     res.setHeader('Cache-Control','no-store'); res.setHeader('X-Content-Type-Options','nosniff');

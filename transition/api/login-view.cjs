@@ -29,9 +29,29 @@ const detailSql=`select packed.entries,
   where r.id=any($3::integer[]) and not exists(select from catalog.login_pending_v1 q
     where q.kind='rarity' and q.key=r.id::text and q.locale='')) as rarities
  ${packedCards}`;
-async function readCatalog(client,params,loginCache,timing,detailCache){
+// 완성된 단일 집계 행에서 DB 내부 경과 시간만 읽는다. 결과 전송·드라이버 파싱은 나머지 구간에 포함된다.
+const measured=new Map([catalogSql,cachedSql,detailSql].map(sql=>[sql,
+ `select result.*,extract(epoch from clock_timestamp()-statement_timestamp())::float8*1000 as elapsed from (${sql} offset 0) result`]));
+function record(onTiming,name,ms){
+ if(Number.isFinite(ms)&&ms>=0)try{onTiming?.(name,ms);}catch{}
+}
+async function readCatalog(client,params,loginCache,timing,detailCache,onTiming){
+ async function fetchRow(sql){
+  const start=performance.now();
+  const row=(await client.query(measured.get(sql),params)).rows[0];
+  const duration=performance.now()-start;
+  if(row && Object.hasOwn(row,'elapsed')){
+   const pg=row.elapsed;
+   delete row.elapsed;
+   if(Number.isFinite(pg)&&pg>=0){
+    record(onTiming,'db_catalog_pg',pg);
+    if(pg<=duration)record(onTiming,'db_catalog_other',duration-pg);
+   }
+  }
+  return row;
+ }
  if(loginCache){
-  const {entries,printings,rarities}=(await timing('db_catalog_cache',()=>client.query(detailCache?detailSql:cachedSql,params))).rows[0]||{};
+  const {entries,printings,rarities}=await timing('db_catalog_cache',()=>fetchRow(detailCache?detailSql:cachedSql))||{};
   if(entries?.length===params[0].length && printings?.length===params[1].length && rarities?.length===params[2].length){
    const cards=[],sources=[],localizations=[],numbers=[];
    for(const [card,images,names,counts] of entries){
@@ -48,7 +68,7 @@ async function readCatalog(client,params,loginCache,timing,detailCache){
   }
  }
  // 누락·갱신 대기 중에는 기존 SQL로 한 번에 완전한 결과를 얻는다.
- return (await timing(loginCache?'db_catalog_fallback':'db_catalog_live',()=>client.query(catalogSql,params))).rows[0];
+ return timing(loginCache?'db_catalog_fallback':'db_catalog_live',()=>fetchRow(catalogSql));
 }
 const nameColumn=model.columns.cards.indexOf('name');
 // 로그인 응답의 기존 항목 형식과 순서를 유지한다. 화면 언어와 무관하게
@@ -78,15 +98,19 @@ function restoreItems(items,catalog,locations){
    sourceCiid:source?.[3]??null,isActive:item.isActive,locationName:locationNames.get(item.locationId),packName:printing?.[6]??null};
  });
 }
-async function projectLogin(client,data,locale,{timing=(_name,work)=>work(),loginCache=false,detailCache=false,compactItems=false}={}){
+async function projectLogin(client,data,locale,{timing=(_name,work)=>work(),onTiming,loginCache=false,detailCache=false,compactItems=false}={}){
+ const start=performance.now();
  const ids=[...new Set(data.items.map(i=>i.cid).filter(Boolean))],printingIds=[...new Set(data.items.map(i=>i.printingId).filter(Boolean))],rarityIds=[...new Set(data.items.map(i=>i.rarityId).filter(Boolean))];
- const catalog=ids.length ? await timing('db_catalog_sql',()=>readCatalog(client,[ids,printingIds,rarityIds],loginCache,timing,detailCache)) : Object.fromEntries(Object.keys(model.columns).map(key=>[key,[]]));
+ const keyed=performance.now();
+ const catalog=ids.length ? await timing('db_catalog_sql',()=>readCatalog(client,[ids,printingIds,rarityIds],loginCache,timing,detailCache,onTiming)) : Object.fromEntries(Object.keys(model.columns).map(key=>[key,[]]));
+ const loaded=performance.now();
  // localizations는 기존 SQL의 cid·locale 순서다. 첫 언어를 대체값으로 쓰고 요청 언어가 있으면 우선한다.
  // 빈 이름도 유효하며, 언어 행이 없을 때만 기존 LEFT JOIN과 같은 null을 유지한다.
  const names=new Map();
  for(const [cid,language,name] of catalog.localizations)if(!names.has(cid)||language===locale)names.set(cid,name);
  for(const card of catalog.cards)card[nameColumn]=names.get(card[0])??null;
  const items=compactItems?restoreItems(data.items,catalog,data.locations):data.items;
+ record(onTiming,'db_transform',keyed-start+performance.now()-loaded);
  return {version:1,rulesVersion:1,complete:true,locale,profile:data.profile,hasProfile:data.hasProfile,inventoryState:data.inventoryState,generation:data.generation,
   preferences:data.preferences||{},locations:data.locations,items,itemCount:items.length,summary:data.summary,catalog};
 }

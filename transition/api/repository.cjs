@@ -323,8 +323,8 @@ function createRepository(db) {
     if(typeof db.withUserRead!=='function')return db.withUser(uid,async client=>require('./login-view.cjs').projectLogin(client,await readBootstrap(client,uid,timing),locale,{timing}),{readOnly:true,onTiming});
     return db.withUserRead(uid,loginReadQueries,async(client,[subject,inventory])=>{
       const state=subject.rows[0];if(!state?.registered)throw fail('REGISTRATION_REQUIRED',403);
-      return require('./login-view.cjs').projectLogin(client,bootstrapData(state,inventory.rows),locale,{timing,loginCache:state.loginCache,detailCache:state.detailCache,compactItems:true});
-    },{onTiming});
+      return require('./login-view.cjs').projectLogin(client,bootstrapData(state,inventory.rows),locale,{timing,onTiming,loginCache:state.loginCache,detailCache:state.detailCache,compactItems:true});
+    },{onTiming,loginTiming:true});
   }
   async function createDemo(uid) {
     await db.withUser(uid, async client => {

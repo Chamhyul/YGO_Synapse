@@ -33,7 +33,7 @@ function createDatabase(connectionString, max = 4, expectedRole = 'synapse_trans
     const overlap=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)?Math.max(0,Math.min(acquired,b)-Math.max(start,a)):0;
     const connected=overlap(entry?.connectStart,entry?.connectEnd),prepared=overlap(entry?.prepareStart,entry?.prepareEnd);
     record('connect',connected);record('prepare',prepared);record('pool_wait',Math.max(0,acquired-start-connected-prepared));
-    return {client,measure};
+    return {client,measure,record};
   }
   async function queryCatalog(sql, values, {onTiming} = {}) {
     const {client,measure}=await acquire({onTiming});
@@ -61,22 +61,45 @@ function createDatabase(connectionString, max = 4, expectedRole = 'synapse_trans
     } catch (error) { await measure('rollback',()=>client.query('ROLLBACK')).catch(() => {}); throw error; }
     finally { client.release(); }
   }
-  async function runUserRead(uid, queries, action, {onTiming,timingPrefix='db'}={}) {
+  async function runUserRead(uid, queries, action, {onTiming,timingPrefix='db',loginTiming=false}={}) {
     // 여러 명령을 한 Query로 보낼 때는 바인드 변수를 사용할 수 없다. 고정 SQL의 UID만
     // 같은 pg 드라이버의 SQL 리터럴 인용으로 치환하며 클라이언트 SQL은 받지 않는다.
     if(typeof uid!=='string'||!uid.length||uid.includes('\0'))throw Error('INVALID_USER_SCOPE');
-    const literal=escapeLiteral(uid),query=queries.map(sql=>sql.replace(/\$1\b/g,()=>literal)).join(';\n');
+    // 같은 단순 쿼리 메시지 안에서 두 SELECT의 종료 시점을 잰다. 서버 시각 자체는 반환하지 않는다.
+    const observe=loginTiming && typeof onTiming==='function' && queries.length===2 && typeof action==='function';
+    const stamp='select extract(epoch from clock_timestamp()-statement_timestamp())::float8*1000 as elapsed';
+    const statements=observe?queries.flatMap(sql=>[sql,stamp]):queries;
+    const literal=escapeLiteral(uid),query=statements.map(sql=>sql.replace(/\$1\b/g,()=>literal)).join(';\n');
     const complete=typeof action!=='function';
-    const {client,measure}=await acquire({onTiming,timingPrefix});let broken;
+    const {client,measure,record}=await acquire({onTiming,timingPrefix});
+    const entry=connections.get(client),first=loginTiming && entry && !entry.loginRead;
+    if(loginTiming && entry)entry.loginRead=true;
+    let broken;
     try {
-      const results=await measure('read_batch',()=>client.query(`BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+      const batchStart=performance.now();
+      let results,elapsed;
+      try {results=await client.query(`BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
         select set_config('synapse.uid',${literal},true) as uid,
           current_setting('transaction_isolation') as isolation,current_setting('transaction_read_only') as readonly;
-        ${query}; ${complete?'COMMIT;':''}`));
-      const commands=['BEGIN','SELECT',...queries.map(()=>'SELECT'),...(complete?['COMMIT']:[])];
+        ${query}; ${complete?'COMMIT;':''}`);
+      } finally {
+        elapsed=performance.now()-batchStart;
+        record('read_batch',elapsed);
+      }
+      const commands=['BEGIN','SELECT',...statements.map(()=>'SELECT'),...(complete?['COMMIT']:[])];
       if(!Array.isArray(results)||results.length!==commands.length||results.map(r=>r.command).join(',')!==commands.join(',')
         ||results[1].rows[0]?.uid!==uid||results[1].rows[0]?.isolation!=='repeatable read'||results[1].rows[0]?.readonly!=='on')throw Error('INVALID_READ_SCOPE');
-      const values=results.slice(2,complete?-1:undefined);
+      const values=observe?[results[2],results[4]]:results.slice(2,complete?-1:undefined);
+      if(observe){
+        const state=results[3].rows[0]?.elapsed,total=results[5].rows[0]?.elapsed;
+        if(first)record('first_read',elapsed);
+        if(Number.isFinite(state) && Number.isFinite(total) && state>=0 && total>=state){
+          record('state_pg',state);
+          record('items_pg',total-state);
+          // DB 벽시계와 클라이언트 단조 시계의 차이로 음수가 되면 잔여 시간만 생략한다.
+          if(total<=elapsed)record('read_other',elapsed-total);
+        }
+      }
       if(complete)return values[0];
       const value=await action(client,values);
       const committed=await measure('commit',()=>client.query('COMMIT'));
