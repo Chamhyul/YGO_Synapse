@@ -166,15 +166,9 @@ body.onboarding-active { overflow-anchor: none; }
   z-index: 1999998;
   transition: none !important;
 }
-.onboarding-panel:not([hidden]):not(.ui-overlay--popup) {
-  max-height: calc(100dvh - 240px);
-  overflow: auto;
-}
 .onboarding-active [data-onboarding-sample] .mode-form { transition: none !important; }
 .onboarding-active [data-onboarding-sample] .mode-form.anim-hidden { display: none; }
 .onboarding-active [data-onboarding-sample] .mode-form.anim-active { opacity: 1; }
-.onboarding-active .onboarding-panel .mobile-card-fields { display: grid; gap: 12px; }
-.onboarding-active .onboarding-panel .mobile-card-fields .sheet-form-field { min-width: 0; }
 
 .onboarding-tooltip :is(button,select):focus-visible {
   outline: 2px solid currentColor;
@@ -185,7 +179,6 @@ body.onboarding-active { overflow-anchor: none; }
   .onboarding-tooltip { transition: none; transform: none; }
 }
 
-html:not(.is-mobile-device) [data-onboarding-sample] .filter-trigger-btn.active-filter { display: inline-flex; }
 @media (max-height: 630px) {
   .onboarding-tooltip { padding: 14px; }
   .onboarding-tooltip-content { margin-bottom: 10px; line-height: 1.4; }
@@ -198,7 +191,7 @@ html:not(.is-mobile-device) [data-onboarding-sample] .filter-trigger-btn.active-
 /* 비로그인 위치 탭에서는 사용법만 표시한다. */
 #app-page-manage:has(#manage-location-login:not([hidden])) #add-location:disabled { display: none; }
 
-.onboarding-active .onboarding-center:not([hidden]) {
+.onboarding-active .onboarding-center:not([hidden]):is(.open,[open]) {
   display: flex;
   flex-direction: column;
   position: fixed;
@@ -214,23 +207,8 @@ html:not(.is-mobile-device) [data-onboarding-sample] .filter-trigger-btn.active-
   opacity: 1;
   visibility: visible;
 }
-.onboarding-active .onboarding-candidates .photo-editor-content {
-  display: flex;
-  gap: 12px;
-  justify-content: center;
-}
-.onboarding-active .onboarding-candidates .photo-candidate-content {
-  --photo-content-height: 130px;
-}
 .onboarding-active [data-onboarding-sample] .manage-registration-inline,
 .onboarding-active #search-wrapper[data-onboarding-sample] * { transition: none !important; }
-.onboarding-active .search-results[inert] .search-art-picture {
-  width: min(100%, 360px, 34dvh);
-}
-.onboarding-active #registration-lookup-sheet[data-onboarding-sample] {
+.onboarding-active :is(#registration-lookup-sheet,#photo-registration-sheet):has(.onboarding-panel) {
   z-index: 1999998;
-}
-.onboarding-active #registration-lookup-sheet [data-registration-pane] {
-  display: grid;
-  gap: 16px;
 }

@@ -10,7 +10,6 @@
     const sheetPanel = sheet.querySelector('.ui-overlay__panel');
     const lookupTemplate = document.getElementById('registration-lookup-controls');
     const inlineViewport = document.getElementById('manage-registration-inline');
-    const inlineWorkspace = inlineViewport?.parentElement;
     const inlineContainer = inlineViewport?.closest('.manage-registration-add');
     const inlineAddButton = inlineContainer?.querySelector('.manage-registration-add__input-row > button');
     const inlineTemplate = document.getElementById('manage-registration-inline-template');
@@ -84,8 +83,11 @@
         slidePane(pane, from, `translateX(${direction * 100}%)`, () => removePane(pane));
     }
 
-    function setInlineExpanded(expanded) {
-        inlineContainer.classList.toggle('is-expanded', expanded);
+    function setInlineExpanded(expanded, container = inlineContainer) {
+        const inlineViewport = container.querySelector('.manage-registration-inline__viewport');
+        const inlineWorkspace = inlineViewport.parentElement;
+        const inlineAddButton = container.querySelector('.manage-registration-add__input-row > button');
+        container.classList.toggle('is-expanded', expanded);
         inlineWorkspace.classList.toggle('color-surface-002', expanded);
         inlineViewport.classList.toggle('color-surface-001', expanded);
         if (expanded) inlineAddButton.setAttribute('aria-label', msg`입력란 추가, 작업 영역 접기`);
@@ -117,6 +119,12 @@
 
     function getInlinePane(kind) {
         if (panes.has(kind)) return panes.get(kind);
+        const pane = createInlinePane(kind);
+        panes.set(kind, pane);
+        return pane;
+    }
+
+    function createInlinePane(kind) {
         const panel = inlineTemplate.content.firstElementChild.cloneNode(true);
         panel.setAttribute('aria-label', (globalThis.YgoI18n?.label?.(titles[kind]) ?? titles[kind]));
         panel.dataset.registrationPane = kind;
@@ -135,7 +143,6 @@
             event.stopPropagation();
             closeInline();
         });
-        panes.set(kind, pane);
         return pane;
     }
 
@@ -322,6 +329,28 @@
         return view;
     }
 
+    function prepareLookup(kind, view, form, usePackOverlay, inline, value = '') {
+        const {forms} = view;
+        const input = form.querySelector('input');
+        const submit = form.querySelector('[type="submit"]');
+        const clear = form.querySelector('.mobile-search__clear');
+        const packTrigger = form.querySelector('[data-pack-lookup-trigger]');
+        if (packTrigger) {
+            input.hidden = usePackOverlay;
+            packTrigger.hidden = !usePackOverlay;
+            packTrigger.disabled = false;
+        }
+        const session = { kind, view, form, input, submit, clear, revision: 0,
+            packTrigger: usePackOverlay ? packTrigger : null,
+            controller: new AbortController(), adding: false, inline };
+        for (const item of forms) item.hidden = item !== form;
+        input.value = value;
+        input.disabled = false;
+        clear.disabled = false;
+        clearResult(session);
+        return session;
+    }
+
     function open(kind, trigger, view = sheetLookup) {
         if (active || UIStore.mode !== 'add') return;
         const { forms } = view;
@@ -334,23 +363,8 @@
                 if (active?.form === form) void search();
             });
         }
-        const input = form.querySelector('input');
-        const submit = form.querySelector('[type="submit"]');
-        const clear = form.querySelector('.mobile-search__clear');
-        const packTrigger = form.querySelector('[data-pack-lookup-trigger]');
-        if (packTrigger) {
-            input.hidden = usePackOverlay;
-            packTrigger.hidden = !usePackOverlay;
-            packTrigger.disabled = false;
-        }
-        active = { kind, view, form, input, submit, clear, revision: 0,
-            packTrigger: usePackOverlay ? packTrigger : null,
-            controller: new AbortController(), adding: false, inline: view !== sheetLookup };
-        for (const item of forms) item.hidden = item !== form;
-        input.value = '';
-        input.disabled = false;
-        clear.disabled = false;
-        clearResult(active);
+        active = prepareLookup(kind, view, form, usePackOverlay, view !== sheetLookup);
+        const {input} = active;
         if (active.inline) {
             focusModalReturnTarget(input);
         } else {
@@ -373,10 +387,15 @@
         return document.documentElement.classList.contains('is-mobile-device');
     }
 
+    function showDeckResult(session, result) {
+        session.result = result;
+        setStatus(session, result.deckName, false, true);
+        session.view.addButton.disabled = false;
+    }
+
     async function search() {
         const session = active;
         if (!session || session.adding) return;
-        const { addButton } = session.view;
         const pack = session.kind === 'pack';
         if (pack) session.view.closePackSuggestions?.();
         clearResult(session);
@@ -407,9 +426,7 @@
                 showPackResult(session, result.packName || query, editions);
             } else {
                 if (!result.detailUrl || !result.deckName) throw new Error('이 덱의 상세 정보를 찾을 수 없습니다.');
-                session.result = result;
-                setStatus(session, result.deckName, false, true);
-                addButton.disabled = false;
+                showDeckResult(session, result);
             }
         } catch (error) {
             if (isCurrent()) setStatus(session, error.message || '검색에 실패했습니다. 다시 시도해 주세요.', true);
@@ -547,5 +564,70 @@
             button.textContent = editionLabel(editions[button.value], editions);
         }
     }
-    window.RegistrationLookup = { open, close, openInline, closeInline, refreshLanguage };
+    // 일반 조회와 동일한 패널을 별도로 마운트한다. active와 기존 입력·검색 요청은 유지한다.
+    function preview({mobile, replace, undo, photo, printing, deck}) {
+        const container = mobile ? null : replace('.desktop-cards-wrapper .manage-registration-add');
+        const viewport = container?.querySelector('.manage-registration-inline__viewport');
+        const lookup = mobile ? replace('#registration-lookup-sheet') : null;
+        const panel = lookup?.querySelector('.ui-overlay__panel');
+        let photoSheet, photoHost, sheetView;
+        if (mobile) {
+            panel.querySelectorAll(':scope > :not(header)').forEach(node => node.remove());
+            sheetView = mountLookup(panel);
+            photoSheet = document.getElementById('photo-registration-sheet')
+                ? replace('#photo-registration-sheet') : PhotoCardSearch.createRegistrationSheet();
+            if (!photoSheet.isConnected) {
+                document.body.append(photoSheet);
+                undo.push(() => photoSheet.remove());
+            }
+            for (const shell of [photoSheet, lookup]) {
+                shell.inert = true;
+                shell.classList.add('active');
+                shell.querySelector('.ui-overlay__backdrop').hidden = true;
+                shell.querySelector('.ui-overlay__panel').classList.add('active','onboarding-panel');
+            }
+        }
+        const dispose = () => {
+            if (photoHost) PhotoCardUI.dispose(photoHost);
+            photoHost = null;
+        };
+        undo.push(dispose);
+        return phase => {
+            dispose();
+            const kind = phase === 'regions' ? 'photo' : phase;
+            const index = paneOrder.indexOf(kind);
+            let pane;
+            if (mobile) {
+                photoSheet.hidden = kind !== 'photo';
+                lookup.hidden = index < 0 || kind === 'photo';
+            } else {
+                viewport.replaceChildren();
+                setInlineExpanded(index >= 0, container);
+                container.querySelectorAll('.manage-registration-options button').forEach((button,i) =>
+                    button.setAttribute('aria-expanded', String(index === i)));
+                if (index >= 0) {
+                    pane = createInlinePane(kind);
+                    viewport.append(pane.panel);
+                }
+            }
+            if (index < 0) return;
+            if (kind === 'photo') {
+                photoHost = pane?.photo ?? photoSheet.querySelector('.photo-search-sheet-content');
+                PhotoCardSearch.renderRegistrationPreview(photoHost, photo, phase === 'photo');
+                return pane?.panel ?? photoSheet.querySelector('.ui-overlay__panel');
+            }
+            if (mobile) panel.querySelector('h2').textContent = globalThis.YgoI18n?.label?.(titles[kind]) ?? titles[kind];
+            const view = pane?.lookup ?? sheetView;
+            const form = view.forms.find(item => item.dataset.registrationLookup === kind);
+            const pack = kind === 'pack';
+            const session = prepareLookup(kind, view, form, pack && mobile, !mobile, pack ? printing.packName : 'DEMO01');
+            if (pack) showPackResult(session, printing.packName, [{
+                locale:printing.locale, targetUrl:printing.pid, totalCards:printing.reportedCardCount
+            }]);
+            else showDeckResult(session, {deckName:deck.name});
+            return pane?.panel ?? panel;
+        };
+    }
+
+    window.RegistrationLookup = { preview, open, close, openInline, closeInline, refreshLanguage };
 })();

@@ -148,7 +148,7 @@ function fixture() {
     'getModalBackgroundTargets', 'syncModalLayers', 'beginModalLifecycle', 'beginModalClose', 'focusModalReturnTarget', 'finishModalLifecycle',
     'isManagedSheetOpen', 'resetSheetAnimation', 'openManagedSheet', 'closeManagedSheet', 'getActiveMobileListContainer', 'returnEditingFields',
     'closeEntrySheetChildren', 'handleManagedSheetKeydown', 'getQueryTarget',
-    'openEditBottomSheet', 'closeEntryBottomSheet', 'openSheetOverlay', 'openSheetInputOverlay', 'closeSheetOverlay', 'closeSheetDropdownSelect',
+    'renderEntrySheet', 'openEditBottomSheet', 'closeEntryBottomSheet', 'openSheetOverlay', 'openSheetInputOverlay', 'closeSheetOverlay', 'closeSheetDropdownSelect',
     'activeQtyInput', 'getCurrentMaxQty', 'setQtyPickerItemSelected', 'updateQtySelection', 'openQtyOverlay', 'closeQtyOverlay', 'renderQtyWheel', 'handleQtyPickerScroll', 'selectQtyFromPicker',
     'startQtyInlineInput', 'finishQtyInlineInput',
   ].map(functionSource).join('\n'), c);

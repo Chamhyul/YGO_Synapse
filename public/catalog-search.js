@@ -208,7 +208,7 @@ let catalogViewSequence = 0;
 let catalogFilterEditor = null;
 
 function getCatalogNormalizedMeta(card) {
-    const meta = card.cid && cidMetaMemoryCache.get(String(card.cid));
+    const meta = card.metadata ?? (card.cid && cidMetaMemoryCache.get(String(card.cid)));
     if (!meta) return null;
     const info = meta.info || meta.rawSlot;
     const complete = !!meta.isFull || catalogCompleteMetadata.has(meta);
@@ -624,9 +624,9 @@ function updateCatalogRows(state, view, visible, inventory) {
     for (const [key, row] of view.rows) if (!liveKeys.has(key)) { row.item.remove(); view.rows.delete(key); }
 }
 
-function renderCatalogResults(state, mountContainer = null) {
+function renderCatalogResults(state, mountContainer = null, inventory) {
     ensureCatalogFilterState(state);
-    catalogPageSize = state.pageSize;
+    if (!inventory) catalogPageSize = state.pageSize;
     let view = catalogViews.get(state);
     const mount = mountContainer || view?.mount || document.getElementById('result-area');
     if (!mount) return;
@@ -667,7 +667,7 @@ function renderCatalogResults(state, mountContainer = null) {
     for (const [count, option] of view.sizeOptions) option.setAttribute('aria-selected', String(count === state.pageSize));
     updateCatalogChips(state, view);
     const visible = filtered.slice((state.page - 1) * state.pageSize, state.page * state.pageSize);
-    updateCatalogRows(state, view, visible);
+    updateCatalogRows(state, view, visible, inventory);
     view.empty.hidden = visible.length > 0 || !!state.pending;
     view.empty.textContent = state.pending && unresolved ? catalogMsg`필터 조건에 필요한 카드 정보를 확인하고 있습니다.`
         : unresolved ? catalogMsg`확인된 일치 결과가 없습니다. 일부 카드 정보를 확인할 수 없습니다.` : catalogMsg`검색 결과가 없습니다.`;
@@ -676,6 +676,7 @@ function renderCatalogResults(state, mountContainer = null) {
     view.next.disabled = state.page >= pages;
     view.pageLabel.textContent = `${state.page} / ${pages}`;
     view.pageLabel.setAttribute('aria-label', catalogMsg`${pages}페이지 중 ${state.page}페이지`);
+    return view;
 }
 
 function ensureCatalogEditor() {

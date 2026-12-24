@@ -367,7 +367,7 @@
         else render();
     }
 
-    function regionThumbnail(region) {
+    function regionThumbnail(region, view = state) {
         if (region.thumbnail) return region.thumbnail;
         const canvas = document.createElement('canvas');
         canvas.width = REGION_THUMBNAIL_SIZE.width;
@@ -375,17 +375,17 @@
         const context = canvas.getContext('2d');
         if (root.PhotoCardGeometry) {
             try {
-                if (!state.pixels) {
+                if (!view.pixels) {
                     const source = document.createElement('canvas');
-                    const scale = Math.min(1, 1800 / Math.max(state.image.naturalWidth, state.image.naturalHeight));
-                    source.width = Math.round(state.image.naturalWidth * scale);
-                    source.height = Math.round(state.image.naturalHeight * scale);
+                    const scale = Math.min(1, 1800 / Math.max(view.image.naturalWidth, view.image.naturalHeight));
+                    source.width = Math.round(view.image.naturalWidth * scale);
+                    source.height = Math.round(view.image.naturalHeight * scale);
                     const sourceContext = source.getContext('2d', { willReadFrequently: true });
-                    sourceContext.drawImage(state.image, 0, 0, source.width, source.height);
-                    state.pixels = sourceContext.getImageData(0, 0, source.width, source.height);
+                    sourceContext.drawImage(view.image, 0, 0, source.width, source.height);
+                    view.pixels = sourceContext.getImageData(0, 0, source.width, source.height);
                 }
                 const crop = root.PhotoCardGeometry.cropPixels(
-                    state.pixels,
+                    view.pixels,
                     regionPolygon(region),
                     { x: 0, y: 0, width: 1, height: 1 },
                     canvas.width,
@@ -401,28 +401,28 @@
         const padding = .04;
         const x = clamp(region.x - padding), y = clamp(region.y - padding);
         const width = Math.min(1 - x, region.width + padding * 2), height = Math.min(1 - y, region.height + padding * 2);
-        const sourceWidth = width * state.image.naturalWidth;
-        const sourceHeight = height * state.image.naturalHeight;
+        const sourceWidth = width * view.image.naturalWidth;
+        const sourceHeight = height * view.image.naturalHeight;
         const scale = Math.min(canvas.width / sourceWidth, canvas.height / sourceHeight);
         const drawWidth = sourceWidth * scale;
         const drawHeight = sourceHeight * scale;
         context.fillStyle = '#111';
         context.fillRect(0, 0, canvas.width, canvas.height);
-        context.drawImage(state.image, x * state.image.naturalWidth, y * state.image.naturalHeight,
+        context.drawImage(view.image, x * view.image.naturalWidth, y * view.image.naturalHeight,
             sourceWidth, sourceHeight, (canvas.width - drawWidth) / 2, (canvas.height - drawHeight) / 2, drawWidth, drawHeight);
         region.thumbnail = canvas.toDataURL('image/jpeg', .78);
         return region.thumbnail;
     }
 
-    function previewLayerStyle(region = null, maximumWidth = null, reviewing = false) {
+    function previewLayerStyle(region = null, maximumWidth = null, reviewing = false, view = state) {
         const frameAspect = reviewing ? REVIEW_PREVIEW_ASPECT : 1;
-        const aspect = state.image.naturalWidth / state.image.naturalHeight / frameAspect;
+        const aspect = view.image.naturalWidth / view.image.naturalHeight / frameAspect;
         if (!region) {
             const width = aspect >= 1 ? 100 : 100 * aspect;
             const height = aspect >= 1 ? 100 / aspect : 100;
             return `left:${(100 - width) / 2}%;top:${(100 - height) / 2}%;width:${width}%;height:${height}%;`;
         }
-        const bounds = boundsFromPolygon((!reviewing && state.editDraft) || regionPolygon(region));
+        const bounds = boundsFromPolygon((!reviewing && view.editDraft) || regionPolygon(region));
         const mobile = document.documentElement.classList.contains('is-mobile-device');
         const size = reviewing && !mobile ? 72 : 78;
         let width = size / Math.max(bounds.width, bounds.height / aspect);
@@ -434,24 +434,24 @@
         return `left:${frameCenterX - width * centerX}%;top:${frameCenterY - height * centerY}%;width:${width}%;height:${height}%;`;
     }
 
-    function renderPreview(editing, reviewRegion = null) {
-        const selected = state.regions.find(region => region.id === state.selectedId);
-        const layerStyle = previewLayerStyle(reviewRegion || (editing ? selected : null), null, Boolean(reviewRegion));
+    function renderPreview(editing, reviewRegion = null, view = state) {
+        const selected = view.regions.find(region => region.id === view.selectedId);
+        const layerStyle = previewLayerStyle(reviewRegion || (editing ? selected : null), null, Boolean(reviewRegion), view);
         let overlays = '';
-        if (editing && selected && state.editDraft) {
-            const points = state.editDraft.map(point => `${point.x * 1000},${point.y * 1000}`).join(' ');
-            const handles = state.editDraft.map((point, index) => `<button type="button" class="photo-region-handle corner-${index}" data-handle="${index}" aria-label="${msg`${index + 1}번 꼭짓점`}" style="left:${point.x * 100}%;top:${point.y * 100}%"></button>`).join('');
+        if (editing && selected && view.editDraft) {
+            const points = view.editDraft.map(point => `${point.x * 1000},${point.y * 1000}`).join(' ');
+            const handles = view.editDraft.map((point, index) => `<button type="button" class="photo-region-handle corner-${index}" data-handle="${index}" aria-label="${msg`${index + 1}번 꼭짓점`}" style="left:${point.x * 100}%;top:${point.y * 100}%"></button>`).join('');
             overlays = `<svg class="photo-region-edit-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none"><polygon points="${points}"></polygon></svg>${handles}`;
         } else if (!reviewRegion) {
-            overlays = state.regions.map((region, index) => {
+            overlays = view.regions.map((region, index) => {
                 const clip = region.polygon ? `clip-path:polygon(${region.polygon.map(point => `${((point.x - region.x) / region.width) * 100}% ${((point.y - region.y) / region.height) * 100}%`).join(',')});` : '';
                 const resolved = Boolean(region.reviewed && (region.selected || (region.status === 'manual' && region.manualName.trim())));
-                return `<button type="button" class="photo-region-box${region.id === state.selectedId ? ' selected' : ''}${resolved ? ' resolved' : ''}" data-region-id="${region.id}" style="left:${region.x * 100}%;top:${region.y * 100}%;width:${region.width * 100}%;height:${region.height * 100}%;${clip}"><span>${index + 1}</span></button>`;
+                return `<button type="button" class="photo-region-box${region.id === view.selectedId ? ' selected' : ''}${resolved ? ' resolved' : ''}" data-region-id="${region.id}" style="left:${region.x * 100}%;top:${region.y * 100}%;width:${region.width * 100}%;height:${region.height * 100}%;${clip}"><span>${index + 1}</span></button>`;
             }).join('');
         }
-        const label = reviewRegion ? msg`${state.regions.indexOf(reviewRegion) + 1}번 카드 사진` : msg`분석할 사진`;
+        const label = reviewRegion ? msg`${view.regions.indexOf(reviewRegion) + 1}번 카드 사진` : msg`분석할 사진`;
         const frameStyle = reviewRegion ? ` style="aspect-ratio: ${REVIEW_PREVIEW_ASPECT}"` : '';
-        return `<div class="photo-preview"${frameStyle}><div class="photo-image-layer" style="${layerStyle}"><img src="${state.objectUrl}" alt="${label}">${overlays}</div></div>`;
+        return `<div class="photo-preview"${frameStyle}><div class="photo-image-layer" style="${layerStyle}"><img src="${view.objectUrl}" alt="${label}">${overlays}</div></div>`;
     }
 
     function cropArtwork(image, region, pattern) {
@@ -850,8 +850,8 @@
         render();
     }
 
-    function regionNavigation(className = '') {
-        if (state.regions.length <= 1) return '';
+    function regionNavigation(className = '', view = state) {
+        if (view.regions.length <= 1) return '';
         return `<span class="photo-region-navigation ${className}"><button type="button" data-region-previous aria-label="${msg`이전 카드`}"><i class="material-icons">chevron_left</i></button><button type="button" data-region-next aria-label="${msg`다음 카드`}"><i class="material-icons">chevron_right</i></button></span>`;
     }
 
@@ -1098,24 +1098,28 @@
     }
 
     function render() {
-        const host = state.root;
+        renderPicker(state);
+    }
+
+    function renderPicker(view, readOnly = false) {
+        const host = view.root;
         if (!host) return;
         const ui = root.PhotoCardUI;
         const mobileLayout = document.documentElement.classList.contains('is-mobile-device');
         const previous = ui?.beforeRender(host);
         const onFile = file => void readFile(file).catch(error => showToast(error.message, 'toast-error'));
         const applyPresentation = () => {
-            if (ui) ui.afterRender(host, previous, { mobile: mobileLayout, failed: state.analysisFailed, busy: state.busy, onFile });
+            if (ui) ui.afterRender(host, previous, { mobile: mobileLayout, failed: view.analysisFailed, busy: view.busy, onFile });
             else syncDesktopPanelHeight();
         };
         host.classList.toggle('photo-card-ui', Boolean(ui));
-        if (state.phase === 'detecting' || state.busy) {
-            host.innerHTML = `<div class="photo-detection-loading" role="status" aria-live="polite"><div class="photo-detection-spinner"></div><strong>${state.busy ? (state.purpose === 'register' ? msg`카드와 수록 번호를 확인하고 있습니다` : msg`일러스트를 비교하고 있습니다`) : msg`사진에서 카드 영역을 찾고 있습니다`}</strong><span>${msg`분석이 완료되면 카드 후보를 표시합니다.`}</span></div>`;
+        if (view.phase === 'detecting' || view.busy) {
+            host.innerHTML = `<div class="photo-detection-loading" role="status" aria-live="polite"><div class="photo-detection-spinner"></div><strong>${view.busy ? (view.purpose === 'register' ? msg`카드와 수록 번호를 확인하고 있습니다` : msg`일러스트를 비교하고 있습니다`) : msg`사진에서 카드 영역을 찾고 있습니다`}</strong><span>${msg`분석이 완료되면 카드 후보를 표시합니다.`}</span></div>`;
             if (ui) ui.arrangeRegionEditor(host, mobileLayout);
             applyPresentation();
             return;
         }
-        if (!state.image) {
+        if (!view.image) {
             host.innerHTML = `
                 <div class="photo-upload-panel">
                     <i class="material-icons" aria-hidden="true">add_photo_alternate</i>
@@ -1134,27 +1138,28 @@
             applyPresentation();
             return;
         }
-        const selected = state.regions.find(region => region.id === state.selectedId) || state.regions[0];
-        const regionSetupPhase = !state.regions.some(region => region.searchCrops?.length);
+        const selected = view.regions.find(region => region.id === view.selectedId) || view.regions[0];
+        const regionSetupPhase = readOnly ? !selected?.selected : !view.regions.some(region => region.searchCrops?.length);
         if (regionSetupPhase) {
-            const editing = state.viewMode === 'edit' && Boolean(state.regions.find(region => region.id === state.selectedId));
-            const thumbnails = state.regions.map((region, index) => `<div class="photo-region-thumb-item${region.id === state.selectedId ? ' selected' : ''}"><button type="button" class="photo-region-thumb" data-edit-region="${region.id}" aria-label="${msg`${index + 1}번 영역 편집`}"><img src="${regionThumbnail(region)}" alt=""></button><button type="button" class="photo-region-thumb-remove" data-remove-region-id="${region.id}" aria-label="${msg`${index + 1}번 영역 제거`}"><i class="material-icons">close</i></button></div>`).join('');
-            const preview = renderPreview(editing);
-            const editOverlayActions = editing ? `<div class="photo-region-edit-overlay-actions"><button type="button" data-show-all aria-label="${msg`전체 보기`}"><i class="material-icons">fullscreen</i></button><button type="button" data-cancel-edit aria-label="${msg`되돌리기`}" ${state.editDirty ? '' : 'disabled'}><i class="material-icons">undo</i></button><button type="button" data-confirm-edit aria-label="${msg`저장`}" ${state.editDirty ? '' : 'disabled'}><i class="material-icons">check</i></button></div>` : '';
-            const addRegionButton = `<button type="button" class="photo-region-add" data-add-region ${state.regions.length >= MAX_REGIONS ? 'disabled' : ''}><i class="material-icons">add</i><span>${msg`추가하기`}</span></button>`;
+            const editing = view.viewMode === 'edit' && Boolean(view.regions.find(region => region.id === view.selectedId));
+            const thumbnails = view.regions.map((region, index) => `<div class="photo-region-thumb-item${region.id === view.selectedId ? ' selected' : ''}"><button type="button" class="photo-region-thumb" data-edit-region="${region.id}" aria-label="${msg`${index + 1}번 영역 편집`}"><img src="${regionThumbnail(region, view)}" alt=""></button><button type="button" class="photo-region-thumb-remove" data-remove-region-id="${region.id}" aria-label="${msg`${index + 1}번 영역 제거`}"><i class="material-icons">close</i></button></div>`).join('');
+            const preview = renderPreview(editing, null, view);
+            const editOverlayActions = editing ? `<div class="photo-region-edit-overlay-actions"><button type="button" data-show-all aria-label="${msg`전체 보기`}"><i class="material-icons">fullscreen</i></button><button type="button" data-cancel-edit aria-label="${msg`되돌리기`}" ${view.editDirty ? '' : 'disabled'}><i class="material-icons">undo</i></button><button type="button" data-confirm-edit aria-label="${msg`저장`}" ${view.editDirty ? '' : 'disabled'}><i class="material-icons">check</i></button></div>` : '';
+            const addRegionButton = `<button type="button" class="photo-region-add" data-add-region ${view.regions.length >= MAX_REGIONS ? 'disabled' : ''}><i class="material-icons">add</i><span>${msg`추가하기`}</span></button>`;
             const regionSetup = `<div class="photo-region-setup"><div class="photo-region-grid-scroll"><div class="photo-region-grid">${addRegionButton}${thumbnails}</div></div></div>`;
-            const setupActions = `<div class="photo-analysis-actions"><button type="button" class="btn-flat photo-image-select" data-replace>${msg`이미지 변경`}</button><button type="button" class="photo-analysis-action-button" data-analyze ${state.regions.length && !state.editDirty ? '' : 'disabled'}>${msg`분석 시작`}</button></div>`;
+            const setupActions = `<div class="photo-analysis-actions"><button type="button" class="btn-flat photo-image-select" data-replace>${msg`이미지 변경`}</button><button type="button" class="photo-analysis-action-button" data-analyze ${view.regions.length && !view.editDirty ? '' : 'disabled'}>${msg`분석 시작`}</button></div>`;
             const desktopSetupMarkup = `<div class="photo-analysis-layout photo-region-setup-layout desktop-photo-full-footer"><div class="photo-analysis-left">${preview}${editOverlayActions}</div><section class="photo-candidate-panel">${regionSetup}</section>${setupActions}</div>`;
             const mobileSetupMarkup = `<div class="photo-analysis-layout photo-region-setup-layout mobile-photo-region-setup"><div class="photo-analysis-left">${preview}${editOverlayActions}</div><section class="photo-candidate-panel">${regionSetup}${setupActions}</section></div>`;
             host.innerHTML = mobileLayout ? mobileSetupMarkup : desktopSetupMarkup;
             ui?.arrangeRegionEditor(host, mobileLayout);
+            if (readOnly) return applyPresentation();
             host.querySelector('[data-show-all]')?.addEventListener('click', showAllRegions);
             host.querySelectorAll('[data-region-id]').forEach(button => button.onclick = () => {
-                const region = state.regions.find(item => item.id === button.dataset.regionId);
+                const region = view.regions.find(item => item.id === button.dataset.regionId);
                 if (region) beginRegionEdit(region);
             });
             host.querySelectorAll('[data-edit-region]').forEach(button => button.onclick = () => {
-                const region = state.regions.find(item => item.id === button.dataset.editRegion);
+                const region = view.regions.find(item => item.id === button.dataset.editRegion);
                 const scroll = host.querySelector('.photo-region-grid-scroll');
                 const scrollPosition = { left: scroll?.scrollLeft || 0, top: scroll?.scrollTop || 0 };
                 if (region) beginRegionEdit(region, scrollPosition);
@@ -1173,7 +1178,7 @@
             return;
         }
         selected.reviewed = true;
-        const isSearch = state.purpose === 'search';
+        const isSearch = view.purpose === 'search';
         const visibleCandidates = selected.candidates.slice(0, isSearch ? 4 : 3);
         const noSearchCandidates = isSearch && !visibleCandidates.length
             ? '<p class="photo-candidate-empty color-text-001" role="status">' + msg`카드 후보를 찾지 못했습니다.` + '</p>' : '';
@@ -1187,12 +1192,12 @@
                 ? selected.selected?.artworkKey === candidate.artworkKey
                 : !selected.selected?.artworkKey && selected.selected?.cid === String(candidate.cid)
                     && selected.selected.passcode === candidate.passcode;
-            return `<div class="photo-candidate-row"><button type="button" class="photo-candidate${candidateSelected ? ' selected' : ''}" data-candidate="${index}"${candidateSelected ? ' tabindex="-1"' : ''}><span class="photo-candidate-image" ${candidate.cid ? `data-cid="${candidate.cid}" data-ciid="${candidate.ciid}"` : ''}></span><strong class="photo-ui-candidate-name">${escapeHTML(candidate.cardName)}</strong></button>${!mobileLayout && candidateSelected ? regionNavigation('photo-candidate-navigation') : ''}</div>`;
+            return `<div class="photo-candidate-row"><button type="button" class="photo-candidate${candidateSelected ? ' selected' : ''}" data-candidate="${index}"${candidateSelected ? ' tabindex="-1"' : ''}><span class="photo-candidate-image" ${candidate.cid ? `data-cid="${candidate.cid}" data-ciid="${candidate.ciid}"` : ''}></span><strong class="photo-ui-candidate-name">${escapeHTML(candidate.cardName)}</strong></button>${!mobileLayout && candidateSelected ? regionNavigation('photo-candidate-navigation', view) : ''}</div>`;
         }).join('');
         const manualSelected = selected.status === 'manual';
-        const manualCandidate = `<div class="photo-candidate-row"><div class="photo-candidate photo-manual-candidate${manualSelected ? ' selected' : ''}" data-manual-option role="button" tabindex="${manualSelected ? -1 : 0}"><span class="photo-candidate-image"><i class="material-icons">edit</i></span><span><input type="text" class="photo-manual-name browser-default" data-manual-name placeholder="${msg`직접 입력`}" value="${escapeHTML(selected.manualName)}" ${manualSelected ? '' : 'readonly aria-disabled="true"'}><small>${msg`선택지에 없는 경우 사용하세요.`}</small></span></div>${manualSelected ? regionNavigation('photo-candidate-navigation') : ''}</div>`;
-        const candidateTitle = msg`${state.regions.indexOf(selected) + 1}번 카드`;
-        const headingNavigation = state.regions.length > 1
+        const manualCandidate = `<div class="photo-candidate-row"><div class="photo-candidate photo-manual-candidate${manualSelected ? ' selected' : ''}" data-manual-option role="button" tabindex="${manualSelected ? -1 : 0}"><span class="photo-candidate-image"><i class="material-icons">edit</i></span><span><input type="text" class="photo-manual-name browser-default" data-manual-name placeholder="${msg`직접 입력`}" value="${escapeHTML(selected.manualName)}" ${manualSelected ? '' : 'readonly aria-disabled="true"'}><small>${msg`선택지에 없는 경우 사용하세요.`}</small></span></div>${manualSelected ? regionNavigation('photo-candidate-navigation', view) : ''}</div>`;
+        const candidateTitle = msg`${view.regions.indexOf(selected) + 1}번 카드`;
+        const headingNavigation = view.regions.length > 1
             ? `<button type="button" class="photo-region-heading-nav" data-region-previous aria-label="${msg`이전 카드`}"><i class="material-icons">chevron_left</i></button><h6>${candidateTitle}</h6><button type="button" class="photo-region-heading-nav" data-region-next aria-label="${msg`다음 카드`}"><i class="material-icons">chevron_right</i></button>`
             : `<h6>${candidateTitle}</h6>`;
         const desktopCandidateList = `<div class="photo-candidate-content"><div class="photo-candidate-heading">${headingNavigation}</div><div class="photo-editor-content">${candidates}${isSearch ? noSearchCandidates : manualCandidate}</div></div>`;
@@ -1201,24 +1206,39 @@
         const editor = mobileLayout
             ? mobileCandidateList
             : desktopCandidateList;
-        const leftContent = renderPreview(false, selected);
-        const allRegionsResolved = state.regions.every(region => region.selected || region.manualName.trim());
+        const leftContent = renderPreview(false, selected, view);
+        const allRegionsResolved = view.regions.every(region => region.selected || region.manualName.trim());
         const selectionPrimary = isSearch
             ? `<button type="button" class="photo-analysis-action-button" data-search-selected ${selected.selected?.cid ? '' : 'disabled'}>${msg`검색`}</button>`
             : `<button type="button" class="photo-analysis-action-button" data-finish ${allRegionsResolved ? '' : 'disabled'}>${msg`등록 정보 작성`}</button>`;
         const desktopSelectionActions = `<button type="button" class="btn-flat" data-previous>${msg`이전`}</button>${selectionPrimary}`;
-        const selectedRegionNumber = state.regions.indexOf(selected) + 1;
-        const mobileRegionNavigation = `<div class="mobile-photo-footer-navigation"><button type="button" data-region-previous aria-label="${msg`이전 카드`}" ${state.regions.length > 1 ? '' : 'disabled'}><i class="material-icons">chevron_left</i></button><span>${selectedRegionNumber} / ${state.regions.length}</span><button type="button" data-region-next aria-label="${msg`다음 카드`}" ${state.regions.length > 1 ? '' : 'disabled'}><i class="material-icons">chevron_right</i></button></div>`;
+        const selectedRegionNumber = view.regions.indexOf(selected) + 1;
+        const mobileRegionNavigation = `<div class="mobile-photo-footer-navigation"><button type="button" data-region-previous aria-label="${msg`이전 카드`}" ${view.regions.length > 1 ? '' : 'disabled'}><i class="material-icons">chevron_left</i></button><span>${selectedRegionNumber} / ${view.regions.length}</span><button type="button" data-region-next aria-label="${msg`다음 카드`}" ${view.regions.length > 1 ? '' : 'disabled'}><i class="material-icons">chevron_right</i></button></div>`;
         const mobileSelectionActions = `<button type="button" class="btn-flat mobile-photo-previous" data-previous>${msg`이전`}</button>${mobileRegionNavigation}<div class="mobile-photo-primary-action">${selectionPrimary}</div>`;
         const selectionActions = mobileLayout ? mobileSelectionActions : desktopSelectionActions;
         const desktopSelectionMarkup = `<div class="photo-analysis-layout photo-candidate-layout desktop-photo-full-footer"><div class="photo-analysis-left">${leftContent}</div><section class="photo-candidate-panel">${editor}</section><div class="photo-analysis-actions">${selectionActions}</div></div>`;
         const mobileSelectionMarkup = `<div class="photo-analysis-layout photo-candidate-layout mobile-photo-candidate-layout"><div class="photo-analysis-left">${leftContent}</div><section class="photo-candidate-panel">${editor}<div class="photo-analysis-actions">${selectionActions}</div></section></div>`;
         host.innerHTML = mobileLayout ? mobileSelectionMarkup : desktopSelectionMarkup;
-        if (!isSearch) void showNumberReview(host,selected);
+        if (!isSearch && !readOnly) void showNumberReview(host,selected);
         if (ui) {
             ui.arrangeRegionEditor(host, mobileLayout);
-            ui.prepareCandidates(host, selected, state.regions, mobileLayout);
+            ui.prepareCandidates(host, selected, view.regions, mobileLayout);
         }
+        host.querySelectorAll('.photo-candidate-image[data-cid]').forEach(holder => {
+            const { artworkKey, url } = visibleCandidates[Number(holder.closest('[data-candidate]').dataset.candidate)];
+            const options = { artworkKey, photoRegistration: !isSearch };
+            const image = readOnly ? Promise.resolve({url}) :
+                root.IllustrationImages?.preload(holder.dataset.cid, holder.dataset.ciid || 1, options);
+            image?.then(result => {
+                if (!result.url || !holder.isConnected) return;
+                const img = new Image();
+                if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(img, result.url);
+                else img.src = result.url;
+                img.alt = '';
+                holder.append(img);
+            });
+        });
+        if (readOnly) return applyPresentation();
         host.querySelector('[data-add-region]')?.addEventListener('click', addRegion);
         host.querySelector('[data-remove-region]')?.addEventListener('click', removeSelected);
         host.querySelector('[data-replace]')?.addEventListener('click', resetPhoto);
@@ -1253,7 +1273,7 @@
                 selected.manualSelectionRequest = null;
                 selected.manualName = manual.value; selected.status = 'manual';
                 const primary = host.querySelector('[data-finish]');
-                if (primary) primary.disabled = !state.regions.every(region => region.selected || region.manualName.trim());
+                if (primary) primary.disabled = !view.regions.every(region => region.selected || region.manualName.trim());
             };
             if (ui) ui.bindManualName(manual, candidate => void confirmManualSelection(selected, candidate));
         }
@@ -1263,18 +1283,6 @@
         });
         host.querySelectorAll('[data-region-next]').forEach(button => button.onclick = event => {
             event.preventDefault(); event.stopPropagation(); moveSelectedRegion(1);
-        });
-        host.querySelectorAll('.photo-candidate-image[data-cid]').forEach(holder => {
-            const { artworkKey } = visibleCandidates[Number(holder.closest('[data-candidate]').dataset.candidate)];
-            const options = { artworkKey, photoRegistration: !isSearch };
-            root.IllustrationImages?.preload(holder.dataset.cid, holder.dataset.ciid || 1, options).then(result => {
-                if (!result.url || !holder.isConnected) return;
-                const img = new Image();
-                if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(img, result.url);
-                else img.src = result.url;
-                img.alt = '';
-                holder.append(img);
-            });
         });
         host.querySelector('[data-finish]')?.addEventListener('click', finishRegistration);
         applyPresentation();
@@ -1470,19 +1478,43 @@
         if (registrationInlineClose) closeRegistrationSheet(restoreFocus);
     }
 
+    function createRegistrationSheet() {
+        const sheet = document.createElement('div');
+        sheet.id = 'photo-registration-sheet';
+        sheet.className = 'photo-search-sheet photo-registration-sheet ui-overlay';
+        sheet.setAttribute('role', 'dialog');
+        sheet.setAttribute('aria-label', msg`사진 등록`);
+        sheet.tabIndex = -1;
+        sheet.dataset.sheetDisplay = 'css';
+        sheet.hidden = true;
+        sheet.innerHTML = '<div class="photo-search-sheet-backdrop ui-overlay__backdrop color-surface-black" aria-hidden="true" hidden></div><div class="photo-search-sheet-panel ui-overlay__panel ui-overlay--sheet color-surface-001 color-text-001 shape-rounded-lg shadow-mobile-sheet"><div class="ui-overlay__header"><h2 class="color-text-000">' + msg`사진 등록` + '</h2><button type="button" class="photo-sheet-close ui-button ui-button--text color-text-001" aria-label="' + msg`닫기` + '"><i class="material-icons" aria-hidden="true">close</i></button></div><div class="photo-search-sheet-content ui-overlay__body"></div></div>';
+        return sheet;
+    }
+
+    // 인식 결과는 제공받은 예시만 사용한다. 실제 사진 세션, 워커, OCR을 실행하지 않는다.
+    function renderRegistrationPreview(host, photo, review) {
+        const view = createState('register');
+        view.root = host;
+        view.image = photo.image;
+        view.objectUrl = photo.image.src;
+        view.regions = photo.regions.map(({candidates, ...box}) => {
+            const region = makeRegion(box, 'auto', view);
+            if (review) {
+                region.candidates = candidates;
+                region.selected = candidates.find(c => c.cid === photo.selectedCid) || candidates[0];
+                region.status = 'matched';
+            }
+            return region;
+        });
+        if (review) view.selectedId = view.regions.find(r => r.selected.cid === photo.selectedCid).id;
+        renderPicker(view, true);
+    }
+
     function openRegistrationSheet() {
         if (!requireRegistrationLogin()) return;
         let sheet = document.getElementById('photo-registration-sheet');
         if (!sheet) {
-            sheet = document.createElement('div');
-            sheet.id = 'photo-registration-sheet';
-            sheet.className = 'photo-search-sheet photo-registration-sheet ui-overlay';
-            sheet.setAttribute('role', 'dialog');
-            sheet.setAttribute('aria-label', msg`사진 등록`);
-            sheet.tabIndex = -1;
-            sheet.dataset.sheetDisplay = 'css';
-            sheet.hidden = true;
-            sheet.innerHTML = '<div class="photo-search-sheet-backdrop ui-overlay__backdrop color-surface-black" aria-hidden="true" hidden></div><div class="photo-search-sheet-panel ui-overlay__panel ui-overlay--sheet color-surface-001 color-text-001 shape-rounded-lg shadow-mobile-sheet"><div class="ui-overlay__header"><h2 class="color-text-000">' + msg`사진 등록` + '</h2><button type="button" class="photo-sheet-close ui-button ui-button--text color-text-001" aria-label="' + msg`닫기` + '"><i class="material-icons" aria-hidden="true">close</i></button></div><div class="photo-search-sheet-content ui-overlay__body"></div></div>';
+            sheet = createRegistrationSheet();
             document.body.append(sheet);
             sheet.querySelector('.photo-search-sheet-backdrop').onclick = () => closeRegistrationSheet();
             sheet.querySelector('.photo-sheet-close').onclick = () => closeRegistrationSheet();
@@ -1561,7 +1593,7 @@
         }
     }
 
-    root.PhotoCardSearch = { init, requireRegistrationLogin, endRegistrationSession, refreshSearchControls: syncSearchControls, openPicker, openRegistrationSheet, openInlineRegistration, closeInlineRegistration, detectRegionsFromImageData, normalizeRegions, sortRegionsReadingOrder, orderQuad, getDetectorStatus: () => detectorStatus, isDesktopBusy: () => (states.search.phase === 'detecting' || states.search.busy) && states.search.root?.id === 'desktop-photo-search-panel', hasDesktopPhoto: () => hasSearchPhoto() && states.search.root?.id === 'desktop-photo-search-panel', CARD_ART_CROPS, MAX_REGIONS, ANALYSIS_BATCH_SIZE };
+    root.PhotoCardSearch = { init, createRegistrationSheet, renderRegistrationPreview, requireRegistrationLogin, endRegistrationSession, refreshSearchControls: syncSearchControls, openPicker, openRegistrationSheet, openInlineRegistration, closeInlineRegistration, detectRegionsFromImageData, normalizeRegions, sortRegionsReadingOrder, orderQuad, getDetectorStatus: () => detectorStatus, isDesktopBusy: () => (states.search.phase === 'detecting' || states.search.busy) && states.search.root?.id === 'desktop-photo-search-panel', hasDesktopPhoto: () => hasSearchPhoto() && states.search.root?.id === 'desktop-photo-search-panel', CARD_ART_CROPS, MAX_REGIONS, ANALYSIS_BATCH_SIZE };
     if (typeof module === 'object' && module.exports) module.exports = { detectRegionsFromImageData, normalizeRegions, sortRegionsReadingOrder, orderQuad, iou, CARD_ART_CROPS, MAX_REGIONS, ANALYSIS_BATCH_SIZE };
     else document.addEventListener('DOMContentLoaded', init);
 })(typeof window !== 'undefined' ? window : globalThis);

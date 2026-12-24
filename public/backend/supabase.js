@@ -2403,6 +2403,7 @@ function getInventoryLocations(){
 }
 
 root.AppBackend = Object.freeze({
+ cardMetadata: client.metadata,
  requestArtworkUrls,
  id: 'supabase', cacheName: portfolioDemo?'YgoSynapsePortfolioDB':'YgoSynapseSqlTrialDB',
  get initialAuthPending(){return initialAuthPending;},

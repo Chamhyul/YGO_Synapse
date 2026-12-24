@@ -1,10 +1,11 @@
-(() => {
+(function createLocations(preview) {
     'use strict';
     const cardQty = globalThis.YgoI18n?.quantity ?? (value => 'x' + value);
     const msg = globalThis.YgoI18n?.text ?? String.raw;
 
     const root = document.documentElement;
-    const locationLabel = name => globalThis.AppBackend?.demoLabel?.(name) ?? name;
+    const backendForView = () => preview?.backend ?? globalThis.AppBackend;
+    const locationLabel = name => backendForView()?.demoLabel?.(name) ?? name;
     let renderedLocale;
     let locations = [], savingEditor = false, savingStock = false, lastOwner, revision;
     const successMessages = {
@@ -34,7 +35,7 @@
     const placeholders = panel.querySelector('.location-placeholder ul');
 
     // 실제 카드와 같은 아이콘·두 줄 배치를 사용하고 로딩 중에는 조작 요소를 만들지 않는다.
-    for (let i = 0; i < 4; i++) {
+    if (!preview) for (let i = 0; i < 4; i++) {
         const card = template.content.firstElementChild.cloneNode(true);
         card.querySelector('.location-open').remove();
         card.querySelector('.manage-location-card__icon').replaceChildren();
@@ -411,8 +412,8 @@
             selected.click();
         }
     });
-    window.addEventListener('resize', positionNames);
-    window.addEventListener('scroll', positionNames, true);
+    if (!preview) window.addEventListener('resize', positionNames);
+    if (!preview) window.addEventListener('scroll', positionNames, true);
 
     const desktopArt = element('stock-art-input');
     const desktopTarget = element('stock-target-input');
@@ -553,8 +554,8 @@
     }
     bindOptions(desktopArt, artChoice);
     bindOptions(desktopTarget, stockTarget);
-    window.addEventListener('resize', positionOptions);
-    window.addEventListener('scroll', positionOptions, true);
+    if (!preview) window.addEventListener('resize', positionOptions);
+    if (!preview) window.addEventListener('scroll', positionOptions, true);
     function dismissOtherOptions(event) {
         if (activeField && event.target !== activeField && !stockOptions.contains(event.target)
             && !artOptions.contains(event.target)) closeOptions();
@@ -567,6 +568,11 @@
         const mobile = root.classList.contains('is-mobile-device');
         for (const cls of ['ui-overlay--sheet', 'shape-rounded-lg', 'shadow-mobile-sheet']) panel.classList.toggle(cls, mobile);
         for (const cls of ['ui-overlay--popup', 'shape-rounded003', 'shadow-large']) panel.classList.toggle(cls, !mobile);
+        if (preview) {
+            panel.hidden = false;
+            panel.classList.add('onboarding-panel', 'active');
+            return;
+        }
         if (!mobile) {
             AppOverlays.openPopup(panel, anchor, placement);
             (initialFocus || panel).focus({preventScroll: true});
@@ -579,6 +585,11 @@
         openManagedSheet(panel, {backdrop, trigger: anchor, onDismiss});
     }
     function hidePanel(panel, backdrop, onHidden) {
+        if (preview) {
+            panel.hidden = true;
+            onHidden?.();
+            return;
+        }
         if (panel.classList.contains('ui-overlay--sheet')) closeManagedSheet(panel, {backdrop, onClose:onHidden});
         else AppOverlays.closePopup(panel, onHidden);
     }
@@ -586,7 +597,7 @@
         if (!stockAnchor) return;
         closeOptions();
         if (fieldTrigger) dismissInput();
-        if (stockSheet) closeQtyOverlay();
+        if (stockSheet && !preview) closeQtyOverlay();
         const anchor = stockAnchor;
         stockAnchor = null;
         hidePanel(stockPopup, stockBackdrop, () => {
@@ -601,11 +612,11 @@
         else if (document.activeElement === anchor) anchor.blur();
     }
     const stockPlacement = { fitBelow: true };
-    document.addEventListener('pointerdown', event => {
+    if (!preview) document.addEventListener('pointerdown', event => {
         dismissOtherOptions(event);
         if (!savingStock && stockAnchor && !stockSheet && !stockPopup.contains(event.target) && !stockAnchor.contains(event.target)) closeStock();
     }, true);
-    document.addEventListener('keydown', event => {
+    if (!preview) document.addEventListener('keydown', event => {
         if (stockAnchor && event.key === 'Escape' && !event.isComposing) {
             event.preventDefault();
             if (activeField) closeOptions(true);
@@ -613,7 +624,7 @@
             else closeStock(true);
         }
     });
-    document.addEventListener('focusin', event => {
+    if (!preview) document.addEventListener('focusin', event => {
         if (!savingStock && stockAnchor && !stockSheet && !stockPopup.contains(event.target) && event.target !== stockAnchor) closeStock();
     });
     function openOwnedStock(anchor, printing, rarity, rows, qty) {
@@ -655,7 +666,7 @@
         artChoice.replaceChildren();
         const artworkOptions = (fixedArtwork ? [] : choices).map(({art, qty, key, itemId}, index) => {
             const item = document.createElement('li');
-            const info = AppBackend.inventoryArtworkInfo(printing.cid, itemId) || {status:'error'};
+            const info = backendForView().inventoryArtworkInfo(printing.cid, itemId) || {status:'error'};
             const label = IllustrationImages.editionLabel(info, art);
             IllustrationPicker.appendArtwork(item, label, qty, info);
             gallery.append(item);
@@ -726,7 +737,7 @@
             if (!stockSheet && !stockPopup.hidden && !stockPopup.inert) AppOverlays.placePopup(stockPopup, anchor, stockPlacement);
         }
         for (const [button, action] of actions) button.onclick = () => switchAction(action);
-        stockForm.onsubmit = async event => {
+        if (!preview) stockForm.onsubmit = async event => {
             event.preventDefault();
             const key = fixedArtwork ? 0 : artChoice.value;
             const qty = stockSheet ? mobileQty.valueAsNumber : stockQty.valueAsNumber;
@@ -829,7 +840,7 @@
             types.textContent = amount.textContent = '–';
             return;
         }
-        const result = moveTotals(AppBackend.getLocationRows(), location, destination);
+        const result = moveTotals(backendForView().getLocationRows(), location, destination);
         function total(field, value, delta) {
             const increase = document.createElement('span');
             increase.className = 'color-text-theme';
@@ -842,7 +853,8 @@
 
     function renderDetail(place) {
         element('detail-title').textContent = locationLabel(place.name);
-        const rows = AppBackend.getLocationRows().filter(row => row[10] === place.id);
+        const backend = backendForView();
+        const rows = backend.getLocationRows().filter(row => row[10] === place.id);
         element('detail-kind').textContent = kindLabel(place);
         if (!editor?.inlineCard) selectKind(Boolean(place.isDeck));
         element('detail-types').textContent = count(new Set(rows.map(cardType)).size);
@@ -850,10 +862,10 @@
         element('stock-empty').hidden = Boolean(place.amount);
         const container = element('stock-rows');
         container.hidden = !rows.length;
-        OwnedCards.render(rows, container, {
-            contextKey: place.id, compareRarity, cardLabel: AppBackend.inventoryCardLabel,
+        return OwnedCards.render(rows, container, {
+            contextKey: place.id, compareRarity, cardLabel: backend.inventoryCardLabel,
             describeRarity: key => ({label:getLocalizedRarity(key)}),
-            identifyRow: AppBackend.identifyOwnedRow,
+            identifyRow: backend.identifyOwnedRow, animate: !preview,
             openStock
         });
     }
@@ -1042,6 +1054,11 @@
             if (!next) close();
             else { current = next; closeStock(false); renderDetail(next); }
         }
+        renderList(backend);
+        if (ready) syncRoute(animate);
+    }
+
+    function renderList(backend) {
         const existing = new Map([...list.children].map(card => [card.dataset.locationId, card]));
         locations.forEach((location, index) => {
             const id = String(location.id);
@@ -1064,7 +1081,6 @@
             if (list.children[index] !== card) list.insertBefore(card, list.children[index] || null);
         });
         for (const card of existing.values()) card.remove();
-        if (ready) syncRoute(animate);
     }
 
     function showError(message) {
@@ -1095,12 +1111,12 @@
     }
 
     function showEditor(action, location = null) {
-        if (savingEditor || savingStock || !requireInventoryReady()) return;
-        if (!UserStore.user) {
+        if (savingEditor || savingStock || (!preview && !requireInventoryReady())) return;
+        if (!preview && !UserStore.user) {
             toggleAuthModal(true);
             return;
         }
-        const backend = globalThis.AppBackend;
+        const backend = backendForView();
         const { revision, generation } = backend.inventoryState;
         if (action !== 'add' && (typeof revision !== 'string' || typeof generation !== 'string')) {
             showToast(msg`보유 정보 동기화가 필요합니다.`, 'toast-warn');
@@ -1210,10 +1226,11 @@
             add.disabled = true;
             list.querySelectorAll('.location-open').forEach(group => group.inert = true);
         } else {
-            dialog.showModal();
+            if (preview) dialog.open = true;
+            else dialog.showModal();
         }
         (usesName ? name : cancel).focus({preventScroll: true});
-        if (edit) name.select();
+        if (edit && !preview) name.select();
     }
 
     function updateRegistrationLocations(previousName, nextName) {
@@ -1246,6 +1263,19 @@
         }
     }
 
+    function confirmMerge(target) {
+        editor.mergeTarget = target;
+        editor.buttons.forEach(button => button.disabled = true);
+        if (editor.sheet) {
+            sheetOptions.hidden = true;
+            confirm.textContent = msg`통합 확인`;
+        }
+        confirm.setAttribute('aria-label', msg`통합 확인`);
+        nameField.hidden = true;
+        showError(msg`${locationLabel(target.name)}에 통합됩니다.\n확인을 한 번 더 누르세요.`);
+        confirm.focus();
+    }
+
     async function submit(event) {
         event.preventDefault();
         if (!editor || savingEditor || confirm.disabled || !requireInventoryReady()) return;
@@ -1259,16 +1289,7 @@
                 return;
             }
             if (target && editor.mergeTarget?.id !== target.id) {
-                editor.mergeTarget = target;
-                editor.buttons.forEach(button => button.disabled = true);
-                if (editor.sheet) {
-                    sheetOptions.hidden = true;
-                    confirm.textContent = msg`통합 확인`;
-                }
-                confirm.setAttribute('aria-label', msg`통합 확인`);
-                nameField.hidden = true;
-                showError(msg`${locationLabel(target.name)}에 통합됩니다.\n확인을 한 번 더 누르세요.`);
-                confirm.focus();
+                confirmMerge(target);
                 return;
             }
         }
@@ -1333,7 +1354,7 @@
     const actions = element('location-actions');
     const actionMenu = actions.querySelector('.ui-overlay__body');
     function updateActionPanel(update) {
-        if (actions.classList.contains('ui-overlay--sheet')) return update();
+        if (preview || actions.classList.contains('ui-overlay--sheet')) return update();
         AppOverlays.updatePopup(actions, update);
         AppOverlays.placePopup(actions, more, {rightBoundary: more});
     }
@@ -1390,10 +1411,10 @@
         if (actionsOpen() && actions.classList.contains('ui-overlay--popup')
             && !actions.contains(event.target) && !more.contains(event.target)) closeLocationActions();
     }
-    document.addEventListener('pointerdown', dismissOutsideActions, true);
-    document.addEventListener('focusin', dismissOutsideActions);
+    if (!preview) document.addEventListener('pointerdown', dismissOutsideActions, true);
+    if (!preview) document.addEventListener('focusin', dismissOutsideActions);
     element('location-actions-close').onclick = actionsBackdrop.onclick = () => closeLocationActions(true);
-    document.addEventListener('keydown', event => {
+    if (!preview) document.addEventListener('keydown', event => {
         if (actionsOpen() && event.key === 'Escape' && !event.isComposing) {
             event.preventDefault();
             closeLocationActions(true);
@@ -1405,7 +1426,7 @@
         if (action !== 'delete') closeLocationActions();
         showEditor(action, current);
     });
-    document.addEventListener('keydown', event => {
+    if (!preview) document.addEventListener('keydown', event => {
         if (event.isComposing) return;
         if (!savingEditor && !event.defaultPrevented && event.key === 'Escape' && (editor?.sheet || editor?.inlineCard)) {
             event.preventDefault();
@@ -1423,7 +1444,7 @@
     form.addEventListener('keydown', event => {
         if (event.key === 'Enter' && event.repeat) event.preventDefault();
     });
-    form.addEventListener('submit', submit);
+    if (!preview) form.addEventListener('submit', submit);
     form.addEventListener('input', () => {
         if (editor) editor.mergeTarget = null;
         if (editor?.action === 'move' && editor.destination) {
@@ -1435,7 +1456,7 @@
     });
 
 
-    window.addEventListener('hashchange', () => {
+    if (!preview) window.addEventListener('hashchange', () => {
         if (stockAnchor && !savingStock) closeStock();
     });
     function resetAccount() {
@@ -1450,6 +1471,55 @@
         }
         for (const node of [gallery, artChoice, stockTarget, stockOptions, artOptions, targetList]) node.replaceChildren();
     }
-    globalThis.ManagementLocations = { render, close, nextNames, handleRoute, openOwnedStock, resetAccount };
+    // 안내는 복제된 요소에 별도 인스턴스를 연결한다. 주소·저장·전역 이벤트는 연결하지 않는다.
+    if (preview) {
+        locations = preview.backend.getInventoryLocations();
+        const [binder, deck] = locations;
+        stage.classList.remove('sliding');
+        stage.style.height = '';
+        panel.setAttribute('aria-busy','false');
+        element('manage-location-login').hidden = status.hidden = true;
+        add.hidden = add.disabled = false;
+        list.replaceChildren();
+        renderList(preview.backend);
+        current = binder;
+        const first = renderDetail(binder).entries.values().next().value;
+        dialog.classList.add('onboarding-panel', 'onboarding-center');
+        preview.undo.push(() => {
+            close();
+            dialog.before(movePreview);
+        });
+        return phase => {
+            closeLocationActions();
+            closeEditor(false);
+            closeStock();
+            overview.hidden = footer.hidden = Boolean(phase && phase !== 'create');
+            detail.hidden = !overview.hidden;
+            const stock = phase?.startsWith('stock-');
+            if (first.open !== Boolean(stock || phase === 'printing')) first.button.click();
+            if (stock) {
+                element('stock-rows').querySelector('.stock-printing button').click();
+                element(phase).click();
+                if (phase === 'stock-move') {
+                    stockTarget.value = deck.id;
+                    desktopTarget.value = deck.name;
+                    showValue(mobileTarget, deck.name);
+                }
+            }
+            if (phase === 'menu' || phase === 'delete') more.click();
+            const action = {create:'add', edit:'edit', merge:'edit', bulk:'move', delete:'delete'}[phase];
+            if (!action) return;
+            showEditor(action, action === 'add' ? null : binder);
+            if (phase === 'create') chooseName({name:msg`새 바인더`});
+            if (phase === 'bulk' || phase === 'merge') chooseName(deck);
+            if (phase === 'merge') confirmMerge(deck);
+            if (phase === 'delete') return actions;
+            if (editor.sheet) return editSheet;
+            if (editor.inlineCard) return [editor.inlineCard, phase === 'bulk' ? movePreview : summary];
+            return dialog;
+        };
+    }
+    globalThis.ManagementLocations = { render, close, nextNames, handleRoute, openOwnedStock, resetAccount,
+        preview: options => createLocations(options) };
     render();
 })();

@@ -169,10 +169,11 @@ for (const mobile of [false,true]) {
                     }
                     if (key==='@rows') {
                         const hole = q('#onboarding-holes-container rect');
-                        const first = q('#inventory-grid-body tr').getBoundingClientRect();
-                        const second = q('#inventory-grid-body tr + tr').getBoundingClientRect();
+                        const [first,second] = [...q('#inventory-grid-body').rows]
+                            .filter(row => row.cells[1].textContent === 'GPC1-KR002')
+                            .map(row => row.getBoundingClientRect());
                         const y = Number(hole.getAttribute('y'));
-                        if (y>first.top || y+Number(hole.getAttribute('height'))<second.bottom) throw Error('위치 두 행 강조 실패');
+                        if (y>first.top || y<first.top-7 || y+Number(hole.getAttribute('height'))<second.bottom) throw Error('위치 두 행 강조 실패');
                     }
                 }
                 OnboardingManager.stop();
@@ -334,5 +335,92 @@ for (const mobile of [false, true]) {
         assert.equal(await help.count(), 1);
         assert.equal(await active.locator('.search-results__back').count(), 0);
         await checkTour();
+    });
+}
+
+for (const mobile of [false,true]) {
+    test((mobile?'모바일':'PC')+' 사용법은 실제 사진·조회·상세 화면에 데모만 표시하고 역순으로 복원한다', async browser => {
+        const page = await browser.newPage(mobile ? require('playwright').devices['iPhone 13'] : {viewport:{width:1280,height:800}});
+        const errors = [];
+        page.on('pageerror', e=>errors.push(e.message));
+        await openDemo(page);
+        const unexpected = [];
+        await page.route('**/api/v2/**',route=>{
+            const request = route.request();
+            const path = new URL(request.url()).pathname;
+            if (path === '/api/v2/artwork-urls') return route.fulfill({json:{
+                validFor:300, urls:request.postDataJSON().paths.map(value=>value+'?expires=123')
+            }});
+            if (path.startsWith('/api/v2/artwork-sources/')) return route.fulfill({
+                contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>'
+            });
+            unexpected.push(path);
+            return route.abort();
+        });
+        const result = await page.evaluate(async mobile=>{
+            const q = s=>document.querySelector(s);
+            const check = (ok, label)=>{ if (!ok) throw Error(label); };
+            const wait = ms=>new Promise(resolve=>setTimeout(resolve,ms));
+            const before = JSON.stringify(AppBackend.getLocationRows());
+            const original = q('#registration-lookup-sheet');
+            for (const mode of ['add','search']) {
+                if (mode==='add') await switchToMode(mode,true);
+                else {
+                    const state = {type:'broad',query:'원래 검색',items:[]};
+                    SearchNavigation.showCatalog(state,mount=>renderCatalogResults(state,mount),{instant:true});
+                }
+                await wait(400);
+                const url = location.href;
+                const oldPane = q('#result-area').firstElementChild;
+                await OnboardingManager.start(mode,true);
+                const steps = ONBOARDING_STEPS[mode];
+                for (const direction of [1,-1]) {
+                    for(let i=direction===1?1:steps.length-2; i>=0 && i<steps.length; i+=direction) {
+                        q(direction===1?'.onboarding-btn-next':'.onboarding-btn-prev').click();
+                        const [key,,,phase] = steps[i];
+                        check(OnboardingManager.isActive(), mode+' '+i);
+                        if (mode==='search') {
+                            const panes = [...document.querySelectorAll('#app-page-search .search-results__pane')].filter(el=>el.offsetWidth);
+                            check(panes.length===1 && panes[0].dataset.searchView===(phase?'target':'broad'),'검색 목록·상세 중복');
+                            if (phase==='stats') {
+                                check(panes[0].querySelector('.search-results__back') && panes[0].textContent.includes('높은 공격력'),'카드 상세');
+                                check(panes[0].querySelector('.target-inventory-section .owned-card'),'상세 보유 정보');
+                            }
+                        }
+                        if (key!=='@lookup') continue;
+                        await wait(150);
+                        const panel = mobile ? q('.ui-overlay.active:not([hidden]) .onboarding-panel') : q('[data-onboarding-sample] [data-registration-pane]');
+                        check(panel?.offsetWidth,phase+' 패널');
+                        if (phase==='regions' || phase==='photo') {
+                            const regions = phase==='regions';
+                            check(panel.querySelector('.photo-preview img').naturalWidth===700,'사진 원본');
+                            if (regions) {
+                                check(panel.querySelectorAll('[data-region-id]').length===2 && panel.querySelector('[data-analyze]'),'카드 테두리');
+                            } else {
+                                const choices = [...panel.querySelectorAll('.photo-candidate-image[data-cid]')];
+                                check(choices.map(el=>el.dataset.cid).join(',')==='4007,7734,12998','백룡 인식 후보 순서');
+                                check(choices.every(el=>el.querySelector('img')?.naturalWidth),'후보 이미지');
+                                check(panel.querySelector('.photo-candidate.selected [data-cid="4007"] img')?.naturalWidth,'백룡 선택');
+                                check(panel.querySelector('[data-finish]') && panel.querySelector('[data-manual-option],[data-mobile-manual-option]'),'직접 입력과 추가');
+                            }
+                            const target=panel.querySelector(regions?'.photo-preview':'.photo-candidate-content').getBoundingClientRect();
+                            const tip=q('.onboarding-tooltip').getBoundingClientRect();
+                            check(target.top>=0 && target.bottom<=innerHeight+1 && (target.bottom<=tip.top || target.top>=tip.bottom || target.right<=tip.left || target.left>=tip.right), phase+' 강조 가림');
+                        } else {
+                            check(!panel.querySelector('[data-lookup-add]').disabled,'추가 버튼');
+                            check(phase==='pack' ? panel.querySelector('.registration-lookup__pack-detail').innerText.includes('10') :
+                                panel.querySelector('.registration-lookup__status').textContent==='푸른 눈 덱','조회 결과');
+                        }
+                    }
+                }
+                OnboardingManager.stop();
+                check(location.href===url && q('#result-area').firstElementChild===oldPane,'경로와 검색 원본');
+            }
+            return before===JSON.stringify(AppBackend.getLocationRows()) && original===q('#registration-lookup-sheet') &&
+                !q('[data-onboarding-sample],#photo-registration-sheet');
+        },mobile);
+        assert.ok(result);
+        assert.deepEqual(errors,[]);
+        assert.deepEqual(unexpected,[]);
     });
 }

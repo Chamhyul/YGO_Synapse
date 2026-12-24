@@ -2608,7 +2608,7 @@ function renderInventoryBatch(isInitial = false, grid = inventoryGridState) {
     for (let i = start; i < end; i++) {
         const row = grid.filteredData[i];
         const values = [
-            globalThis.AppBackend?.inventoryCardLabel?.(row) ?? row[0], row[1], getLocalizedRarity(row[2]),
+            grid.cardLabel?.(row) ?? globalThis.AppBackend?.inventoryCardLabel?.(row) ?? row[0], row[1], getLocalizedRarity(row[2]),
             globalThis.YgoI18n?.number?.(row[3]) ?? String(row[3]),
             globalThis.AppBackend?.demoLabel?.(row[4]) ?? row[4], formatInventoryIllustration(row[5])
         ];
@@ -2695,29 +2695,27 @@ function openGridFilter(event, colIdx) {
     openInventoryFilter(colIdx, event?.currentTarget || event?.target?.closest?.('.filter-trigger-btn'));
 }
 function openGridFilterMobile(colIdx, trigger = document.activeElement) { openInventoryFilter(colIdx, trigger); }
-function openInventoryFilter(colIdx, trigger) {
+function renderInventoryFilter(colIdx, trigger, grid) {
     const appMsg = globalThis.YgoI18n?.text ?? String.raw;
-    if (inventoryFilterEditor) closeInventoryFilter({restoreFocus:false});
     const mobile = document.documentElement.classList.contains('is-mobile-device');
     const root = document.getElementById(mobile ? 'mobile-grid-filter-sheet' : 'inventory-filter-popup');
     const backdrop = document.getElementById('grid-filter-sheet-overlay');
     const label = [appMsg`카드 이름`,appMsg`카드 번호`,appMsg`레어도`,appMsg`수량`,appMsg`보관 위치`,appMsg`일러스트`][colIdx];
     const key = ['name','number','rarity','quantity','location','illustration'][colIdx];
     const labels = new Map();
-    for (const row of inventoryGridState.allData) {
+    for (const row of grid.allData) {
         const value = String(row[colIdx] ?? '');
         if (labels.has(value)) continue;
-        const display = colIdx === 0 ? globalThis.AppBackend?.inventoryCardLabel?.(row)
+        const display = colIdx === 0 ? grid.cardLabel?.(row) ?? globalThis.AppBackend?.inventoryCardLabel?.(row)
             : colIdx === 2 ? getLocalizedRarity(value)
             : colIdx === 4 ? globalThis.AppBackend?.demoLabel?.(value)
             : colIdx === 5 ? formatInventoryIllustration(value) : value;
         labels.set(value, display ?? value);
     }
     const options = Array.from(labels, ([value, label]) => ({value, label}));
-    const current=inventoryGridState.filters[colIdx];
+    const current=grid.filters[colIdx];
     const values = current instanceof Set ? [...current] : typeof current === 'string' && current ? options.filter(option=>matchKorean(option.label,current)).map(option=>option.value) : options.map(option=>option.value);
-    const editor={ root,backdrop,mobile,trigger,colIdx,key,options,drafts:{[key]:values},sort:inventoryGridState.sort.colIndex === colIdx ? inventoryGridState.sort.dir || '' : '' };
-    inventoryFilterEditor=editor;
+    const editor={ root,backdrop,mobile,trigger,colIdx,key,options,drafts:{[key]:values},sort:grid.sort.colIndex === colIdx ? grid.sort.dir || '' : '' };
     const makeButton=(icon,name,action)=>{const button=document.createElement('button');button.type='button';button.className='ui-button ui-button--text color-text-001';button.setAttribute('aria-label',name);const i=document.createElement('i');i.className='material-icons';i.textContent=icon;i.setAttribute('aria-hidden','true');button.append(i);button.onclick=action;return button;};
     const header=document.createElement('header');header.className='ui-overlay__header';
     const title=document.createElement('h2');title.id=mobile ? 'grid-filter-sheet-title' : 'inventory-filter-title';title.className='color-text-000';title.textContent=label;root.setAttribute('aria-labelledby',title.id);
@@ -2734,23 +2732,31 @@ function openInventoryFilter(colIdx, trigger) {
     header.append(title,tools);
     const footer=document.createElement('footer');footer.className='ui-overlay__footer';
     const apply=document.createElement('button');apply.type='button';apply.className='ui-button color-theme shape-capsule';apply.textContent=appMsg`적용`;apply.id=mobile ? 'grid-filter-sheet-apply-btn' : 'inventory-filter-apply';
-    apply.onclick=()=>{
+    if (grid === inventoryGridState) apply.onclick=()=>{
         if (!(mobile && colIdx === 3)) {
             const selected=new Set(editor.drafts[key]);
-            if (selected.size === options.length) delete inventoryGridState.filters[colIdx]; else inventoryGridState.filters[colIdx]=selected;
+            if (selected.size === options.length) delete grid.filters[colIdx]; else grid.filters[colIdx]=selected;
         }
         if (colIdx !== 5) {
-            if (editor.sort) inventoryGridState.sort={colIndex:colIdx,dir:editor.sort};
-            else if (inventoryGridState.sort.colIndex === colIdx) inventoryGridState.sort={colIndex:-1,dir:''};
+            if (editor.sort) grid.sort={colIndex:colIdx,dir:editor.sort};
+            else if (grid.sort.colIndex === colIdx) grid.sort={colIndex:-1,dir:''};
         }
         closeInventoryFilter();startGridRendering();
     };
     footer.append(apply);root.replaceChildren(header,content,footer);render();
+    editor.closeButton = tools.lastElementChild;
+    return editor;
+}
+
+function openInventoryFilter(colIdx, trigger) {
+    if (inventoryFilterEditor) closeInventoryFilter({restoreFocus:false});
+    inventoryFilterEditor = renderInventoryFilter(colIdx, trigger, inventoryGridState);
+    const {root, backdrop, mobile} = inventoryFilterEditor;
     if (mobile) {
-        openManagedSheet(root,{backdrop,trigger,initialFocus:tools.lastElementChild,onDismiss:closeInventoryFilter});
+        openManagedSheet(root,{backdrop,trigger,initialFocus:inventoryFilterEditor.closeButton,onDismiss:closeInventoryFilter});
     } else {
         AppOverlays.openPopup(root, trigger, { anchorElement: trigger?.closest?.('th'), gap: 0, fitBelow: true });
-        tools.lastElementChild.focus({preventScroll:true});
+        inventoryFilterEditor.closeButton.focus({preventScroll:true});
     }
 }
 function closeInventoryFilter({restoreFocus=true} = {}) {
@@ -4521,13 +4527,13 @@ async function fetchCardByNumber(input, force = false, printingSelection) {
     }
 }
 
-function applyPageCardDataToRows(data, row_or_container) {
+function applyPageCardDataToRows(data, row_or_container, previewLocations) {
     const container = getActiveContainer(row_or_container) || row_or_container;
     if (!data || !container) return;
 
     const row = getRowFromInput(container);
     const anotherInp = container.querySelector('[data-field="illust"]');
-    if (UIStore.mode === 'add' && globalThis.AppBackend?.getRegistrationOptions) {
+    if (!previewLocations && UIStore.mode === 'add' && globalThis.AppBackend?.getRegistrationOptions) {
         const numberInput = container.querySelector('[data-field="no"]');
         const cardNo = (numberInput?.value ?? data.cardNo ?? '').trim();
         const cid = data.linkData?.id;
@@ -4555,7 +4561,7 @@ function applyPageCardDataToRows(data, row_or_container) {
     }
 
     container.dataset.cardData = JSON.stringify(data);
-    prepareCardIllustrations(container, data.linkData?.id, data.illustrations || []);
+    if (!previewLocations) prepareCardIllustrations(container, data.linkData?.id, data.illustrations || []);
 
     if (row && row !== container) {
         row.dataset.cardData = JSON.stringify(data);
@@ -4600,7 +4606,7 @@ function applyPageCardDataToRows(data, row_or_container) {
             illustrationWrap.classList.remove('single-option');
             illustrationWrap.classList.add('no-option');
         }
-        if (anotherInp) {
+        if (!previewLocations && anotherInp) {
             setupDropdownForField(anotherInp, illustrationWrap);
         }
     }
@@ -4641,20 +4647,21 @@ function applyPageCardDataToRows(data, row_or_container) {
             }
             rarityWrap.classList.remove('single-option');
         }
-        if (!isMobileDevice && rarityInp) {
+        if (!previewLocations && !isMobileDevice && rarityInp) {
             setupDropdownForField(rarityInp, rarityWrap);
         }
     }
 
-    if (anotherInp && getIllustrationValue(anotherInp)) {
+    if (!previewLocations && anotherInp && getIllustrationValue(anotherInp)) {
         globalThis.AppBackend?.onSelectionChange?.(anotherInp);
     }
 
     if (locInp) {
-        locInp.removeAttribute('readonly');
+        if (!previewLocations || UIStore.mode === 'add') locInp.removeAttribute('readonly');
         if (locWrap) {
-            locWrap.dataset.options = JSON.stringify(cardCacheInstance.getAllLocations().map(l => ({ val: l, text: l })));
-            if (cardCacheInstance.getAllLocations().length > 0) {
+            const locations = previewLocations || cardCacheInstance.getAllLocations();
+            locWrap.dataset.options = JSON.stringify(locations.map(l => ({ val: l, text: l })));
+            if (locations.length > 0) {
                 locWrap.classList.remove('no-option');
             }
         }
@@ -4666,7 +4673,7 @@ function applyPageCardDataToRows(data, row_or_container) {
                 locInp.value = autoLocInput.value.trim();
             }
         }
-        if (!isMobileDevice && locWrap) {
+        if (!previewLocations && !isMobileDevice && locWrap) {
             setupDropdownForField(locInp, locWrap);
         }
     }
@@ -4701,11 +4708,12 @@ function syncCardIdentityFieldLocks(container) {
     return locked;
 }
 
-function initCardWidgets(container) {
+function initCardWidgets(container, preview) {
     if (!container) return;
     container.querySelectorAll('.desktop-card-input').forEach(bindDesktopFieldDisplay);
     container.querySelectorAll('.desktop-card-choice').forEach(bindDesktopCardChoice);
 
+    if (preview) return;
     // 1. 이름 입력창 및 자동완성 바인딩
     const nameInput = container.querySelector('[data-field="name"]') || 
                       container.querySelector('.desktop-card-name') || 
@@ -5518,7 +5526,7 @@ function createSuggestionStatus(message) {
 }
 
 function renderCatalogDropdown(list, val, isMobile, combinedMatches, {
-    pending = false, emptyMessage
+    pending = false, emptyMessage, standalone = false
 } = {}) {
     const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (emptyMessage === undefined) emptyMessage = appMsg`일치하는 카드가 없습니다.`;
@@ -5529,7 +5537,7 @@ function renderCatalogDropdown(list, val, isMobile, combinedMatches, {
         match.type === active.dataset.type && match.val === active.dataset.val
         && (!match.cid || !active.dataset.cid || String(match.cid) === active.dataset.cid)) : -1;
     const selected = selectedIndex >= 0 ? active : null;
-    UIStore.dropdownFocus = selectedIndex;
+    if (!standalone) UIStore.dropdownFocus = selectedIndex;
     list.style.height = '';
     if (selected) {
         // 선택 행을 연결된 상태로 유지해 색상 전환을 이어 간다.
@@ -5622,6 +5630,7 @@ function renderCatalogDropdown(list, val, isMobile, combinedMatches, {
         if (index < selectedIndex) list.insertBefore(li, selected);
         else list.appendChild(li);
     });
+    if (standalone) return;
     if (isMobile) list.classList.add('active');
     else {
         toggleSearchWrapper(true, { measureOnOpen: true });
@@ -6712,37 +6721,9 @@ async function renderTargetByCid(cid, code = null, isInstant = false, navigation
     }
 }
 
-async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNumber = null, mountContainer = null, forcedCid = null, preFetchedMetaPromise = null) {
+function buildSearchDetail({targetArea, targetSequence, targetCardName, targetCid, targetRows,
+    prioritizeNumber, existingBottomSec, artwork}) {
     const appMsg = globalThis.YgoI18n?.text ?? String.raw;
-    let targetCid = forcedCid || findCidByNameOrNo(targetCardName, prioritizeNumber);
-    if (targetCid) targetRows = getInventoryRowsByCidOrName(targetCid, targetCardName, prioritizeNumber);
-
-    const previousCardName = (typeof lastSearchState !== 'undefined' && lastSearchState) ? lastSearchState.targetCardName : null;
-    const previousCid = (typeof lastSearchState !== 'undefined' && lastSearchState) ? lastSearchState.targetCid : null;
-
-    const targetArea = mountContainer || (typeof SearchNavigation !== 'undefined' && SearchNavigation.currentPane()) || document.getElementById('result-area');
-    targetArea.setAttribute('aria-busy', 'false');
-
-    // 동일한 카드의 보유 목록 수정 시 상단 카드 정보는 유지합니다.
-    const existingTempBox = targetArea.querySelector('.search-card');
-    const existingBottomSec = targetArea.querySelector('.target-inventory-section');
-
-    const isSameCard = previousCid && targetCid
-        ? String(previousCid) === String(targetCid)
-        : previousCardName && targetCardName && previousCardName === targetCardName;
-
-    if (existingTempBox && existingBottomSec && !mountContainer && isSameCard) {
-        existingTempBox.refreshLanguage?.();
-        existingBottomSec.setAttribute('aria-label', appMsg`보유 정보`);
-        lastSearchState = { ...lastSearchState, targetRows, targetCid };
-        if (typeof SearchNavigation !== 'undefined') SearchNavigation.updateTarget(lastSearchState, targetArea);
-        renderOwnedCardsToContainer(targetRows, existingBottomSec);
-        return;
-    }
-
-    const targetSequence = ++searchSequence;
-    targetArea.innerHTML = '';
-
     const tempBox = document.createElement('article');
     tempBox.className = 'search-card color-surface-001 shape-rounded002 shadow-medium';
     const titleId = `search-card-title-${targetSequence}`;
@@ -6752,10 +6733,10 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
 
     // 2. 하단 보유 카드 검색 결과 영역
     // 언어 변경으로 상단 설명을 다시 그려도 보유 상세의 펼침 상태는 유지합니다.
-    const bottomSec = isSameCard && existingBottomSec ? existingBottomSec : document.createElement('section');
+    const bottomSec = existingBottomSec || document.createElement('section');
     bottomSec.className = 'target-inventory-section';
     bottomSec.setAttribute('aria-label', appMsg`보유 정보`);
-    renderOwnedCardsToContainer(targetRows, bottomSec);
+    const owned = renderOwnedCardsToContainer(targetRows, bottomSec, artwork);
     targetArea.appendChild(bottomSec);
 
     // 이름·정보·설명을 textContent와 DocumentFragment로 조립합니다.
@@ -6942,7 +6923,7 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
         // tempBox 초기화 후 Fragment를 한 번에 삽입 (Reflow 1회)
         tempBox.innerHTML = '';
         tempBox.appendChild(fragment);
-        const artworkReady = SearchIllustrations.mount(tempBox, targetCid || cardMeta?.cid, cardMeta?.info);
+        const artworkReady = SearchIllustrations.mount(tempBox, targetCid || cardMeta?.cid, cardMeta?.info, artwork);
         const restoreDetailFocus = () => {
             if (!tempBox.isConnected || targetSequence !== searchSequence) return;
             // 조회를 기다리는 동안 사용자가 다른 조작으로 옮긴 초점은 가져오지 않습니다.
@@ -6960,6 +6941,45 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
         if (focusSelector === '.search-card__title' || focusSelector === '.search-results__back' || focusSelector === '.search-art-toggle') restoreDetailFocus();
         else if (focusSelector || focusArtwork) Promise.resolve(artworkReady).then(restoreDetailFocus).catch(() => {});
     };
+
+    return {tempBox, bottomSec, owned, renderCardDetails};
+}
+
+async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNumber = null, mountContainer = null, forcedCid = null, preFetchedMetaPromise = null) {
+    const appMsg = globalThis.YgoI18n?.text ?? String.raw;
+    let targetCid = forcedCid || findCidByNameOrNo(targetCardName, prioritizeNumber);
+    if (targetCid) targetRows = getInventoryRowsByCidOrName(targetCid, targetCardName, prioritizeNumber);
+
+    const previousCardName = (typeof lastSearchState !== 'undefined' && lastSearchState) ? lastSearchState.targetCardName : null;
+    const previousCid = (typeof lastSearchState !== 'undefined' && lastSearchState) ? lastSearchState.targetCid : null;
+
+    const targetArea = mountContainer || (typeof SearchNavigation !== 'undefined' && SearchNavigation.currentPane()) || document.getElementById('result-area');
+    targetArea.setAttribute('aria-busy', 'false');
+
+    // 동일한 카드의 보유 목록 수정 시 상단 카드 정보는 유지합니다.
+    const existingTempBox = targetArea.querySelector('.search-card');
+    const existingBottomSec = targetArea.querySelector('.target-inventory-section');
+
+    const isSameCard = previousCid && targetCid
+        ? String(previousCid) === String(targetCid)
+        : previousCardName && targetCardName && previousCardName === targetCardName;
+
+    if (existingTempBox && existingBottomSec && !mountContainer && isSameCard) {
+        existingTempBox.refreshLanguage?.();
+        existingBottomSec.setAttribute('aria-label', appMsg`보유 정보`);
+        lastSearchState = { ...lastSearchState, targetRows, targetCid };
+        if (typeof SearchNavigation !== 'undefined') SearchNavigation.updateTarget(lastSearchState, targetArea);
+        renderOwnedCardsToContainer(targetRows, existingBottomSec);
+        return;
+    }
+
+    const targetSequence = ++searchSequence;
+    targetArea.innerHTML = '';
+
+    const {tempBox, bottomSec, renderCardDetails} = buildSearchDetail({
+        targetArea, targetSequence, targetCardName, targetCid, targetRows, prioritizeNumber,
+        existingBottomSec: isSameCard && existingBottomSec
+    });
 
     if (!targetCid) targetCid = findCidByNameOrNo(targetCardName, prioritizeNumber);
 
@@ -7023,7 +7043,9 @@ async function renderTargetSearchResult(targetCardName, targetRows, prioritizeNu
     M.Tooltip.init(tempBox.querySelectorAll('.tooltipped'));
 }
 
-function renderOwnedCardsToContainer(rows, container) {
+function renderOwnedCardsToContainer(rows, container, artwork) {
+    if (artwork) return OwnedCards.render(rows, container, {compareRarity, animate:false,
+        describeRarity:key => ({label:getLocalizedRarity(key)}), openOwnedStock() {}, loadIllustration:()=>artwork});
     const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (UserStore.user && UserStore.inventorySyncStatus !== 'ready') {
         container.textContent = UserStore.inventorySyncStatus === 'error' ? appMsg`보유 정보 동기화 실패` : appMsg`보유 정보 동기화 중`;
@@ -10008,6 +10030,17 @@ function renderDashboardStatList(panelId, entries) {
 /**
  * 보유 현황 대시보드 통계를 업데이트합니다.
  */
+function renderDashboardStats(total, kinds, locations, rarities) {
+    const invTotalElem = document.getElementById('inv-total-cards');
+    const invKindElem = document.getElementById('inv-kind-cards');
+    const formatNumber = globalThis.YgoI18n?.number ?? String;
+    if (invTotalElem) invTotalElem.textContent = formatNumber(total);
+    if (invKindElem) invKindElem.textContent = formatNumber(kinds);
+
+    renderDashboardStatList('inv-location-stats', locations);
+    renderDashboardStatList('inv-rarity-stats', rarities);
+}
+
 function updateDashboardStats() {
     const appMsg = globalThis.YgoI18n?.text ?? String.raw;
     if (globalThis.AppBackend?.restoringSession && !UserStore.user) return;
@@ -10019,12 +10052,6 @@ function updateDashboardStats() {
     const rows = cardCacheInstance.getInventory?.();
     const last = updateDashboardStats.rendered;
     if (rows && last && last.owner === UserStore.user && last.rows === rows && last.region === UIStore.currentRegion) return;
-    const invTotalElem = document.getElementById('inv-total-cards');
-    const invKindElem = document.getElementById('inv-kind-cards');
-    const formatNumber = globalThis.YgoI18n?.number ?? String;
-    if (invTotalElem) invTotalElem.textContent = formatNumber(cardCacheInstance.getAmount());
-    if (invKindElem) invKindElem.textContent = formatNumber(cardCacheInstance.getInventoryKindCount?.() ?? cardCacheInstance.getOwnedNumbers().length);
-
     const locations = Object.entries(cardCacheInstance.getLocationsMap())
         .sort((a, b) => b[1].length - a[1].length)
         .map(([label, numbers]) => [globalThis.AppBackend?.demoLabel?.(label) ?? label, numbers.length]);
@@ -10032,8 +10059,8 @@ function updateDashboardStats() {
         .sort((a, b) => compareRarity(b[0], a[0]))
         .map(([key, quantity]) => [getLocalizedRarity(key), quantity]);
 
-    renderDashboardStatList('inv-location-stats', locations);
-    renderDashboardStatList('inv-rarity-stats', rarities);
+    renderDashboardStats(cardCacheInstance.getAmount(),
+        cardCacheInstance.getInventoryKindCount?.() ?? cardCacheInstance.getOwnedNumbers().length, locations, rarities);
     if (rows && UserStore.user && typeof UIStore !== 'undefined') updateDashboardStats.rendered = { owner: UserStore.user, rows, region: UIStore.currentRegion };
 }
 
@@ -12655,22 +12682,25 @@ function checkAuthBeforeAction() {
     window.visualViewport.addEventListener('resize', handleResize);
 })();
 
-function updateTotals() {
-    if (globalThis.AppBackend?.restoringSession && !UserStore.user) return;
-    if (UserStore.user && UserStore.inventorySyncStatus !== 'ready') { setInventorySyncStatus(UserStore.inventorySyncStatus); return; }
-    const totalCount = cardCacheInstance.getAmount();
+function renderHomeTotals(totalCount, kindCount) {
     const totalElem = document.getElementById('total-cards');
     if (totalElem) {
         if (totalElem.dataset) totalElem.dataset.i18nNumber = String(totalCount);
         totalElem.innerText = globalThis.YgoI18n?.number(totalCount) ?? totalCount;
     }
 
-    const kindCount = cardCacheInstance.getInventoryKindCount?.() ?? cardCacheInstance.getOwnedNumbers().length;
     const kindElem = document.getElementById('kind-cards');
     if (kindElem) {
         if (kindElem.dataset) kindElem.dataset.i18nNumber = String(kindCount);
         kindElem.innerText = globalThis.YgoI18n?.number(kindCount) ?? kindCount;
     }
+}
+
+function updateTotals() {
+    if (globalThis.AppBackend?.restoringSession && !UserStore.user) return;
+    if (UserStore.user && UserStore.inventorySyncStatus !== 'ready') { setInventorySyncStatus(UserStore.inventorySyncStatus); return; }
+    renderHomeTotals(cardCacheInstance.getAmount(),
+        cardCacheInstance.getInventoryKindCount?.() ?? cardCacheInstance.getOwnedNumbers().length);
 
     // 대시보드 통계도 함께 업데이트
     if (typeof updateDashboardStats === 'function') updateDashboardStats();
@@ -13228,7 +13258,7 @@ function renderMobileCards() {
     renderMobileCardsFromData(collectedData, cards);
 }
 
-function mobileAddEntry(mode, initialData = null, { animateEntrance = true } = {}) {
+function mobileAddEntry(mode, initialData = null, { animateEntrance = true, preview } = {}) {
     let listContainerId = 'mobile-cards-list-general';
     if (mode === 'move') {
         listContainerId = 'mobile-cards-list-move';
@@ -13272,7 +13302,8 @@ function mobileAddEntry(mode, initialData = null, { animateEntrance = true } = {
         if (data.cardData) cardEl.dataset.cardData = JSON.stringify(data.cardData);
         if (data.searchMode) cardEl.dataset.searchMode = data.searchMode;
         
-        initCardWidgets(cardEl);
+        initCardWidgets(cardEl, preview);
+        if (preview) applyPageCardDataToRows(preview, cardEl, preview.locations);
 
         if (initialData) {
             const nameInp = cardEl.querySelector('[data-field="name"]');
@@ -13690,29 +13721,11 @@ function handleMobileCardClick(event) {
     openEditBottomSheet(Number(event.currentTarget.dataset.index));
 }
 
-function openEditBottomSheet(idx) {
+function renderEntrySheet(row, sheetContainer, idx, length, prepared = false) {
     const appMsg = globalThis.YgoI18n?.text ?? String.raw;
-    const listContainer = getActiveMobileListContainer();
-    if (!listContainer) return;
-
-    const cards = listContainer.querySelectorAll('.mobile-info-card[data-index]');
-    const row = cards[idx];
-    if (!row) return;
-
-    const sheetContainer = document.getElementById('sheet-fields-container');
-    if (!sheetContainer) return;
-
-    // 행 전환 전에 자식의 값을 확정하고 원본 노드를 원래 소유자에게 반환한다.
-    if (currentEditingRow && currentEditingRow !== row) {
-        closeEntrySheetChildren();
-        returnEditingFields();
-    }
-    currentEditingRow = row;
-    currentEditingRowIndex = idx;
-
     // 2. 대상 카드의 가상 입력란을 바텀시트로 물리적 이동 (Append)
     const fields = row.querySelector('.mobile-card-fields');
-    const cardData = getDesktopCardData(row); // 이동 전에 원본 데이터 미리 수집
+    const cardData = prepared ? null : getDesktopCardData(row); // 이동 전에 원본 데이터 미리 수집
 
     if (fields) {
         // 바텀시트 입력 폼 필드들에 ID 동적 부여 (기존 ID 기반 헬퍼 호환성 확보)
@@ -13753,7 +13766,7 @@ function openEditBottomSheet(idx) {
         });
 
         // 드롭다운 옵션 복원
-        restoreDesktopDropdownOptions(fields, cardData);
+        if (!prepared) restoreDesktopDropdownOptions(fields, cardData);
     }
 
     // 3. 지우기 버튼 및 드롭다운 상태 업데이트
@@ -13766,7 +13779,7 @@ function openEditBottomSheet(idx) {
     const progressEl = document.getElementById('sheet-card-progress');
 
     if (progressEl) {
-        progressEl.innerText = `${idx + 1} / ${cards.length}`;
+        progressEl.innerText = `${idx + 1} / ${length}`;
     }
 
     if (idx === 0) {
@@ -13775,14 +13788,37 @@ function openEditBottomSheet(idx) {
         prevBtn.classList.remove('disabled');
     }
 
-    if (idx === cards.length - 1) {
+    if (idx === length - 1) {
         nextBtn.innerHTML = `<i class="material-icons">add</i>`;
     } else {
         nextBtn.innerHTML = `<i class="material-icons">keyboard_arrow_right</i>`;
     }
 
     prevBtn.disabled = idx === 0;
-    nextBtn.setAttribute('aria-label', idx === cards.length - 1 ? appMsg`입력란 추가` : appMsg`다음 카드`);
+    nextBtn.setAttribute('aria-label', idx === length - 1 ? appMsg`입력란 추가` : appMsg`다음 카드`);
+
+}
+
+function openEditBottomSheet(idx) {
+    const listContainer = getActiveMobileListContainer();
+    if (!listContainer) return;
+
+    const cards = listContainer.querySelectorAll('.mobile-info-card[data-index]');
+    const row = cards[idx];
+    if (!row) return;
+
+    const sheetContainer = document.getElementById('sheet-fields-container');
+    if (!sheetContainer) return;
+
+    // 행 전환 전에 자식의 값을 확정하고 원본 노드를 원래 소유자에게 반환한다.
+    if (currentEditingRow && currentEditingRow !== row) {
+        closeEntrySheetChildren();
+        returnEditingFields();
+    }
+    currentEditingRow = row;
+    currentEditingRowIndex = idx;
+
+    renderEntrySheet(row, sheetContainer, idx, cards.length);
 
     const sheet = document.getElementById('mobile-entry-bottom-sheet');
     // 같은 시트 내 행 전환은 기존 진입점과 수명주기를 유지한다.
@@ -15212,7 +15248,7 @@ function restoreDesktopDropdownOptions(cardEl, data) {
 
 
 
-function desktopAddEntry(mode, initialData = null, { animateEntrance = true } = {}) {
+function desktopAddEntry(mode, initialData = null, { animateEntrance = true, preview } = {}) {
     let listContainerId = 'desktop-cards-list-general';
     if (mode === 'move') {
         listContainerId = 'desktop-cards-list-move';
@@ -15231,7 +15267,7 @@ function desktopAddEntry(mode, initialData = null, { animateEntrance = true } = 
 
     const cardEl = listContainer.querySelector(`.desktop-info-card[data-index="${currentCount}"]`);
     if (cardEl) {
-        initCardWidgets(cardEl);
+        initCardWidgets(cardEl, preview);
         
         if (mode === 'add') {
             const locInp = cardEl.querySelector('[data-field="loc"]');
@@ -15267,6 +15303,7 @@ function desktopAddEntry(mode, initialData = null, { animateEntrance = true } = 
             if (toInp) toInp.value = initialData.to || "";
             if (qtyInp) qtyInp.value = initialData.qty || "1";
 
+            if (preview) applyPageCardDataToRows(preview, cardEl, preview.locations);
             if (initialData.cardData) {
                 cardEl.dataset.cardData = JSON.stringify(initialData.cardData);
                 if (initialData.name) {

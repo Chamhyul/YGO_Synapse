@@ -73,6 +73,21 @@
             if (page) { page.scrollTop = entry.position.top; page.scrollLeft = entry.position.left; }
             env.window.scrollTo(entry.position.windowX, entry.position.windowY);
         }
+        function createPane(type) {
+            const panel = document.createElement('div');
+            panel.className = 'search-results__pane';
+            panel.dataset.searchView = type;
+            return panel;
+        }
+        function createBack(href) {
+            const back = document.createElement(href ? 'a' : 'button');
+            if (href) back.href = href;
+            else back.type = 'button';
+            back.className = 'search-results__back ui-button ui-button--text color-text-001';
+            back.setAttribute('aria-label', msg`검색 결과로 돌아가기`);
+            back.innerHTML = '<svg class="search-results__back-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span class="search-results__back-label">' + msg`뒤로 가기` + '</span>';
+            return back;
+        }
         function addBack(entry) {
             if (!entry.backId || !pane || entry.state.type !== 'target') return;
             const previous = entries.get(entry.backId);
@@ -89,12 +104,7 @@
                 }
             }
             pane.querySelector('.search-results__back')?.remove();
-            const back = document.createElement(href ? 'a' : 'button');
-            if (href) back.href = href;
-            else back.type = 'button';
-            back.className = 'search-results__back ui-button ui-button--text color-text-001';
-            back.setAttribute('aria-label', msg`검색 결과로 돌아가기`);
-            back.innerHTML = '<svg class="search-results__back-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span class="search-results__back-label">' + msg`뒤로 가기` + '</span>';
+            const back = createBack(href);
             back.onclick = event => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                 event.preventDefault();
@@ -121,9 +131,7 @@
                 old.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
                 old.classList.add('search-results__pane--leaving');
             }
-            pane = document.createElement('div');
-            pane.className = 'search-results__pane';
-            pane.dataset.searchView = entry.state.type;
+            pane = createPane(entry.state.type);
             result.appendChild(pane);
             const next = pane;
             const rendering = render(next);
@@ -263,7 +271,7 @@
                 if (entry.state.type === 'target') entry.state.targetRows = [];
             }
         }
-        const api = { showCatalog, updateCatalog, showTarget, updateTarget, openCard, cardHref, clearInventory,
+        const api = { createPane, createBack, showCatalog, updateCatalog, showTarget, updateTarget, openCard, cardHref, clearInventory,
             currentPane: () => pane, handleHashChange, onPopState, leave, cancelTransition };
         return api;
     }

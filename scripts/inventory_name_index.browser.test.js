@@ -152,8 +152,8 @@ test('이관·가져오기·등록의 매칭 레어도는 한 번 표시하고 �
                 </div></div>`);
         });
         const appFunction = name => source.match(new RegExp('^function ' + name + '\\([\\s\\S]*?^}', 'm'))?.[0];
-        const functions = ['getLocalizedRarity', 'compareRarity', 'applyGridFiltersAndSort', 'openInventoryFilter', 'closeInventoryFilter',
-            'renderDashboardStatList', 'updateDashboardStats', 'moveAvailability', 'moveLocationOptions', 'updateLocationQuantity', 'updateMoveLocations', 'handleMoveLocChange',
+        const functions = ['getLocalizedRarity', 'compareRarity', 'applyGridFiltersAndSort', 'renderInventoryFilter', 'openInventoryFilter', 'closeInventoryFilter',
+            'renderDashboardStatList', 'renderDashboardStats', 'updateDashboardStats', 'moveAvailability', 'moveLocationOptions', 'updateLocationQuantity', 'updateMoveLocations', 'handleMoveLocChange',
             'managementLocationOptions', 'rememberManagementLocation', 'getManagementLocation',
             'setupDropdownForField', 'setupCustomDropdown', 'decomposeHangul', 'updateHighlight'];
         await f.page.addScriptTag({ content: `

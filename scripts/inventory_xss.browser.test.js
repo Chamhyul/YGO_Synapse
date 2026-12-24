@@ -27,7 +27,7 @@ test('가져오기/저장 문자열은 통계·자동완성·모바일 카드에
           rarity: document.querySelector('#inv-rarity-stats .stat-name').textContent, name: document.querySelector('.card-title-text').textContent,
           fields: ['name', 'no', 'illust', 'rare', 'loc', 'to'].map(key => document.querySelector(`[data-field="${key}"]`).value),
           unexpectedElements: document.querySelectorAll('img, svg, script').length };
-      }, { value, code: ['escapeHTML', 'refreshLocalLookups', 'renderDashboardStatList', 'updateDashboardStats', 'getMobileCardHtml'].map(functionSource).join('\n') });
+      }, { value, code: ['escapeHTML', 'refreshLocalLookups', 'renderDashboardStatList', 'renderDashboardStats', 'updateDashboardStats', 'getMobileCardHtml'].map(functionSource).join('\n') });
       await page.waitForTimeout(30); assert.equal(await page.evaluate(() => window.__securitySignal), 0);
       assert.equal(result.unexpectedElements, 0); assert.equal(result.option, value); assert.equal(result.location, value);
       assert.equal(result.rarity, value); assert.equal(result.name, value); assert.deepEqual(result.fields, Array(6).fill(value));

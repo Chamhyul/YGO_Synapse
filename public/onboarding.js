@@ -55,6 +55,7 @@ const ONBOARDING_STEPS = {
         ['@qty','등록 수량','수량을 눌러 이 위치에 몇 장을 추가할지 정하세요. 예시에서는 백룡 2장을 등록합니다.','fields'],
         ['@actions','입력 카드 복제와 삭제','같은 카드를 다른 곳에도 보관한다면 입력 카드를 복제한 뒤 위치와 수량을 바꾸세요. 휴지통을 눌러도 이미 등록한 카드는 삭제되지 않습니다.','copy'],
         ['@photo','사진 등록','카드 사진을 선택한 뒤 인식할 영역을 지정하세요. 앞서 입력한 카드는 그대로 남습니다.'],
+        ['@lookup','분석 시작','두 카드의 테두리가 맞는지 확인하세요. 영역을 조정한 뒤 ‘분석 시작’을 누르세요.','regions'],
         ['@lookup','사진 인식 결과','사진에서 인식한 카드가 맞는지 확인하세요. 다른 카드라면 후보를 다시 선택하거나 이름을 직접 입력하세요.','photo'],
         ['@pack','팩 검색','팩에 든 카드를 한꺼번에 등록하려면 팩 이름을 입력하고 추천 목록에서 원하는 팩을 고르세요.'],
         ['@lookup','수록 카드 확인','발매 지역과 수록 매수를 확인하고 ‘추가’를 누르면 이 팩에 수록된 카드가 입력 목록에 추가됩니다.','pack'],
@@ -160,302 +161,24 @@ function mountOnboardingPage(page, undo, example) {
     };
     function panel(selector) {
         const box = replace(selector);
-        box.classList.remove('ui-overlay--sheet','ui-overlay--popup');
-        box.classList.add('onboarding-panel','active', ...(mobile
-            ? ['ui-overlay--sheet','shape-rounded-lg','shadow-mobile-sheet']
-            : ['ui-overlay--popup','shape-rounded003','shadow-large']));
+        box.classList.add('onboarding-panel','active');
         box.style.cssText = '';
         return box;
     }
-    function syncFieldLabels(box) {
-        for (const label of box.querySelectorAll('.desktop-field-display > span')) {
-            const input = label.parentNode.parentNode.querySelector('input');
-            if (input) label.textContent = input.value && input.dataset.field === 'qty' ? 'x' + input.value : input.value || input.placeholder;
-        }
-        for (const label of box.querySelectorAll('.card-info-field-value, .sheet-field-button')) {
-            const field = label.previousElementSibling;
-            label.textContent = field.value && field.dataset.field === 'qty' ? 'x' + field.value : field.value || field.placeholder;
-        }
-    }
-    function owned(container, items, byLocation = false) {
-        const view = OwnedCards.render(items,container,byLocation ? {openStock() {}, animate:false} : {animate:false,loadIllustration:()=>artwork});
-        undo.push(() => OwnedCards.dispose(container));
-        return [...view.entries.values()][0];
-    }
-    const source = example.card?.artworks[0].sources[0];
-    const artwork = source && {status:'loaded', url:'/api/v2/artwork-sources/'+source.id+'.webp'};
-    function enable(button) {
-        button.disabled = false;
-        button.classList.remove('color-disabled','ui-control--disabled');
-    }
+    const artwork = cid => {
+        const source = example.cards.find(card => card.cid === cid).artworks[0].sources[0];
+        return {...source, status:'loaded', url:'/api/v2/artwork-sources/'+source.id+'.webp'};
+    };
     if (page === 'location') {
-        const stage = replace('#location-stage');
-        stage.classList.remove('sliding');
-        stage.style.height = '';
-        const overview = find('#location-overview'), detail = find('#location-detail');
-        const footer = replace('#manage-common-footer');
-        find('#manage-location-login').hidden = true;
-        find('#add-location').hidden = false;
-        enable(find('#add-location'));
-        const list = find('#manage-location-list');
-        list.replaceChildren();
-        find('#manage-location-status').hidden = true;
-        for (const {name,amount,isDeck} of places) {
-            const item = find('#manage-location-card').content.firstElementChild.cloneNode(true);
-            item.querySelector('h3').textContent = name;
-            item.querySelector('.location-kind').textContent = isDeck ? tourMsg`덱` : tourMsg`보관함`;
-            item.querySelector('strong').textContent = YgoI18n.cardCount(amount);
-            const icon = item.querySelector('i');
-            icon.dataset.symbol = '채움';
-            icon.textContent = isDeck ? 'playing_cards' : 'package_2';
-            icon.toggleAttribute('data-rotated',isDeck);
-            list.append(item);
-        }
-        find('#detail-title').textContent = binder.name;
-        find('#detail-kind').textContent = tourMsg`보관함`;
-        for (const button of detail.querySelectorAll('[data-kind]')) {
-            const selected = button.dataset.kind === 'storage';
-            button.setAttribute('aria-pressed',String(selected));
-            button.classList.toggle('color-text-000',selected);
-            button.classList.toggle('color-text-002',!selected);
-            button.querySelector('i').classList.toggle('color-text-theme',selected);
-        }
-        find('#detail-types').textContent = YgoI18n.number(binder.kinds);
-        find('#detail-count').textContent = YgoI18n.number(binder.amount);
-        find('#stock-empty').hidden = true;
-        const stock = find('#stock-rows');
-        stock.hidden = false;
-        const first = owned(stock,binder.entries,true);
-        const menu = panel('#location-actions');
-        const popup = panel('#stock-popup');
-        popup.classList.remove('stock-fixed-art');
-        if (!mobile) popup.querySelector('.stock-desktop').append(find('#stock-footer'));
-        find('#stock-art-input').disabled = true;
-        find('#stock-art-input').parentElement.classList.add('single-option');
-        find('#stock-sheet-illust').parentElement.classList.add('single-option');
-        const gallery = find('#stock-artworks');
-        const item = document.createElement('li');
-        const edition = IllustrationImages.editionLabel(source);
-        IllustrationPicker.appendArtwork(item,edition,blueEyes[0][3],artwork);
-        gallery.replaceChildren(item);
-        find('#stock-sheet-illust').parentElement.querySelector('i').hidden = true;
-        for (const [id,value] of Object.entries({'stock-sheet-illust':edition,'stock-art-input':edition,
-            'stock-sheet-to':deck.name,'stock-target-input':deck.name,'stock-qty':1,'stock-sheet-qty':1})) {
-            find('#'+id).value = value;
-        }
-        syncFieldLabels(popup);
-        enable(find('#stock-confirm'));
-        enable(find('[data-location-action="move"]'));
-        menu.querySelector('.ui-overlay__body').classList.toggle('location-action-tiles',mobile);
-        function showStock(phase) {
-            popup.hidden = !phase?.startsWith('stock-');
-            if (popup.hidden) return;
-            for (const button of popup.querySelectorAll('#stock-actions button')) {
-                enable(button);
-                const active = phase === button.id;
-                button.setAttribute('aria-pressed',String(active));
-                button.classList.toggle('color-text-theme',active);
-                button.classList.toggle('color-text-001',!active);
-            }
-            const moving = phase === 'stock-move';
-            gallery.hidden = phase !== 'stock-list';
-            find('#stock-form').hidden = find('#stock-footer').hidden = !gallery.hidden;
-            const destination = find('#stock-destination');
-            destination.disabled = destination.parentElement.hidden = !moving;
-            find('#stock-sheet-to').closest('.sheet-form-field').hidden = !moving;
-            find('#stock-confirm span').textContent = moving ? tourMsg`이동` : tourMsg`제거`;
-            find('#stock-confirm').classList.toggle('color-theme',moving);
-            find('#stock-confirm').classList.toggle('color-danger',!moving);
-        }
-
-        const dialog = replace('#manage-location-dialog');
-        dialog.classList.add('onboarding-panel','onboarding-center');
-        const sheet = panel('#location-edit-sheet');
-        const preview = replace('#location-move-preview');
-        const header = detail.querySelector('.detail-header');
-        const summary = detail.querySelector('.location-summary');
-        const template = dialog.querySelector('form');
-        template.remove();
-        const previewHome = document.createComment(tourMsg`위치 미리보기`);
-        preview.after(previewHome);
-        undo.push(()=>previewHome.replaceWith(preview));
-        let form;
-        function showEditor(phase) {
-            previewHome.before(preview);
-            form?.remove();
-            const create = phase === 'create', remove = phase === 'delete', bulk = phase === 'bulk';
-            const merge = phase === 'merge', edit = phase === 'edit' || merge;
-            const inline = !mobile && (edit || bulk);
-            const active = create || edit || bulk;
-            menu.hidden = !remove && phase !== 'menu';
-            menu.dataset.overlaySize = remove ? 'small' : 'compact';
-            menu.querySelector('.ui-overlay__body').hidden = remove;
-            find('#location-actions-title').textContent = remove ? tourMsg`위치 삭제` : binder.name;
-            sheet.hidden = !(mobile && active);
-            dialog.open = !mobile && create;
-            dialog.hidden = !dialog.open;
-            header.classList.toggle('is-editing',inline && edit);
-            header.classList.toggle('is-moving',inline && bulk);
-            summary.classList.toggle('is-editing',inline && edit);
-            find('#location-more').hidden = inline;
-            summary.hidden = inline && bulk;
-            find('#location-move-arrow').hidden = !summary.hidden;
-            preview.hidden = !bulk;
-            if (!active && !remove) return;
-            form = template.cloneNode(true);
-            const host = remove ? menu : mobile ? sheet : create ? dialog : header;
-            host.append(form);
-            const title = create ? tourMsg`추가하기` : bulk ? tourMsg`일괄 이동` : tourMsg`위치 수정`;
-            find('#manage-location-dialog-title').textContent = title;
-            find('#location-edit-title').textContent = title;
-            const actions = form.querySelector('.manage-location-dialog__actions');
-            const field = find('#manage-location-name-field'), name = find('#manage-location-name');
-            const confirm = find('#confirm-location'), cancel = find('#cancel-location');
-            const error = find('#manage-location-error'), description = find('#manage-location-dialog-description');
-            field.hidden = remove || merge;
-            field.querySelector('label').textContent = bulk ? tourMsg`이동할 위치` : tourMsg`위치 이름`;
-            name.value = bulk || merge ? deck.name : create ? tourMsg`새 바인더` : binder.name;
-            name.disabled = false;
-            syncFieldLabels(field);
-            description.hidden = !remove;
-            description.textContent = tourMsg`‘${binder.name}’ 위치와 보유 기록(${YgoI18n.cardCount(binder.amount)})을 삭제합니다. 삭제한 기록은 복구할 수 없습니다.`;
-            error.hidden = !merge;
-            error.textContent = merge ? tourMsg`${deck.name}에 통합됩니다.\n확인을 한 번 더 누르세요.` : '';
-            enable(confirm);
-            confirm.textContent = remove ? tourMsg`삭제` : create ? tourMsg`추가` : bulk ? tourMsg`일괄 이동` : merge ? tourMsg`통합 확인` : tourMsg`완료`;
-            cancel.textContent = tourMsg`취소`;
-            confirm.classList.toggle('color-theme',!remove && !inline);
-            confirm.classList.toggle('color-danger',remove);
-            actions.classList.toggle('ui-overlay__footer',!inline);
-            if (remove) return;
-            if (bulk) {
-                find('#move-from-kind').textContent = tourMsg`보관함`;
-                find('#move-to-kind').hidden = preview.querySelector('.location-move-arrow').hidden = false;
-                find('#move-to-kind').textContent = tourMsg`덱`;
-                const types = new Set([...binder.entries,...deck.entries].map(row=>row[6])).size;
-                find('#move-types').textContent = YgoI18n.number(types)+' (+'+(types-deck.kinds)+')';
-                find('#move-amount').textContent = YgoI18n.number(deck.amount+binder.amount)+' (+'+binder.amount+')';
-            }
-            if (mobile) {
-                sheet.classList.toggle('is-moving',bulk);
-                const fields = document.createElement('div');
-                fields.className = 'ui-overlay__body card-info-fields';
-                const box = document.createElement('div');
-                box.className = 'custom-select-wrapper sheet-input-box border-basic shape-rounded002 color-text-000 no-arrow';
-                field.className = 'sheet-form-field';
-                name.className = 'custom-input browser-default';
-                name.replaceWith(box);
-                box.append(name);
-                const kinds = find('#kind-options').cloneNode(true);
-                kinds.removeAttribute('id');
-                kinds.classList.add('color-surface-000','shape-rounded002');
-                kinds.hidden = merge;
-                fields.append(field,bulk ? preview : kinds,error);
-                actions.before(fields);
-                return sheet;
-            }
-            if (create) return dialog;
-            name.classList.add('shape-capsule');
-            name.classList.remove('shape-rounded002');
-            confirm.classList.add('color-text-theme');
-            for (const button of [cancel,confirm]) {
-                button.classList.add('manage-location-button','ui-button--text','shape-capsule');
-                const icon = document.createElement('i');
-                icon.className = 'material-icons';
-                icon.textContent = button === cancel ? 'close' : 'check';
-                button.replaceChildren(icon);
-            }
-            if (bulk) summary.after(preview);
-            return [header,bulk ? preview : summary];
-        }
-        return phase => {
-            overview.hidden = footer.hidden = Boolean(phase && phase !== 'create');
-            detail.hidden = !overview.hidden;
-            const editor = showEditor(phase);
-            showStock(phase);
-            if (first.open !== (phase === 'printing' || !popup.hidden)) first.button.click();
-            find('#location-more').setAttribute('aria-expanded',String(!menu.hidden));
-            stock.querySelector('.stock-printing button')?.setAttribute('aria-expanded',String(!popup.hidden));
-            return editor;
-        };
-    }
-    function registrationExamples() {
-        const kinds = ['photo','pack','deck'];
-        const shell = mobile ? replace('#registration-lookup-sheet') : replace('.desktop-cards-wrapper .manage-registration-add');
-        const viewport = shell.querySelector(mobile ? '.ui-overlay__panel' : '.manage-registration-inline__viewport');
-        if (mobile) {
-            viewport.classList.add('onboarding-panel','active');
-            viewport.style.cssText = '';
-            viewport.querySelectorAll(':scope > :not(header)').forEach(node=>node.remove());
-            shell.querySelector('.ui-overlay__backdrop').hidden = true;
-        } else {
-            viewport.replaceChildren();
-            shell.style.height = '';
-        }
-        return phase => {
-            viewport.querySelector('[data-registration-pane]')?.remove();
-            const index = kinds.indexOf(phase);
-            if (mobile) {
-                shell.hidden = viewport.hidden = index < 0;
-                shell.classList.toggle('active',index >= 0);
-                find('#registration-lookup-title').textContent = [tourMsg`사진 등록`,tourMsg`팩 검색`,tourMsg`덱코드`][index] || '';
-            } else {
-                shell.classList.toggle('is-expanded',index >= 0);
-                viewport.parentElement.classList.toggle('color-surface-002',index >= 0);
-                viewport.classList.toggle('color-surface-001',index >= 0);
-                shell.querySelectorAll('.manage-registration-options button').forEach((button,i)=>
-                    button.setAttribute('aria-expanded',String(index === i)));
-            }
-            if (index < 0) return;
-            const pane = mobile ? document.createElement('div') :
-                find('#manage-registration-inline-template').content.firstElementChild.cloneNode(true);
-            pane.dataset.registrationPane = phase;
-            viewport.append(pane);
-            const content = mobile ? pane : pane.firstElementChild;
-            if (phase === 'photo') {
-                content.classList.add('photo-card-ui','onboarding-candidates');
-                content.innerHTML = '<div class="photo-candidate-content"><div class="photo-candidate-heading">' + tourMsg`카드 후보` + '</div><div class="photo-editor-content"></div></div><footer class="ui-overlay__footer"><button class="ui-button color-theme shape-capsule">' + tourMsg`추가` + '</button></footer>';
-                for (const [i,row] of binder.entries.slice(0,2).entries()) {
-                    const candidate = document.createElement('div');
-                    candidate.className = 'photo-candidate-row';
-                    candidate.innerHTML = '<button class="photo-candidate"><span class="photo-candidate-image"></span><strong class="photo-ui-candidate-name"></strong></button>';
-                    candidate.firstElementChild.classList.toggle('selected',i===0);
-                    candidate.querySelector('strong').textContent = row[0];
-                    const image = new Image();
-                    image.alt = '';
-                    const url = '/api/v2/artwork-sources/'+example.cards.find(c=>c.cid===row[6]).artworks[0].sources[0].id+'.webp';
-                    if (globalThis.ArtworkAccess) globalThis.ArtworkAccess.assign(image, url);
-                    else image.src = url;
-                    candidate.querySelector('span').append(image);
-                    content.querySelector('.photo-editor-content').append(candidate);
-                }
-            } else {
-                const fields = find('#registration-lookup-controls').content.cloneNode(true);
-                globalThis.YgoI18n?.bindMarkup?.(fields)();
-                content.append(fields);
-                const form = content.querySelector('[data-registration-lookup="'+phase+'"]');
-                content.querySelectorAll('form').forEach(node=>{if(node!==form)node.remove();});
-                form.hidden = false;
-                const input = form.querySelector('input');
-                if (!mobile) input.id += '-inline';
-                const printing = example.card.printings[0];
-                input.value = phase === 'pack' ? printing.packName : 'DEMO01';
-                for (const button of content.querySelectorAll('button')) enable(button);
-                if (phase === 'pack') {
-                    const detail = content.querySelector('.registration-lookup__pack-detail');
-                    detail.hidden = detail.parentElement.hidden = false;
-                    detail.querySelector('dd').textContent = tourMsg`한국`;
-                    detail.querySelector('dd:last-child span:last-child').textContent = YgoI18n.cardCount(printing.reportedCardCount);
-                    if (mobile) {
-                        input.hidden = true;
-                        const trigger = form.querySelector('[data-pack-trigger]') || form.querySelector('.registration-lookup__pack-trigger');
-                        trigger.hidden = false;
-                        trigger.textContent = input.value;
-                    }
-                } else content.querySelector('.registration-lookup__status').textContent = deck.name;
-            }
-            return mobile ? viewport : pane;
-        };
+        for (const id of ['manage-location-wrapper','manage-common-footer','stock-popup','stock-backdrop',
+            'location-actions','location-actions-backdrop','location-edit-sheet','location-edit-backdrop',
+            'location-input-overlay','location-move-preview','manage-location-dialog']) replace('#'+id);
+        return ManagementLocations.preview({undo, backend:{
+            inventoryState:{revision:'1',generation:'1'},
+            getInventoryLocations:() => places,
+            getLocationRows:() => rows,
+            inventoryArtworkInfo:artwork
+        }});
     }
     if (['add','move','discard'].includes(page)) {
         const list = replace(getOnboardingTarget('container'),false);
@@ -464,27 +187,25 @@ function mountOnboardingPage(page, undo, example) {
             loc:page==='add'?binder.name:deck.name,to:page==='add'?deck.name:binder.name,qty:page==='add'?2:1};
         if (page === 'add') {
             const auto = replace('#manage-auto-loc-container');
-            find('#auto-location-input').value = data.loc;
-            syncFieldLabels(auto);
-            find('#wrap-auto-loc').classList.add('has-value','active-highlight');
+            const input = find('#auto-location-input');
+            input.value = data.loc;
+            auto.querySelector('.desktop-field-display')?.remove();
+            bindDesktopFieldDisplay(input);
+            handleAutoLocInput(input);
+            find('#wrap-auto-loc').classList.add('active-highlight');
             const trigger = find('#auto-location-trigger');
             if (trigger) updateMobileAutoLocationButton(find('#auto-location-input'),trigger);
         }
-        for (let i=0;i<(page==='add'?2:1);i++) {
-            const sample = i ? {...data,loc:data.to,qty:1} : data;
-            list.insertAdjacentHTML('beforeend',mobile ? getMobileCardHtml(i,i+1,sample) : getDesktopCardHtml(page,i,i+1));
-            const card = list.lastElementChild;
-            for (const [key,value] of Object.entries({name:sample.name,no:sample.cardNo,illust:sample.illustration,
-                rare:sample.rarity,loc:sample.loc,to:sample.to,qty:sample.qty})) {
-                const input = card.querySelector('[data-field="'+key+'"]');
-                if (!input) continue;
-                input.value = value;
-                if (input.matches('button')) bindDesktopCardChoice(input);
-                else if (!mobile) bindDesktopFieldDisplay(input);
-                input.closest('.custom-select-wrapper')?.classList.remove('no-option');
-            }
-        }
-        const card = list.firstElementChild;
+        const append = mobile ? mobileAddEntry : desktopAddEntry;
+        const reindex = mobile ? reindexMobileCards : reindexDesktopCards;
+        const options = {animateEntrance:false, preview:{
+            locations:places.map(place=>place.name),
+            illustrations:[example.card.variants[0].sourceCiid],
+            rarities:[data.rarity],
+            linkData:{id:example.card.cid}
+        }};
+        const card = append(page, data, options);
+        const copy = page === 'add' ? append(page, {...data,loc:data.to,qty:1}, options) : null;
         const result = replace('#'+page+'-result-modal');
         result.classList.add('onboarding-panel','onboarding-center','open');
         result.style.cssText = '';
@@ -492,30 +213,29 @@ function mountOnboardingPage(page, undo, example) {
             formatIllustration:IllustrationImages.label,formatRarity:getLocalizedRarity
         });
         AppManagementResults.setView(result,'summary');
-        const lookupView = page === 'add' ? registrationExamples() : null;
+        const lookupView = page === 'add' ? RegistrationLookup.preview({
+            mobile, replace, undo, photo:example.photo, printing:example.card.printings[0], deck
+        }) : null;
         if (sheet) {
-            find('#sheet-card-progress').textContent = '1 / 1';
-            find('#sheet-prev-btn').disabled = true;
-            find('#sheet-prev-btn').classList.add('disabled');
-            find('#sheet-next-btn i').textContent = 'add';
-            find('#sheet-next-btn').setAttribute('aria-label',tourMsg`입력란 추가`);
-            const fields = card.querySelector('.mobile-card-fields');
-            fields.hidden = false;
-            find('#sheet-fields-container').replaceChildren(fields);
-            syncFieldLabels(sheet);
+            const container = find('#sheet-fields-container');
+            container.replaceChildren();
+            renderEntrySheet(card, container, 0, 1, true);
         }
         return (phase,target) => {
             if (sheet) sheet.hidden = phase !== 'fields';
             result.hidden = phase !== 'result';
             const lookupPanel = lookupView?.(phase);
-            if (page==='add') {
-                const copied = phase === 'copy';
-                list.lastElementChild.hidden = !copied;
-                card.querySelector('.btn-card-action.delete')?.classList.toggle('ui-control--disabled',!copied);
-                card.querySelector('.btn-card-action.delete')?.classList.toggle('color-disabled',!copied);
+            if (copy && copy.isConnected !== (phase === 'copy')) {
+                if (phase === 'copy') list.append(copy);
+                else copy.remove();
+                reindex(list);
             }
             if (!result.hidden) return result;
-            if (target === '@lookup') return lookupPanel;
+            if (target === '@lookup') {
+                if (phase === 'regions') return lookupPanel.querySelector('.photo-preview');
+                if (phase === 'photo') return lookupPanel.querySelector('.photo-candidate-content');
+                return lookupPanel;
+            }
             if (target === '@new') return list.parentElement.querySelector('.manage-add-row-label').closest('button');
             if (target === '@card') return card;
             if (target === '@actions') return card.querySelector('.card-actions');
@@ -535,40 +255,25 @@ function mountOnboardingPage(page, undo, example) {
     if (page === 'inventory') {
         replace('#inventory-mode-forms');
         replace('#app-page-inventory .ui-segment');
-        find('#inv-total-cards').textContent = YgoI18n.number(total);
-        find('#inv-kind-cards').textContent = YgoI18n.number(kinds);
-        renderDashboardStatList('inv-location-stats',places.map(p=>[p.name,p.kinds]));
-        renderDashboardStatList('inv-rarity-stats',[...rarities].sort(([a],[b])=>compareRarity(b,a)));
+        renderDashboardStats(total, kinds, places.map(p=>[p.name,p.kinds]),
+            [...rarities].sort(([a],[b])=>compareRarity(b,a)));
         find('#grid-status-area').hidden = true;
-        const grid = {allData:rows, displayLimit:rows.length};
+        const grid = {...createInventoryGridState(), allData:rows, cardLabel:row=>row[0]};
         const filter = panel(mobile ? '#mobile-grid-filter-sheet' : '#inventory-filter-popup');
-        filter.replaceChildren();
-        const header = document.createElement('header');
-        header.className = 'ui-overlay__header';
-        header.innerHTML = '<h2 class="color-text-000">' + tourMsg`카드 이름` + '</h2><div class="ui-overlay__header"><button class="ui-button ui-button--text color-text-001"><i class="material-icons">refresh</i></button><button class="ui-button ui-button--text color-text-001"><i class="material-icons">close</i></button></div>';
-        header.lastElementChild.prepend(FilterEditor.sortButton('desc',()=>{}));
-        const body = document.createElement('div');
-        body.className = 'ui-overlay__body';
-        body.innerHTML = '<div class="catalog-filter-editor__body"></div>';
-        const footer = document.createElement('footer');
-        footer.className = 'ui-overlay__footer';
-        footer.innerHTML = '<button class="ui-button color-theme shape-capsule">' + tourMsg`적용` + '</button>';
-        filter.append(header,body,footer);
-        const options = binder.entries.map(([name])=>({label:name,value:name}));
-        FilterEditor.render({form:body.firstElementChild,key:'name',definition:{label:tourMsg`카드 이름`,options},
-            drafts:{name:[blueEyes[0][0]]},mobile,scope:'inventory',sort:'desc',errorId:filter.id});
+        renderInventoryFilter(0, null, {...grid, filters:{0:new Set([blueEyes[0][0]])}, sort:{colIndex:0,dir:'desc'}});
         return (phase,target) => {
             filter.hidden = phase !== 'filter';
             const list = Boolean(phase);
             find(list?'#inv-mode-list':'#inv-mode-dashboard').checked = true;
             setModePanelActive(find('#form-inventory-dashboard'),!list);
             setModePanelActive(find('#form-inventory-list'),list);
-            grid.sort = {colIndex:0, dir:['sorted','filter','filtered'].includes(phase) ? 'desc' : ''};
+            grid.sort = ['sorted','filter','filtered'].includes(phase) ? {colIndex:0,dir:'desc'} : createInventoryGridState().sort;
             grid.filters = phase==='filtered' ? {0:new Set([blueEyes[0][0]])} : {};
             applyGridFiltersAndSort(grid);
             updateGridHeaderUI(grid);
             renderInventoryBatch(true,grid);
-            if (target === '@rows') return [...find('#inventory-grid-body').rows].slice(0,2);
+            if (target === '@rows') return [...find('#inventory-grid-body').rows]
+                .filter(row=>row.cells[1].textContent===blueEyes[0][1]);
             if (!filter.hidden) return filter;
         };
     }
@@ -578,8 +283,7 @@ function mountOnboardingPage(page, undo, example) {
             find('#home-unauth-content').hidden = true;
             find('#home-auth-content').hidden = false;
         } else replace('#home-auth-content .ui-stat-grid');
-        find('#total-cards').textContent = String(total);
-        find('#kind-cards').textContent = String(kinds);
+        renderHomeTotals(total, kinds);
         const input = replace('#card-search');
         input.value = tourMsg`푸른 눈`;
         let wrapper, dropdown, mobileSearch;
@@ -594,10 +298,9 @@ function mountOnboardingPage(page, undo, example) {
                     wrapper = replace('#search-wrapper');
                     dropdown = find('#custom-dropdown');
                 }
-                const option = document.createElement('li');
-                option.className = 'text-suggest color-type004';
-                option.innerHTML = '<span class="color-text-theme"><span class="text-match color-text-000">' + tourMsg`푸른 눈` + '</span>' + tourMsg`의 백룡` + '</span>';
-                dropdown.replaceChildren(option);
+                renderCatalogDropdown(dropdown, input.value, mobile, [{
+                    val:example.card.name, type:'name', cid:example.card.cid, isOwned:true, cardType:example.card.type
+                }], {standalone:true});
             }
             if (dropdown) {
                 const open = phase === 'suggest';
@@ -615,55 +318,36 @@ function mountOnboardingPage(page, undo, example) {
     if (page === 'search') {
         // 진행 중인 검색의 원래 결과 영역은 그대로 유지한다.
         const original = find('#result-area');
-        const mount = document.createElement('section');
-        mount.className = 'search-results';
-        mount.inert = true;
-        original.after(mount);
+        const area = original.cloneNode(false);
+        area.removeAttribute('id');
+        area.inert = true;
+        area.classList.remove('is-transitioning');
+        const mount = SearchNavigation.createPane('broad');
+        const detailPane = SearchNavigation.createPane('target');
+        area.append(mount);
+        original.after(area);
         original.classList.add('onboarding-original');
-        undo.push(()=>{ mount.remove(); original.classList.remove('onboarding-original'); });
+        undo.push(()=>{ area.remove(); original.classList.remove('onboarding-original'); });
         const query = tourMsg`푸른 눈`;
         replace('#card-search').value = query;
-        const state = {query, items:binder.entries.filter(row=>row[0].includes(query))
-            .map(r=>({name:r[0],number:r[1],cid:r[6]}))};
-        ensureCatalogFilterState(state);
-        const view = buildCatalogView(state,mount);
-        view.total.textContent = tourMsg`총 ${state.items.length}장`;
-        view.sizeLabel.textContent = tourMsg`20개씩 보기`;
-        view.pager.hidden = view.empty.hidden = true;
-        updateCatalogChips(state,view);
-        updateCatalogRows(state,view,state.items,rows);
-        const detail = document.createElement('article');
-        detail.className = 'search-card color-surface-001 shape-rounded002 shadow-medium';
-        detail.innerHTML = '<header class="search-card__name"><h2 class="search-card__title color-text-000"></h2></header><div class="search-card__info border-basic shape-rounded002"><table class="search-card__table search-card__table--monster color-text-000"></table></div>';
-        detail.querySelector('h2').textContent = example.card.name;
-        const table = detail.querySelector('table');
-        for (const stats of [[[tourMsg`속성`,tourMsg`빛`],[tourMsg`종족`,tourMsg`드래곤족`],[tourMsg`레벨`,'★ 8']],
-            [[tourMsg`공격력`,'3000'],[tourMsg`수비력`,'2500'],[tourMsg`펜듈럼`,'-']]]) {
-            const row = table.insertRow();
-            for (const [label,value] of stats) {
-                const th = document.createElement('th');
-                th.className = 'search-card__label color-surface-002 color-text-000 border-basic';
-                th.textContent = label;
-                row.append(th);
-                const td = row.insertCell();
-                td.className = 'search-card__value color-surface-001 color-text-001 border-basic';
-                td.textContent = value;
-            }
-        }
-        mount.append(detail);
-        SearchIllustrations.mount(detail,example.card.cid,null,{...artwork,ciid:source.ciid});
-        const info = document.createElement('section');
-        info.className = 'target-inventory-section';
-        mount.append(info);
-        const entry = owned(info,blueEyes);
+        const meta = AppBackend.cardMetadata(example.card);
+        const state = {query, items:[{name:example.card.name, cid:example.card.cid, nameMatch:true, metadata:meta}]};
+        const view = renderCatalogResults(state,mount,rows);
+        const {tempBox:detail, bottomSec:info, owned, renderCardDetails} = buildSearchDetail({
+            targetArea:detailPane, targetSequence:'demo', targetCardName:example.card.name,
+            targetCid:example.card.cid, targetRows:blueEyes, artwork:artwork(example.card.cid)
+        });
+        renderCardDetails(meta);
+        detail.querySelector('.search-card__name').prepend(SearchNavigation.createBack());
+        const entry = owned.entries.values().next().value;
+        undo.push(() => OwnedCards.dispose(info));
         return (phase,target) => {
-            info.hidden = phase !== 'owned';
-            detail.hidden = !phase;
-            view.root.hidden = Boolean(phase);
+            const pane = phase ? detailPane : mount;
+            if (area.firstElementChild !== pane) area.replaceChildren(pane);
             const toggle = detail.querySelector('.search-art-toggle');
             if ((phase === 'art') !== (toggle.getAttribute('aria-pressed') === 'true')) toggle.click();
-            if (entry.open !== !info.hidden) entry.button.click();
-            if (target) return mount.querySelector(target);
+            if (entry.open !== (phase === 'owned')) entry.button.click();
+            if (target) return (phase ? detailPane : view.root).querySelector(target);
         };
     }
     return () => {};
@@ -964,6 +648,10 @@ const OnboardingManager = (() => {
             observer?.observe(target);
             if (pairedField) observer?.observe(pairedField);
             observer?.observe(tooltip);
+            if (phase === 'regions' || phase === 'photo') {
+                const body = target.closest('.photo-search-sheet-content');
+                if (body) body.scrollTop = phase === 'regions' ? 0 : body.scrollHeight;
+            }
             if (!target.closest('.onboarding-panel.ui-overlay--popup')) {
                 target.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
             }
@@ -1040,10 +728,13 @@ const OnboardingManager = (() => {
             const request = {owner:userId()};
             pending = request;
             try {
-                const {createDemo} = await import('/demo/session.js');
+                const {createDemo, registrationPhoto} = await import('/demo/session.js');
                 const demo = await createDemo({ tour: true });
+                const photo = page === 'add' ? await registrationPhoto(UIStore.currentRegion) : null;
                 if (pending !== request || request.owner !== userId()) return;
+
                 sample = onboardingExample(demo.request('bootstrap'));
+                sample.photo = photo;
                 sample.page = page;
                 sample.lang = document.documentElement.lang;
                 sample.cards = demo.cards;

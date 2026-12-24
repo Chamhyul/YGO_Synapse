@@ -89,9 +89,12 @@ test('홈의 원본 입력 노드와 요약을 데모에서 분리하고 종료�
  for(const key of ['#home-auth-content .ui-stat-grid','#total-cards','#kind-cards','#card-search'])nodes.set(key,node(key,'작성 중'));
  const input=nodes.get('#card-search'),summary=nodes.get('#home-auth-content .ui-stat-grid');
  f.context.document.querySelector=key=>nodes.get(key);
+ f.context.document.getElementById=id=>nodes.get('#'+id);
+ const script=fs.readFileSync(require.resolve('../public/script.js'),'utf8');
+ vm.runInContext(script.slice(script.indexOf('function renderHomeTotals('),script.indexOf('function updateTotals(')),f.context);
  vm.runInContext('mountOnboardingPage',f.context)('home',undo,{rows:[],total:21,kinds:10,places:[]});
- assert.equal(nodes.get('#total-cards').textContent,'21');
- assert.equal(nodes.get('#kind-cards').textContent,'10');
+ assert.equal(nodes.get('#total-cards').dataset.i18nNumber,'21');
+ assert.equal(nodes.get('#kind-cards').dataset.i18nNumber,'10');
  assert.notEqual(nodes.get('#home-auth-content .ui-stat-grid'),summary);
  assert.equal(nodes.get('#card-search').value,'푸른 눈');
  while(undo.length)undo.pop()();

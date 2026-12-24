@@ -312,8 +312,8 @@ html:not(.is-mobile-device) .catalog-search-summary .help-trigger-icon {
 }
 
 /* 두 화면의 상단 여백을 각 전환 패널 안에 포함한다. */
-#result-area { margin-top: 14px; }
-#result-area .catalog-search-results { padding-top: 16px; }
+.search-results { margin-top: 14px; }
+.search-results .catalog-search-results { padding-top: 16px; }
 
 .catalog-search-summary .help-trigger-btn {
   flex: none;
