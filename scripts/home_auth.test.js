@@ -73,7 +73,7 @@ test('홈 영역이 없어도 로그아웃 상태로 전환한다', () => {
 });
 
 test('홈 수량 갱신은 현행 통계 경로로 보유 수량·종류와 보유 현황을 함께 갱신한다', () => {
-  const start = source.indexOf('function updateTotals() {');
+  const start = source.indexOf('function renderHomeTotals(');
   const end = source.indexOf('\n/**', start);
   assert.ok(start >= 0 && end > start);
   const total = { innerText: '' };
