@@ -157,7 +157,7 @@ html.overlay-scroll-locked { overflow-y: hidden; }
 }
 .ui-overlay--sheet > .ui-overlay__footer > .ui-button--text { margin-inline-end: auto; }
 .ui-overlay__footer > [data-overlay-action="auxiliary"] { margin-inline-end: auto; }
-.ui-overlay__footer .ui-button:not(.ui-button--text),
+.ui-overlay__footer .ui-button:not(.ui-button--text, .manage-registration-action),
 .ui-item-navigation .ui-button:not(.ui-button--text) { padding: 8px 20px; }
 
 /* 동일 너비의 양쪽 슬롯으로 문구 길이와 무관하게 중앙 이동부를 유지한다. */

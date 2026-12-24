@@ -44,10 +44,10 @@ html.is-mobile-device .photo-candidate-layout .photo-preview {
 }
 .photo-card-ui .photo-analysis-actions .ui-button {
     min-height: 36px;
-    padding-inline: 14px;
+    padding-inline: var(--action-padding, 14px);
     white-space: nowrap;
 }
-html.is-mobile-device .photo-card-ui .photo-analysis-actions .ui-button { min-height: 40px; }
+html.is-mobile-device .photo-card-ui .photo-analysis-actions .ui-button:not(.manage-registration-action) { min-height: 40px; }
 .photo-card-ui :is(.photo-region-thumb, .photo-region-add, .photo-region-thumb-remove).color-surface-001 {
     background-color: var(--color-bg);
     border-color: var(--border-000);

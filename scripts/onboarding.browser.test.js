@@ -338,6 +338,22 @@ for (const mobile of [false, true]) {
     });
 }
 
+test('등록 확장 영역을 전환하는 동안 등록 버튼을 숨기고 접으면 복원한다', async browser => {
+    const page = await browser.newPage({viewport:{width:1280,height:800}});
+    await openDemo(page);
+    await page.evaluate(()=>switchToMode('add',true));
+    const submit = page.locator('#manage-primary-btn');
+    await submit.waitFor();
+    const buttons = page.locator('.desktop-cards-wrapper .manage-registration-options > button');
+    for (let i=0; i<3; i++) {
+        await buttons.nth(i).click();
+        assert.equal(await submit.isVisible(),false);
+        assert.equal(await page.locator('#manage-common-footer [data-help-mode]').isVisible(),true);
+    }
+    await buttons.last().click();
+    await submit.waitFor();
+});
+
 for (const mobile of [false,true]) {
     test((mobile?'모바일':'PC')+' 사용법은 실제 사진·조회·상세 화면에 데모만 표시하고 역순으로 복원한다', async browser => {
         const page = await browser.newPage(mobile ? require('playwright').devices['iPhone 13'] : {viewport:{width:1280,height:800}});
@@ -391,6 +407,15 @@ for (const mobile of [false,true]) {
                         await wait(150);
                         const panel = mobile ? q('.ui-overlay.active:not([hidden]) .onboarding-panel') : q('[data-onboarding-sample] [data-registration-pane]');
                         check(panel?.offsetWidth,phase+' 패널');
+                        const action = panel.querySelector('[data-analyze],[data-finish],[data-lookup-add]');
+                        const style = getComputedStyle(action);
+                        const primary = getComputedStyle(q('#manage-primary-btn'));
+                        for (const prop of ['height','paddingInline','fontSize','fontWeight','lineHeight','borderRadius']) {
+                            check(style[prop]===primary[prop],phase+' 등록 버튼과 '+prop+' 일치');
+                        }
+                        check(style.letterSpacing===primary.letterSpacing,phase+' 버튼 자간');
+                        check(getComputedStyle(action.querySelector('span')).marginInlineEnd===getComputedStyle(q('#manage-primary-btn span')).marginInlineEnd,phase+' 끝 자간 보정');
+                        if (phase==='regions') check(action.textContent==='분석','사진 등록 분석 문구');
                         if (phase==='regions' || phase==='photo') {
                             const regions = phase==='regions';
                             check(panel.querySelector('.photo-preview img').naturalWidth===700,'사진 원본');

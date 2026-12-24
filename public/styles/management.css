@@ -115,6 +115,11 @@ html.is-mobile-device .manage-workspace > .manage-top-controls {
   flex-shrink: 0;
 }
 
+/* 등록 부가 기능을 펼친 동안에는 해당 패널에서 작업을 마친다. */
+.manage-workspace:has(#general-mode-wrapper:not([inert]) .manage-registration-add.is-expanded) #manage-entry-actions {
+    display: none;
+}
+
 .manage-footer__primary,
 #stock-popup.ui-overlay--popup #stock-confirm {
     height: 36px;
@@ -126,6 +131,7 @@ html.is-mobile-device .manage-workspace > .manage-top-controls {
 }
 
 #manage-primary-btn,
+.manage-registration-action,
 #stock-popup.ui-overlay--popup #stock-confirm {
     --action-spacing: 2.5px;
     --action-padding: 20px;
@@ -135,6 +141,7 @@ html.is-mobile-device .manage-workspace > .manage-top-controls {
 
 /* 마지막 글자 뒤의 자간만 상쇄하고 버튼의 포커스 선과 클릭 영역은 유지한다. */
 #manage-primary-btn > span,
+.manage-registration-action > span,
 #stock-popup.ui-overlay--popup #stock-confirm > span {
     margin-inline-end: calc(-1 * var(--action-spacing));
     pointer-events: none;

@@ -216,6 +216,9 @@
         for (const button of footer?.querySelectorAll('.photo-analysis-action-button') ?? []) {
             button.classList.remove('photo-analysis-action-button');
             button.classList.add('ui-button', 'color-theme', 'shape-capsule', 'ui-control--disabled', 'color-disabled');
+            if (host.id === 'photo-registration-root' || host.closest('.photo-registration-sheet')) {
+                button.classList.add('manage-footer__primary', 'manage-registration-action');
+            }
         }
         for (const button of footer?.querySelectorAll('.btn-flat') ?? []) {
             button.classList.remove('btn-flat');
@@ -231,8 +234,12 @@
             message.textContent = msg`카드 후보를 불러오지 못했습니다.`;
             footer.prepend(message);
         }
-        const finish = footer?.querySelector('[data-finish]');
-        if (finish) finish.textContent = msg`추가`;
+        const action = footer?.querySelector('.manage-registration-action');
+        if (action) {
+            const label = document.createElement('span');
+            label.textContent = action.hasAttribute('data-finish') ? msg`추가` : action.textContent;
+            action.replaceChildren(label);
+        }
         const options = host.querySelector('.photo-candidate-content .photo-editor-content');
         const stopCandidateLayout = options ? bindCandidateLayout(options, mobile) : null;
         const stopBackdrop = mountBackdrop(host, previous);
