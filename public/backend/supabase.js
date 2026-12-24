@@ -2412,6 +2412,7 @@ root.AppBackend = Object.freeze({
   notices: true,
   get photoOcrDiagnostics(){return !portfolioDemo && !productionHost && location.port==='5005' && client.state.localInventory===true;},
   get photoRegistration(){return !portfolioDemo && client.state.auth==='firebase';},
+  get samplePhotoRegistration(){return portfolioDemo && client.state.auth==='demo';},
   get guestOnboardingTransfer(){return !portfolioDemo && client.state.auth==='firebase';},
   get advertising(){return productionHost && client.state.auth==='firebase';},
   get accountLinking(){return productionHost && client.state.auth==='firebase';},

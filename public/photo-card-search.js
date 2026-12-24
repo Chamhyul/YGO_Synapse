@@ -665,6 +665,13 @@
         owner.busy = true; render();
         try {
             const regions = sortRegionsReadingOrder(owner.regions);
+            if (owner.samplePhoto) {
+                await new Promise(resolve => setTimeout(resolve, 1300));
+                if (!isCurrent()) return;
+                owner.regions = regions;
+                applySampleMatches(owner);
+                return;
+            }
             owner.diagnostics = startDiagnostics(owner, regions);
             const controller = new AbortController();
             owner.ocrController = controller;
@@ -950,6 +957,7 @@
     }
 
     function returnToRegionSetup() {
+        if (state.samplePhoto) state.phase = 'selecting';
         state.diagnostics = null;
         state.suggestionController?.abort();
         state.regions.forEach(region => Object.assign(region, {
@@ -1107,7 +1115,9 @@
         const ui = root.PhotoCardUI;
         const mobileLayout = document.documentElement.classList.contains('is-mobile-device');
         const previous = ui?.beforeRender(host);
-        const onFile = file => void readFile(file).catch(error => showToast(error.message, 'toast-error'));
+        const sampleRegistration = view.purpose === 'register' && root.AppBackend?.capabilities?.samplePhotoRegistration;
+        const onFile = sampleRegistration ? null
+            : file => void readFile(file).catch(error => showToast(error.message, 'toast-error'));
         const applyPresentation = () => {
             if (ui) ui.afterRender(host, previous, { mobile: mobileLayout, failed: view.analysisFailed, busy: view.busy, onFile });
             else syncDesktopPanelHeight();
@@ -1125,12 +1135,12 @@
                     <i class="material-icons" aria-hidden="true">add_photo_alternate</i>
                     <strong>${msg`카드가 보이는 사진을 추가하세요`}</strong>
                     <span>${msg`한 장에서 여러 카드를 인식할 수 있습니다.`}</span>
-                    <button type="button" class="ui-button color-theme shape-capsule">${msg`이미지 업로드`}</button>
-                    <input type="file" accept="image/*" data-photo-file hidden>
+                    <button type="button" class="ui-button color-theme shape-capsule">${sampleRegistration ? msg`예시 불러오기` : msg`이미지 업로드`}</button>
+                    ${sampleRegistration ? '' : '<input type="file" accept="image/*" data-photo-file hidden>'}
                 </div>`;
             const input = host.querySelector('[data-photo-file]');
-            host.querySelector('button').onclick = () => input.click();
-            input.onchange = () => {
+            host.querySelector('button').onclick = sampleRegistration ? () => void loadSamplePhoto(view) : () => input.click();
+            if (input) input.onchange = () => {
                 const file = input.files[0];
                 if (file) onFile(file);
             };
@@ -1139,7 +1149,7 @@
             return;
         }
         const selected = view.regions.find(region => region.id === view.selectedId) || view.regions[0];
-        const regionSetupPhase = readOnly ? !selected?.selected : !view.regions.some(region => region.searchCrops?.length);
+        const regionSetupPhase = view.samplePhoto ? view.phase === 'selecting' : !view.regions.some(region => region.searchCrops?.length);
         if (regionSetupPhase) {
             const editing = view.viewMode === 'edit' && Boolean(view.regions.find(region => region.id === view.selectedId));
             const thumbnails = view.regions.map((region, index) => `<div class="photo-region-thumb-item${region.id === view.selectedId ? ' selected' : ''}"><button type="button" class="photo-region-thumb" data-edit-region="${region.id}" aria-label="${msg`${index + 1}번 영역 편집`}"><img src="${regionThumbnail(region, view)}" alt=""></button><button type="button" class="photo-region-thumb-remove" data-remove-region-id="${region.id}" aria-label="${msg`${index + 1}번 영역 제거`}"><i class="material-icons">close</i></button></div>`).join('');
@@ -1227,7 +1237,7 @@
         host.querySelectorAll('.photo-candidate-image[data-cid]').forEach(holder => {
             const { artworkKey, url } = visibleCandidates[Number(holder.closest('[data-candidate]').dataset.candidate)];
             const options = { artworkKey, photoRegistration: !isSearch };
-            const image = readOnly ? Promise.resolve({url}) :
+            const image = view.samplePhoto ? Promise.resolve({url}) :
                 root.IllustrationImages?.preload(holder.dataset.cid, holder.dataset.ciid || 1, options);
             image?.then(result => {
                 if (!result.url || !holder.isConnected) return;
@@ -1294,7 +1304,7 @@
             return false;
         }
         if (root.checkAuthBeforeAction?.() !== true) return false;
-        if (!root.AppBackend?.capabilities?.photoRegistration) {
+        if (!root.AppBackend?.capabilities?.photoRegistration && !root.AppBackend?.capabilities?.samplePhotoRegistration) {
             root.showToast?.(msg`사진 등록은 로그인 후 이용할 수 있습니다.`, 'toast-warn');
             return false;
         }
@@ -1325,6 +1335,7 @@
         state.suggestionController?.abort();
         state.diagnostics = null;
         state.revision++; state.image = null; state.pixels = null; state.file = null;
+        state.samplePhoto = null;
         state.regions = []; state.busy = false; state.phase = 'upload'; state.analysisFailed = false;
         state.viewMode = 'all'; state.editDraft = null; state.editDirty = false; state.searchUiSuspended = false;
         if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
@@ -1491,22 +1502,62 @@
         return sheet;
     }
 
-    // 인식 결과는 제공받은 예시만 사용한다. 실제 사진 세션, 워커, OCR을 실행하지 않는다.
+    async function loadSamplePhoto(view) {
+        if (state !== view || !registrationActive(view) || view.phase !== 'upload') return;
+        const revision = ++view.revision;
+        const current = () => view.revision === revision && registrationActive(view);
+        view.phase = 'detecting';
+        render();
+        try {
+            const {registrationPhoto} = await import('/demo/session.js');
+            const [photo] = await Promise.all([
+                registrationPhoto(UIStore.currentRegion),
+                new Promise(resolve => setTimeout(resolve, 850)),
+            ]);
+            if (!current()) return;
+            setSamplePhoto(view, photo, false);
+            if (state === view) render();
+        } catch {
+            if (!current()) return;
+            closeRegistrationSheet();
+            root.showToast?.(msg`사진을 열 수 없습니다.`, 'toast-error');
+        }
+    }
+
+    // 온보딩과 체험 등록 모두 저장된 검출·분류 결과를 사용한다.
+    function setSamplePhoto(view, photo, review) {
+        view.samplePhoto = photo;
+        view.phase = 'selecting';
+        view.image = photo.image;
+        view.objectUrl = photo.image.src;
+        view.selectedId = null;
+        view.regions = photo.regions.map(({candidates, ...box}) => makeRegion(box, 'auto', view));
+        if (review) applySampleMatches(view);
+    }
+
+    function applySampleMatches(view) {
+        // 사용자가 편집한 영역은 가장 많이 겹치는 카드에 연결하고 빈 영역은 직접 입력으로 둔다.
+        const photo = view.samplePhoto;
+        view.phase = 'review';
+        for (const region of view.regions) {
+            let overlap = 0;
+            region.candidates = [];
+            for (const sample of photo.regions) {
+                const score = iou(region, sample);
+                if (score <= overlap) continue;
+                overlap = score;
+                region.candidates = sample.candidates;
+            }
+            region.selected = region.candidates.length ? candidateSelection(region, 0) : null;
+            region.status = region.selected ? 'matched' : 'manual';
+        }
+        view.selectedId ||= (view.regions.find(r => r.selected?.cid === photo.selectedCid) || view.regions[0])?.id;
+    }
+
     function renderRegistrationPreview(host, photo, review) {
         const view = createState('register');
         view.root = host;
-        view.image = photo.image;
-        view.objectUrl = photo.image.src;
-        view.regions = photo.regions.map(({candidates, ...box}) => {
-            const region = makeRegion(box, 'auto', view);
-            if (review) {
-                region.candidates = candidates;
-                region.selected = candidates.find(c => c.cid === photo.selectedCid) || candidates[0];
-                region.status = 'matched';
-            }
-            return region;
-        });
-        if (review) view.selectedId = view.regions.find(r => r.selected.cid === photo.selectedCid).id;
+        setSamplePhoto(view, photo, review);
         renderPicker(view, true);
     }
 

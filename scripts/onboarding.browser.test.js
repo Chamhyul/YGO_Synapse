@@ -424,3 +424,63 @@ for (const mobile of [false,true]) {
         assert.deepEqual(unexpected,[]);
     });
 }
+
+for (const mobile of [false, true]) test(`데모 사진 등록은 두 카드의 실제 후보를 따로 선택하고 목록에 추가한다 (${mobile?'모바일':'PC'})`, async browser => {
+    const page = await browser.newPage(mobile ? require('playwright').devices['iPhone 13'] : {viewport:{width:1440,height:900}});
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await openDemo(page);
+    const unexpected = [];
+    await page.route('**/api/v2/**', route => {
+        const request = route.request();
+        const path = new URL(request.url()).pathname;
+        if (path === '/api/v2/artwork-urls') return route.fulfill({json:{
+            validFor:300, urls:request.postDataJSON().paths.map(value=>value+'?expires=123')
+        }});
+        if (path.startsWith('/api/v2/artwork-sources/')) return route.fulfill({
+            contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>'
+        });
+        unexpected.push(path);
+        return route.abort();
+    });
+    await page.evaluate(()=>switchToMode('add',true));
+    const open = page.locator(mobile ? '[onclick="openPhotoRegistration()"]' : '[onclick*="openInline(\'photo\'"]');
+    await open.click();
+    const upload = page.getByRole('button', {name:'예시 불러오기',exact:true});
+    assert.equal(await page.locator('.photo-upload-panel [data-photo-file]').count(),0);
+    await upload.click();
+    await page.locator('.photo-detection-loading').waitFor();
+    await page.locator('[data-replace]').click();
+    await upload.click();
+    await page.locator('[data-analyze]').waitFor();
+    assert.equal(await page.locator('[data-region-id]').count(),2);
+    const choices = () => page.locator('.photo-candidate-image[data-cid]').evaluateAll(items=>items.map(i=>i.dataset.cid));
+    const selected = () => page.locator('.photo-candidate.selected [data-cid]').getAttribute('data-cid');
+    await page.locator('[data-analyze]').click();
+    await page.locator('.photo-detection-loading').waitFor();
+    await page.locator('[data-candidate="0"]').waitFor();
+    assert.deepEqual(await choices(),['4007','7734','12998']);
+    assert.equal(await selected(),'4007');
+    await page.locator('[data-region-previous]:visible').first().click();
+    assert.deepEqual(await choices(),['4041','14554','9010']);
+    await page.locator('[data-candidate="1"]').click();
+    assert.equal(await selected(),'14554');
+    await page.locator('[data-region-next]:visible').first().click();
+    assert.equal(await selected(),'4007');
+    await page.locator('[data-region-previous]:visible').first().click();
+    assert.equal(await selected(),'14554');
+    await page.locator('[data-candidate="0"]').click();
+    assert.equal(await selected(),'4041');
+    await page.locator('[data-previous]').click();
+    await page.locator('[data-edit-region]').first().click();
+    await page.locator('[data-analyze]').click();
+    await page.locator('[data-candidate="0"]').waitFor();
+    assert.equal(await selected(),'4041');
+    assert.deepEqual(unexpected,[]);
+    await page.locator('[data-finish]').click();
+    const list = mobile ? '#mobile-cards-list-general' : '#desktop-cards-list-general';
+    await page.waitForFunction(list=>document.querySelectorAll(list+' [data-field="name"]').length>=2,list);
+    assert.deepEqual(await page.locator(list+' [data-field="name"]').evaluateAll(items=>items.map(i=>i.value)),['블랙 매지션','푸른 눈의 백룡']);
+    assert.deepEqual(errors,[]);
+});

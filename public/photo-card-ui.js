@@ -196,11 +196,12 @@
     function afterRender(host, previous, { mobile, failed, busy, onFile }) {
         const upload = host.querySelector('.photo-upload-panel');
         if (upload && !mobile) {
-            upload.querySelector('strong + span').textContent = msg`이미지를 이곳에 놓거나 파일을 선택하세요.`;
+            if (onFile) upload.querySelector('strong + span').textContent = msg`이미지를 이곳에 놓거나 파일을 선택하세요.`;
             for (const type of ['dragover', 'dragleave', 'drop']) {
                 upload.addEventListener(type, event => {
                     if (type === 'dragleave' && upload.contains(event.relatedTarget)) return;
                     event.preventDefault();
+                    if (!onFile) return;
                     upload.classList.toggle('photo-ui-dragging', type === 'dragover');
                     if (type === 'drop' && event.dataTransfer.files[0]) onFile(event.dataTransfer.files[0]);
                 });
