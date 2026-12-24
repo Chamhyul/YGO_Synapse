@@ -305,6 +305,8 @@ html.is-mobile-device .photo-card-ui .photo-candidate[data-candidate].selected {
     gap: 6px;
 }
 .photo-ui-desktop-options:not(.photo-ui-candidate-tiles) .photo-candidate {
+    --candidate-ring-inset: -1px;
+    position: relative;
     height: 100%;
     margin: 0;
     background-color: var(--surface-000);
@@ -445,13 +447,14 @@ html.is-mobile-device .photo-card-ui .photo-candidate[data-candidate].selected {
     overflow: hidden;
     background-color: var(--surface-000);
 }
-.photo-ui-candidate-tiles .photo-candidate.selected {
+/* 데스크톱의 1px 테두리까지 포함해 일러스트와 이름 위에 선택선을 그린다. */
+.photo-card-ui .photo-candidate.selected {
     box-shadow: none;
 }
-.photo-ui-candidate-tiles .photo-candidate.selected::after {
+.photo-card-ui .photo-candidate.selected::after {
     content: '';
     position: absolute;
-    inset: 0;
+    inset: var(--candidate-ring-inset, 0);
     z-index: 3;
     border: 2px solid var(--theme-000);
     border-radius: inherit;

@@ -350,7 +350,7 @@ html.is-mobile-device:root #app-page-manage .mobile-info-card .card-title-text:f
   border-color: var(--color-photo-candidate-focus);
   outline-color: var(--color-photo-candidate-focus);
 }
-:root:where(:not([data-pointer-focus])) .mobile-photo-candidate-content .photo-candidate.selected:focus-visible::after {
+:root:where(:not([data-pointer-focus])) .photo-card-ui .photo-candidate.selected:focus-visible::after {
   border-color: var(--color-photo-candidate-focus);
 }
 
