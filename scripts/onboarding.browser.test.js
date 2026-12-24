@@ -462,6 +462,14 @@ for (const mobile of [false, true]) test(`데모 사진 등록은 두 카드의 
     await page.locator('[data-candidate="0"]').waitFor();
     assert.deepEqual(await choices(),['4007','7734','12998']);
     assert.equal(await selected(),'4007');
+    const dimensions = await page.locator('.photo-editor-content').evaluate(panel => {
+        const art = panel.querySelector('[data-candidate] .photo-candidate-image');
+        const pencil = panel.querySelector('.photo-manual-candidate .photo-candidate-image');
+        const size = el => [el.offsetWidth, el.offsetHeight];
+        return {art:size(art), pencil:size(pencil), font:parseFloat(getComputedStyle(pencil.querySelector('i')).fontSize)};
+    });
+    assert.deepEqual(dimensions.pencil, dimensions.art);
+    assert.ok(Math.abs(dimensions.font - Math.min(...dimensions.art)*0.64) < 1);
     await page.locator('[data-region-previous]:visible').first().click();
     assert.deepEqual(await choices(),['4041','14554','9010']);
     await page.locator('[data-candidate="1"]').click();

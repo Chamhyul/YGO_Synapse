@@ -320,13 +320,13 @@ html.is-mobile-device .photo-card-ui .photo-candidate[data-candidate].selected {
     height: 30px;
     grid-template: 100% / 100%;
 }
-#photo-registration-root .photo-ui-desktop-options:not(.photo-ui-candidate-tiles) :is([data-candidate], .photo-ui-manual-result) {
+#photo-registration-root .photo-ui-desktop-options:not(.photo-ui-candidate-tiles) .photo-candidate {
     padding-block: 0;
     padding-inline-start: 0;
     min-height: 48px;
     box-sizing: border-box;
 }
-#photo-registration-root .photo-ui-desktop-options:not(.photo-ui-candidate-tiles) :is([data-candidate], .photo-ui-manual-result) .photo-candidate-image {
+#photo-registration-root .photo-ui-desktop-options:not(.photo-ui-candidate-tiles) .photo-candidate .photo-candidate-image {
     position: relative;
     flex: 0 0 auto;
     width: auto;
@@ -349,12 +349,12 @@ html.is-mobile-device .photo-card-ui .photo-candidate[data-candidate].selected {
     margin: 0;
     text-align: center;
 }
-.photo-ui-desktop-options .photo-manual-candidate .photo-candidate-image {
+.photo-card-ui .photo-manual-candidate .photo-candidate-image {
     container-type: size;
     transition: var(--transition-colors);
 }
-.photo-ui-desktop-options .photo-manual-candidate .photo-candidate-image i {
-    font-size: 64cqh;
+.photo-card-ui .photo-manual-candidate .photo-candidate-image i {
+    font-size: 64cqmin;
 }
 .photo-ui-desktop-options .photo-manual-candidate:not(.selected) {
     color: var(--text-002);
@@ -435,8 +435,10 @@ html.is-mobile-device .photo-card-ui .photo-candidate[data-candidate].selected {
 }
 .photo-ui-candidate-tiles .photo-candidate {
     position: relative;
-    display: block;
-    aspect-ratio: 11 / 14;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    height: 100%;
+    aspect-ratio: auto;
     margin: 0;
     padding: 0;
     border: 0;
@@ -456,36 +458,27 @@ html.is-mobile-device .photo-card-ui .photo-candidate[data-candidate].selected {
     box-sizing: border-box;
     pointer-events: none;
 }
-.photo-ui-candidate-tiles .photo-candidate-image {
+.photo-ui-candidate-tiles .photo-candidate > .photo-candidate-image {
+    grid-area: 1 / 1;
+    align-self: stretch;
+    min-width: 0;
     width: 100%;
-    height: 100%;
+    height: auto;
+    aspect-ratio: 11 / 14;
     min-height: 0;
     border-radius: 10px;
 }
 .photo-ui-candidate-tiles .photo-candidate-image img {
     border-radius: inherit;
 }
-.photo-ui-candidate-tiles :is([data-candidate], .photo-ui-manual-result) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    height: 100%;
-    aspect-ratio: auto;
-}
-.photo-ui-candidate-tiles :is([data-candidate], .photo-ui-manual-result) > .photo-candidate-image {
+.photo-ui-candidate-tiles .photo-manual-candidate > span:last-child {
     grid-area: 1 / 1;
-    align-self: stretch;
+    align-self: end;
+    z-index: 1;
     min-width: 0;
-    height: auto;
-    aspect-ratio: 11 / 14;
-}
-.photo-ui-candidate-tiles .photo-manual-candidate {
-    display: grid;
-    grid-template-rows: minmax(0, 1fr) auto;
-    height: 100%;
-    grid-auto-columns: minmax(0, 1fr);
 }
 .photo-ui-candidate-tiles .photo-manual-candidate .photo-candidate-image i {
-    font-size: 30px;
+    margin-block-end: 28px;
 }
 .photo-ui-candidate-tiles .photo-manual-candidate [data-manual-name] {
     padding-inline: 6px;
