@@ -166,7 +166,7 @@ test('Enter는 현재 입력에서 미리 시작한 정식 요청을 재사용�
     assert.deepEqual(opened, ['42']);
 });
 
-test('입력 변경 시 미리 조회를 취소하고 실패·지역·세션 변경 시 정식 조회를 새로 한다', async t => {
+test('공개 미리 조회는 세션 변경 시 재사용하고 입력·지역 변경 또는 실패 시 다시 조회한다', async t => {
     for (const reason of ['입력 변경', '요청 실패', '지역 변경', '세션 변경']) await t.test(reason, async () => {
         const c = fixture();
         const input = { value: '카드 A' };
@@ -184,8 +184,14 @@ test('입력 변경 시 미리 조회를 취소하고 실패·지역·세션 변
         timers.get(180)();
         if (reason === '입력 변경') { input.value = '카드 B'; c.prepareCatalogSearch(input); }
         if (reason === '지역 변경') c.UIStore.currentRegion = 'ja';
-        if (reason === '세션 변경') c.client.state.firebaseUser = {};
+        if (reason === '세션 변경') Object.assign(c.client.state, { firebaseUser: {}, token: 'synthetic' });
         await c.showCatalogSearch(input.value, 'auto', 1, false);
+        if (reason === '세션 변경') {
+            assert.equal(requests.length, 1);
+            assert.equal(requests[0].options.signal.aborted, false);
+            assert.deepEqual(applied, [1]);
+            return;
+        }
         assert.equal(requests.length, 2);
         assert.equal(requests[0].options.signal.aborted, reason !== '요청 실패');
         assert.equal(requests[1].query, input.value);

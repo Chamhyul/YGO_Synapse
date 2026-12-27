@@ -445,7 +445,7 @@ const client=(()=>{
   const locale = UIStore.currentRegion || 'ko';
   const prepared = readSuggestionCache(suggestionDetails, JSON.stringify([String(cid), locale]));
   if(!cardRequests.has(String(cid)))cardRequests.set(String(cid),(prepared ? Promise.resolve(prepared)
-   : api('cards/'+encodeURIComponent(cid)+'?locale='+locale).then(value=>value.card)).then(card=>{
+   : api('cards/'+encodeURIComponent(cid)+'?locale='+locale,undefined,{includeToken:false}).then(value=>value.card)).then(card=>{
    const cached=cardFor(cid);
    if(cached&&!cached.inventoryOnly)return cached;
    putCard(card);index();return card;
@@ -553,14 +553,15 @@ const client=(()=>{
    if(seedCards.length||ids.length)measureLoginStage('catalog_index',index,'getUserData');
   }finally{signal?.removeEventListener('abort',cancel);}
  }
- async function search(query,{locale=UIStore.currentRegion||'ko',after='0',limit=50,autocomplete=false,field,view,source,signal,updateIndex=true,continuation=false,includeToken=!autocomplete}={}){
+ // 공개 검색과 상세 조회는 초기 인증이 끝나도 진행 중인 응답을 그대로 사용한다.
+ async function search(query,{locale=UIStore.currentRegion||'ko',after='0',limit=50,autocomplete=false,field,view,source,signal,updateIndex=true,continuation=false}={}){
   const params=new URLSearchParams({q:query,locale,after,limit});
   if(autocomplete)params.set('mode','autocomplete');
   if(field)params.set('field',field);
   if(view)params.set('view',view);
   if(source)params.set('source',source);
   if(continuation)params.set('continuation','1');
-  const value=await api('search?'+params,undefined,{includeToken,signal});
+  const value=await api('search?'+params,undefined,{includeToken:false,signal});
   if(updateIndex)rememberSearchResults(value);
   return value;
  }
@@ -740,7 +741,7 @@ const client=(()=>{
   const cards = new Map();
   let after = '0';
   do {
-   const result = await search(value, { locale, after, limit: 100, signal, updateIndex: false, includeToken: false });
+   const result = await search(value, { locale, after, limit: 100, signal, updateIndex: false });
    for (const card of result.cards) {
     const matches = type === 'name' ? card.matchedNames?.includes(value)
      : card.matchedNumbers?.some(code => sameCatalogNumber(code, value));
@@ -1109,7 +1110,9 @@ const client=(()=>{
   }
  }
  async function addCards(rows){
+  const epoch=store.root.session.epoch;
   for(const cid of new Set(rows.map(row=>String(row[6]||'')).filter(Boolean)))if(cardFor(cid)?.projectionOnly)await ensureCard(cid);
+  if(epoch!==store.root.session.epoch)throw Error('서비스 계정이 변경되었습니다.');
   const token=state.token, uid=state.profile?.userId;
   if(!token||!uid)throw Error('로그인 정보를 확인해 주세요.');
   const operationRows=rows.map(row=>{
@@ -1750,8 +1753,8 @@ const CATALOG_SEARCH_PREPARED_TTL_MS = 5000;
 let preparedCatalogSearch;
 
 function matchesPreparedCatalogSearch(entry, query, locale) {
- return entry?.query === query && entry.locale === locale && entry.user === client.state.firebaseUser
-  && entry.token === client.state.token && (!entry.response || Date.now() - entry.startedAt < CATALOG_SEARCH_PREPARED_TTL_MS);
+ return entry?.query === query && entry.locale === locale
+  && (!entry.response || Date.now() - entry.startedAt < CATALOG_SEARCH_PREPARED_TTL_MS);
 }
 
 function startPreparedCatalogSearch(entry, input) {
@@ -1782,7 +1785,7 @@ function prepareCatalogSearch(input, { composing = false, suggestionReady = fals
  preparedCatalogSearch = undefined;
  if (Array.from(query.replace(/\s/g, '')).length < 2) return;
 
- const entry = { query, locale, user: client.state.firebaseUser, token: client.state.token, controller: new AbortController() };
+ const entry = { query, locale, controller: new AbortController() };
  preparedCatalogSearch = entry;
  entry.timer = setTimeout(() => startPreparedCatalogSearch(entry, input), CATALOG_SEARCH_PREPARE_MS);
 }

@@ -35,8 +35,10 @@ function fixture(cardOverrides = {}, sessionToken = null, pathname = '/', hostna
         },
     });
     vm.runInContext(fs.readFileSync(require.resolve('../public/backend/inventory-state.js'), 'utf8'), context);
+    const store = context.YgoInventoryState.create();
+    context.YgoInventoryState = { ...context.YgoInventoryState, create: () => store };
     vm.runInContext(fs.readFileSync(require.resolve('../public/backend/supabase.js'), 'utf8'), context);
-    return { backend: context.AppBackend, context, requests, legacyRequest,
+    return { backend: context.AppBackend, context, requests, legacyRequest, store,
         async loginDemo(environment = {}) {
             const fetch = context.fetch;
             context.fetch = async (url, options) => url === '/api/v2/environment'
@@ -1184,7 +1186,7 @@ test('자동완성 캐시는 최신 64개 성공 응답을 보관하며 실패·
     assert.equal(f.backend.getCachedCardSuggestions('번호0', 'no').length, 0);
 });
 
-test('로그인 중에도 공개 자동완성만 인증 토큰을 생략한다', async () => {
+test('로그인 중에도 공개 자동완성·검색·상세는 인증 토큰을 생략하고 설정은 유지한다', async () => {
     const f = fixture({ matchedNames: ['합성 카드'], matchedNumbers: [] }, 'test-only-session');
     const input = { value: '합성' };
     f.context.document = { activeElement: input, getElementById: () => input };
@@ -1196,8 +1198,39 @@ test('로그인 중에도 공개 자동완성만 인증 토큰을 생략한다',
     await assert.rejects(f.backend.request('updateUserSettings', {}, { settings: { theme: 'dark' } }), { status: 401 });
     const ordinarySearch = f.requests.find(r => r.url.includes('/search?') && !r.url.includes('mode='));
     const preferences = f.requests.find(r => r.url === '/api/v2/preferences');
-    assert.equal(ordinarySearch.options.headers.Authorization, 'Bearer test-only-session');
+    assert.equal(ordinarySearch.options.headers.Authorization, undefined);
+    assert.equal(f.requests.find(r => r.url.includes('/cards/4007?')).options.headers.Authorization, undefined);
     assert.equal(preferences.options.headers.Authorization, 'Bearer test-only-session');
+});
+
+test('초기 세션 정리 중 공개 검색과 상세는 한 번씩 완료하고 설정 응답은 거부한다', async () => {
+    const f = fixture();
+    const fetch = f.context.fetch;
+    f.context.fetch = async (...args) => {
+        const response = await fetch(...args);
+        f.store.clear();
+        return response;
+    };
+    const result = await f.backend.request('searchCardByName', { name: '합성 카드' });
+    assert.equal(result.success, true);
+    assert.deepEqual(f.requests.map(r => r.url.split('?')[0]), ['/api/v2/search', '/api/v2/cards/4007']);
+    await assert.rejects(f.backend.request('updateUserSettings', {}, { settings: { theme: 'dark' } }), /서비스 계정이 변경/);
+});
+
+test('등록용 공개 상세 조회 중 계정이 바뀌면 새 계정에 저장하지 않는다', async () => {
+    const f = inventoryFixture();
+    await f.backend.ready();
+    f.store.root.catalog.cards.set('4007', { cid: '4007', projectionOnly: true, inventoryOnly: true, numberUsage: [] });
+    const fetch = f.context.fetch;
+    f.context.fetch = async (...args) => {
+        const response = await fetch(...args);
+        f.store.clear();
+        f.store.aliases.profile = { userId: 'other' };
+        return response;
+    };
+    const row = ['합성 카드', 'TEST-KR001', '일반', 1, '보관함', '', '4007'];
+    await assert.rejects(f.backend.request('addCards', {}, { rows: [row] }), /서비스 계정이 변경/);
+    assert.deepEqual(f.requests.map(r => r.url.split('?')[0]), ['/api/v2/cards/4007']);
 });
 
 test('공지 조회는 같은 출처 공개 경로를 사용하고 기존 읽음 기록은 비로그인 공간으로만 이관한다',async()=>{
