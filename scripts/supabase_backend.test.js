@@ -1318,3 +1318,43 @@ test('신규 도메인의 이미지 발급은 프록시 차단이 풀린 뒤 한
         assert.equal(calls,success?2:1);
     }
 });
+
+test('운영 개인 API와 문의 알림은 두 토큰을 병렬 준비하고 인증 실패·계정 변경 시 전송하지 않는다',async()=>{
+    const calls=[];
+    const user={getIdToken:async()=> 'synthetic-id'};
+    const auth={currentUser:user};
+    const context=vm.createContext({
+        location:{hostname:'ygo-synapse.web.app',pathname:'/'},sessionStorage:{getItem:()=>null},
+        URLSearchParams,AbortSignal,AbortController,TextEncoder,setTimeout,clearTimeout,
+        firebase:{apps:[{name:'[DEFAULT]'}],appCheck:()=>({}),auth:()=>auth},
+        YgoAuthBootstrap:{appCheckStarted:true},awaitApiPreparation:promise=>promise,
+        getApiAppCheckToken:async()=> 'synthetic-check',
+        fetch:async(url,options)=>{calls.push({url,...options});return {ok:true,json:async()=>({success:true})};},
+    });
+    vm.runInContext(fs.readFileSync(require.resolve('../public/backend/inventory-state.js'),'utf8'),context);
+    const source=fs.readFileSync(require.resolve('../public/backend/supabase.js'),'utf8');
+    vm.runInContext(source.replace('return {inventoryCardLabel,','return {api,inventoryCardLabel,')
+        .replace('let registrationAppCheck;','root.testClient=client;let registrationAppCheck;'),context);
+    const {state,api}=context.testClient;
+    Object.assign(state,{firebaseUser:user,auth:'firebase'});
+    for(const path of ['bootstrap','membership','inquiries/status','migrateFromData?status=1','migrateFromSheet?status=1'])await api(path);
+    for(const path of ['inventory/add-batch','inventory/commands','locations','locations/delete','locations/rename',
+        'locations/move','locations/merge','preferences','profile','migrateFromData?inventoryView=delta','migrateFromSheet?inventoryView=delta','inquiries'])await api(path,{});
+    assert.equal(calls.length,17);
+    for(const {headers} of calls){
+        assert.equal(headers.Authorization,'Bearer synthetic-id');
+        assert.equal(headers['X-Firebase-AppCheck'],'synthetic-check');
+    }
+    context.getApiAppCheckToken=async()=>{throw Error('proof failed');};
+    await assert.rejects(api('profile',{}),/proof failed/);
+    let release,started=false;
+    user.getIdToken=()=>new Promise(resolve=>{release=resolve;});
+    context.getApiAppCheckToken=async()=>{started=true;return 'synthetic-check';};
+    const pending=api('preferences',{});
+    await new Promise(setImmediate);
+    assert.equal(started,true);
+    auth.currentUser=null;
+    release('synthetic-id');
+    await assert.rejects(pending,/계정이 변경/);
+    assert.equal(calls.length,17);
+});

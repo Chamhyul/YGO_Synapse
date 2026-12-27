@@ -431,14 +431,13 @@ function createServer({ config, database, authentication, repository, loadNotice
       // 두 검증을 모두 통과한 요청만 DB에 접근한다.
       const identityDetails = registrationRead && initialLoginRead ? {} : undefined;
       const [uid]=await Promise.all([timed('identity',()=>authentication.verify(req.headers.authorization,identityDetails)),
-        ...(registrationRead || membershipWrite ? [timed('appcheck',()=>authentication.verifyAppCheck(req.headers['x-firebase-appcheck']))] : [])]);
+        timed('appcheck',()=>authentication.verifyAppCheck(req.headers['x-firebase-appcheck']))]);
       // 시험 Firebase는 기동 시 검증한 시험 전용 쓰기 DB를 사용한다.
       if (!membershipWrite && config.mode === 'firebase' && !previewFirebase && req.method === 'POST' && !await database.writesReady()) {
         return json(503,{success:false,code:'CUTOVER_WRITE_UNAVAILABLE'});
       }
       if (inquiry) {
         if (req.method === 'POST' && !inquiry[1]) {
-          await authentication.verifyAppCheck(req.headers['x-firebase-appcheck']);
           await repository.submitInquiry(uid,await readBody(req));
           return json(201,{success:true});
         }
@@ -502,7 +501,6 @@ function createServer({ config, database, authentication, repository, loadNotice
         return json(200,{success:true,...await readAccount(uid)});
       }
       if (endpoint === '/api/v2/registration') {
-        if(!registrationRead)await authentication.verifyAppCheck(req.headers['x-firebase-appcheck']);
         if (req.method === 'GET') {
           const includeUserData=url.searchParams.get('includeUserData');
           const initialView=url.searchParams.get('initialView');
@@ -571,7 +569,6 @@ function createServer({ config, database, authentication, repository, loadNotice
         return json(200, { success: true, ...status });
       }
       if (req.method === 'GET' && endpoint === '/api/v2/checkSheet') {
-        await authentication.verifyAppCheck(req.headers['x-firebase-appcheck']);
         const id = url.searchParams.get('targetId');
         if (!validSheetId(id)) return json(400,{success:false,code:'INVALID_IMPORT',message:'올바른 시트 ID가 필요합니다.'});
         try {
@@ -585,7 +582,6 @@ function createServer({ config, database, authentication, repository, loadNotice
         }
       }
       if (req.method === 'POST' && endpoint === '/api/v2/clearUserData') {
-        await authentication.verifyAppCheck(req.headers['x-firebase-appcheck']);
         const body = await readBody(req);
         if (Object.keys(body).some(key=>key!=='requestId')) return json(400,{success:false,code:'INVALID_COMMAND'});
         return json(200,{success:true,...await repository.clearInventory(uid,body.requestId)});

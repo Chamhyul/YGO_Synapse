@@ -127,9 +127,13 @@ for (const width of [390,1280]) test('문의 작성·알림·운영진 확인 '+
     await page.addStyleTag({path:'public/styles/admin-home.css'});
     await page.evaluate(()=>{
         const auth={currentUser:{uid:'staff',getIdToken:async()=>'fixture'},onAuthStateChanged:f=>f()};
-        window.firebase={auth:()=>auth};
+        window.proofs=[];
+        const appCheck=()=>({activate(){window.activations=(window.activations||0)+1;},getToken:async()=>({token:'synthetic-check'})});
+        appCheck.ReCaptchaEnterpriseProvider=class {};
+        window.firebase={auth:()=>auth,appCheck};
         const item={id:'1',nickname:'합성 회원',message:'<img src=x>\n문의',createdAt:'2026-12-17T16:00:00Z'};
         window.fetch=async(url,options)=>{
+            window.proofs.push([options.method,options.headers['X-Firebase-AppCheck'],options.headers.Authorization]);
             if (options.body && JSON.parse(options.body).id==='1') item.confirmedAt=item.createdAt;
             return Response.json({success:true,items:item.confirmedAt&&!url.includes('filter=all')?[]:[item],more:false});
         };
@@ -142,4 +146,8 @@ for (const width of [390,1280]) test('문의 작성·알림·운영진 확인 '+
     await page.check('#inbox-all');
     await page.waitForSelector('#inbox-items article');
     assert.match(await page.textContent('#inbox-items'),/확인됨/);
+    assert.equal(await page.evaluate(()=>window.activations),1);
+    const proofs=await page.evaluate(()=>window.proofs);
+    assert.equal(proofs.filter(([method])=>method==='POST').length,1);
+    for(const [,proof,identity] of proofs)assert.deepEqual([proof,identity],['synthetic-check','Bearer fixture']);
 });

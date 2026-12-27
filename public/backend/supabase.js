@@ -105,13 +105,15 @@ const client=(()=>{
    if(epoch!==store.root.session.epoch || firebaseUser!==state.firebaseUser)throw Error('서비스 계정이 변경되었습니다.');
    if(firebaseUser)requireRegistrationOwner(firebaseUser);
   };
-  const token=registrationOwner ? (preparedToken ?? await awaitApiPreparation(firebaseUser.getIdToken(),signal))
-   : includeToken ? (firebaseUser ? await awaitApiPreparation(firebaseUser.getIdToken(),signal) : state.token) : null;
+  const identity=()=>awaitApiPreparation(firebaseUser.getIdToken(),signal);
+  // 초기 로그인 등에서 준비한 증명은 그대로 사용한다. 공개 조회와 데모는 발급하지 않는다.
+  const needsCheck=includeToken && !appCheck && (state.auth==='firebase' || state.localInventory)
+   && /^(bootstrap|registration|locations|inventory|preferences|profile|membership|inquiries|clearUserData|checkSheet|migrateFromData|migrateFromSheet)(?:[/?]|$)/.test(path);
+  let token=registrationOwner ? preparedToken : includeToken && !firebaseUser ? state.token : null;
+  if(needsCheck){
+   [token,appCheck]=await Promise.all([token ?? (firebaseUser ? identity() : null),getRegistrationAppCheck(signal)]);
+  }else if(includeToken && firebaseUser && token==null)token=await identity();
   checkSession();
-  if(state.localInventory && token && !appCheck && /^(bootstrap|registration|locations|inventory|preferences|profile|membership|clearUserData|checkSheet|migrateFromData|migrateFromSheet)(?:[/?]|$)/.test(path)){
-   appCheck=await getRegistrationAppCheck(signal);
-   checkSession();
-  }
   const operation=path.startsWith('registration')?'getRegistrationStatus':/^(bootstrap|catalog\/inventory-batches|catalog\/registration)/.test(path)?'getUserData':null;
   const timing=operation && root.YgoLoginTiming?.request(operation);
   const run=(name,work)=>timing?timing.measure(name,work):work();
@@ -144,8 +146,7 @@ const client=(()=>{
   const owner=state.firebaseUser;
   root.YgoInquiries?.connect(owner,state.account.accountRole,state.inquiriesEnabled,async message=>{
    requireRegistrationOwner(owner);
-   const appCheck=message ? await getRegistrationAppCheck() : undefined;
-   return api(message?'inquiries':'inquiries/status',message?{message}:undefined,{registrationOwner:owner,appCheck});
+   return api(message?'inquiries':'inquiries/status',message?{message}:undefined,{registrationOwner:owner});
   });
  }
  function syncAccountClaims(value,owner){

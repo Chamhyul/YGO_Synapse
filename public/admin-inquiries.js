@@ -24,12 +24,28 @@
     const current = () => !root.hidden && auth.currentUser?.uid === root.dataset.adminUid;
     let busy = false;
 
+    let appCheck;
+    async function getAppToken() {
+        if (!appCheck) {
+            if (!window.firebase?.appCheck) throw Error();
+            if (['localhost','127.0.0.1','192.168.0.22'].includes(location.hostname) || location.hostname.endsWith('.local')) {
+                window.FIREBASE_APPCHECK_DEBUG_TOKEN ??= true;
+            }
+            const check = firebase.appCheck();
+            check.activate(new firebase.appCheck.ReCaptchaEnterpriseProvider('6Le3FaksAAAAAFE9lMsuyGfgTkvNaVzrThMUthe3'), true);
+            appCheck = check;
+        }
+        const {token} = await appCheck.getToken();
+        if (!token) throw Error();
+        return token;
+    }
     async function request(suffix, body) {
-        const token = await auth.currentUser.getIdToken();
-        if (!current()) throw Error();
+        const owner = auth.currentUser;
+        const [token, proof] = await Promise.all([owner.getIdToken(), getAppToken()]);
+        if (!current() || owner !== auth.currentUser) throw Error();
         const response = await fetch('/api/v2/inquiries' + suffix, {
             method: body ? 'POST' : 'GET', cache:'no-store', redirect:'error',
-            headers:{Authorization:'Bearer ' + token, ...(body && {'Content-Type':'application/json'})},
+            headers:{'X-Firebase-AppCheck':proof,Authorization:'Bearer ' + token, ...(body && {'Content-Type':'application/json'})},
             body:JSON.stringify(body), signal:AbortSignal.timeout(15000)
         });
         if (response.status === 401 || response.status === 403) items.replaceChildren();

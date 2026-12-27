@@ -84,10 +84,10 @@ test('작은 응답은 그대로 두고 초기 개인 응답은 압축하되 no-
   const small = await f.request('/api/v2/search?q=none', { encoding: 'br, gzip' });
   assert.equal(small.status, 200); assert.equal(small.headers['content-encoding'], undefined);
   assert.deepEqual(JSON.parse(small.body), { success: true, cards: [], next: null });
-  const identity=await f.request('/api/v2/bootstrap',{token:'Bearer synthetic-user'});
+  const identity=await f.request('/api/v2/bootstrap',{token:'Bearer synthetic-user',appCheck:'synthetic-check'});
   assert.equal(identity.status,200);assert(identity.body.length>1024);
   for(const encoding of ['br','gzip']){
-    const privateResponse = await f.request('/api/v2/bootstrap', { encoding, token: 'Bearer synthetic-user' });
+    const privateResponse = await f.request('/api/v2/bootstrap', { encoding, token: 'Bearer synthetic-user', appCheck: 'synthetic-check' });
     assert.equal(privateResponse.status, 200);assert(privateResponse.body.length<identity.body.length);
     assert.equal(privateResponse.headers['content-encoding'],encoding);
     const decode=encoding==='br'?brotliDecompressSync:gunzipSync;

@@ -5,14 +5,14 @@ const {createServer}=require('../server.cjs');
 const {readProductionRegistration}=require('../preview-registration.cjs');
 
 async function fixture(t,{preview=false}={}){
- const calls={verify:0,appCheck:0,status:0,bootstrap:0,account:0,membership:0,complete:0,production:0,ensure:0};
+ const calls={writeChecks:0,verify:0,appCheck:0,status:0,bootstrap:0,account:0,membership:0,complete:0,production:0,ensure:0};
  const control={registered:true,productionRegistered:true,productionError:null,role:'none',bootstrapError:null,accountError:null};
  const trialUsers=new Set();
  const isRegistered=uid=>preview ? trialUsers.has(uid) : control.registered;
  const data=uid=>({profile:{userId:uid,nickname:'합성',createdAt:null,revision:'4'},hasProfile:false,
   generation:'2',inventoryState:'active',locations:[],items:[],summary:{quantity:'0',entries:0,printings:0},preferences:{theme:'dark'}});
  const app=createServer({config:{mode:'firebase',environment:preview?'preview':'production',webRoot:'/missing'},
-  database:{close:async()=>{},writesReady:async()=>!preview},
+  database:{close:async()=>{},writesReady:async()=>{calls.writeChecks++;return !preview;}},
   authentication:{
    verify:async (header,details)=>{
     if(details)Object.assign(details,{identity_keys:3,identity_lookup_new:4,identity_lookup_reused:NaN,PRIVATE:5});
@@ -21,6 +21,8 @@ async function fixture(t,{preview=false}={}){
    currentAccount:async uid=>{calls.account++;if(control.accountError)throw control.accountError;return{uid,customClaims:{role:control.role}};},
   },
   repository:{
+   nickname:async(uid,nickname)=>({uid,nickname}),
+   staffInquiries:async(uid,action)=>({uid,action}),
    registrationStatus:async uid=>{calls.status++;return isRegistered(uid);},
    bootstrap:async uid=>{calls.bootstrap++;if(control.bootstrapError)throw control.bootstrapError;if(!isRegistered(uid))throw Object.assign(Error('REGISTRATION_REQUIRED'),{status:403});return data(uid);},
    loginView:async(uid,locale)=>{calls.bootstrap++;if(control.bootstrapError)throw control.bootstrapError;if(!isRegistered(uid))throw Object.assign(Error('REGISTRATION_REQUIRED'),{status:403});return {...data(uid),version:1,locale};},
@@ -201,4 +203,46 @@ test('인증 세부 시간은 정상 로그인 응답에만 고정 이름과 숫
  assert.doesNotMatch(await header(path,{appCheck:'invalid'}),/identity_/);
  f.control.registered=false;
  assert.doesNotMatch(await header(path),/identity_/);
+});
+
+test('개인·운영진 18개 경로는 앱 증명이 누락되거나 무효이면 업무 처리 전에 거부한다',async t=>{
+ const f=await fixture(t);
+ const reads=['bootstrap','membership','inquiries','inquiries/status','migrateFromData','migrateFromSheet'];
+ const writes=['inventory/add-batch','inventory/commands','locations','locations/delete','locations/rename',
+  'locations/move','locations/merge','preferences','profile','migrateFromData','migrateFromSheet','inquiries/confirm'];
+ for(const [paths,body] of [[reads,undefined],[writes,{}]])for(const path of paths){
+  for(const appCheck of [null,'invalid']){
+   const before=f.calls.appCheck;
+   const result=await f.get('/api/v2/'+path,{body,appCheck});
+   assert.equal(result.status,401,path);
+   assert.equal(result.body.code,appCheck?'APPCHECK_INVALID':'APPCHECK_REQUIRED',path);
+   assert.equal(f.calls.appCheck,before+1);
+  }
+ }
+ for(const key of ['writeChecks','status','bootstrap','account','membership','complete'])assert.equal(f.calls[key],0);
+ for(const path of ['bootstrap','membership']){
+  const before=f.calls.appCheck;
+  assert.equal((await f.get('/api/v2/'+path)).status,200);
+  assert.equal(f.calls.appCheck,before+1);
+ }
+ assert.equal((await f.get('/api/v2/inquiries')).status,403);
+ assert.equal((await f.get('/api/v2/inquiries/confirm',{body:{}})).status,403);
+});
+
+test('앱 인증 후에도 사용자 본인과 문의 운영진 권한을 구분하고 요청당 한 번만 검증한다',async t=>{
+ const f=await fixture(t);
+ const profile=await f.get('/api/v2/profile',{body:{nickname:'합성'}});
+ assert.equal(profile.status,200);
+ assert.deepEqual(profile.body.profile,{uid:'synthetic-a',nickname:'합성'});
+ assert.equal(f.calls.appCheck,1);
+ assert.equal((await f.get('/api/v2/profile',{token:null,body:{nickname:'합성'}})).status,401);
+ assert.equal(f.calls.writeChecks,1);
+ f.control.role='admin';
+ for(const [suffix,action] of [['','list'],['/status','status'],['/confirm','confirm']]){
+  const before=f.calls.appCheck;
+  const result=await f.get('/api/v2/inquiries'+suffix,{body:action==='confirm'?{id:'1'}:undefined});
+  assert.equal(result.status,200);
+  assert.equal(result.body.action,action);
+  assert.equal(f.calls.appCheck,before+1);
+ }
 });
