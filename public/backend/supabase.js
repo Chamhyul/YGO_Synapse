@@ -1452,6 +1452,11 @@ const client=(()=>{
 let registrationAppCheck;
 let previewPhotoAppCheck;
 let loginAppCheckWarmup;
+let catalogAppCheckPending;
+let catalogAppCheckScheduled=false;
+let appCheckRequested=false;
+// 첫 입력과 결과 표시에 우선순위를 두고 백그라운드 발급만 늦춘다.
+const CATALOG_APP_CHECK_DELAY_MS=1500;
 const loadedFirebaseScripts=new Map();
 const preloadedFirebaseScripts=new Set();
 const firebaseScripts=Object.freeze({app:'/__/firebase/13.0.0/firebase-app-compat.js',
@@ -1498,7 +1503,7 @@ function prepareRegistrationAppCheck(){
   const check=root.firebase.appCheck();
   if(!root.YgoAuthBootstrap?.appCheckStarted){
    if(typeof IS_LOCAL_DEV!=='undefined' && IS_LOCAL_DEV && root.FIREBASE_APPCHECK_DEBUG_TOKEN===undefined)root.FIREBASE_APPCHECK_DEBUG_TOKEN=true;
-   // 모듈·프레임만 먼저 준비한다. 새 증명은 기존 로그인 요청에서 발급한다.
+   // 자동 갱신은 보호 요청이 토큰을 확보한 뒤에만 켠다.
    check.activate(new root.firebase.appCheck.ReCaptchaEnterpriseProvider('6Le3FaksAAAAAFE9lMsuyGfgTkvNaVzrThMUthe3'),false);
   }
   return check;
@@ -1600,9 +1605,40 @@ function prepareSignIn(){
   }
  }).catch(()=>{});
 }
+// 공개 조회는 이 작업을 기다리지 않는다. 완료된 토큰의 보관·만료 판단은 SDK에 맡긴다.
+function scheduleCatalogAppCheck(intent=false){
+ if(!productionHost || portfolioDemo || catalogAppCheckScheduled || appCheckRequested ||
+    client.state.auth!=='firebase' || initialAuthPending || !preparedFirebaseAuth ||
+    preparedFirebaseAuth.currentUser || root.YgoDiscordPopup?.isCallback)return;
+ if(!intent){
+  const path=location.pathname.replace(/\/$/,'');
+  const registration=path==='/manage' && (new URLSearchParams(location.search).get('tab')||'add')==='add';
+  if((path && path!=='/search' && !registration) || !document.getElementById('card-search') ||
+     root.navigator?.connection?.saveData)return;
+ }
+ catalogAppCheckScheduled=true;
+ const start=()=>{
+  if(document.hidden || appCheckRequested || loginInProgress || registrationCheckPending ||
+     serviceLoginFailureCode || !preparedFirebaseAuth || preparedFirebaseAuth.currentUser){
+   catalogAppCheckScheduled=false;
+   return;
+  }
+  appCheckRequested=true;
+  catalogAppCheckPending=prepareRegistrationAppCheck().then(()=>getApiAppCheckToken(false));
+  const clear=()=>{catalogAppCheckPending=undefined;};
+  catalogAppCheckPending.then(clear,clear);
+ };
+ serviceUiReady.then(()=>setTimeout(()=>{
+  if(appCheckRequested)return;
+  if(root.requestIdleCallback)root.requestIdleCallback(start,{timeout:1000});
+  else start();
+ },CATALOG_APP_CHECK_DELAY_MS)).catch(()=>{catalogAppCheckScheduled=false;});
+}
 function getRegistrationAppCheck(signal,forceRefresh=false){
+ appCheckRequested=true;
+ const pending=!forceRefresh && catalogAppCheckPending;
  return awaitApiPreparation(prepareRegistrationAppCheck().then(async check=>{
-  const token=await getApiAppCheckToken(forceRefresh);
+  const token=await (pending || getApiAppCheckToken(forceRefresh));
   check.setTokenAutoRefreshEnabled?.(true);
   return token;
  }),signal);
@@ -2150,9 +2186,14 @@ function observeFirebaseAuth(auth, environmentReady){
  return auth.onAuthStateChanged(async user=>{
   if(environmentReady && !await environmentReady)return;
   if(auth.currentUser!==user)return;
+  const initial=initialAuthPending;
   initialAuthPending=false;
   rememberSession(user);
-  if(!user){clearClientSession({preserveLogin:loginInProgress});return;}
+  if(!user){
+   clearClientSession({preserveLogin:loginInProgress});
+   if(initial)scheduleCatalogAppCheck();
+   return;
+  }
   openFirebaseSession(user).catch(()=>{});
  });
 }
@@ -2160,6 +2201,7 @@ function observeFirebaseAuth(auth, environmentReady){
 let lastSearchWarmup = -Infinity;
 function prepareSearchServer(){
  if(portfolioDemo)return;
+ scheduleCatalogAppCheck(true);
  const now=performance.now();
  if(now-lastSearchWarmup<60000)return;
  lastSearchWarmup=now;

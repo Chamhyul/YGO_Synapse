@@ -127,6 +127,7 @@ async function fixture(options={},sharedBrowser){
   }
   if(url.pathname.startsWith('/api/')){
    const headers=route.request().headers();calls.push({origin:url.origin,method:route.request().method(),path:url.pathname,query:url.search,appCheck:headers['x-firebase-appcheck'],authorization:headers.authorization,cookie:headers.cookie});
+   if(options.catalogPage && url.pathname==='/api/v2/packs/suggestions')return route.fulfill({json:{names:['합성 팩']}});
    const corsHeaders={'Access-Control-Allow-Origin':options.pageOrigin||'https://ygo-synapse.web.app'};
    if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:{...corsHeaders,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,X-Firebase-AppCheck,Content-Type'}});
    if(url.pathname==='/api/v2/environment'){
@@ -212,6 +213,7 @@ async function fixture(options={},sharedBrowser){
   }
   if(url.pathname!=='/')return route.abort();
   await route.fulfill({contentType:'text/html',body:`<!doctype html><meta charset="utf-8">
+   ${options.catalogPage?'<input id="card-search">':''}
    ${options.settingsLogin?authHints+'<div id="settings-test" hidden>'+settingsLogin+'</div>':''}
    ${modal}<div id="signup-modal" class="modal" hidden><input id="terms-agree-cb"><input id="privacy-agree-cb"><p id="signup-status"></p><button id="signup-complete-btn"></button></div>
    <div id="home-unauth-content"></div><div id="home-auth-content" hidden></div><div id="loading-overlay" hidden><span id="loading-text"></span></div><output id="applied">0</output><section data-account-card><span data-account="membership"></span><span data-account="nickname"></span><span data-account="joined"></span></section><button id="auth-capsule-btn"><span class="auth-icon"></span></button>
