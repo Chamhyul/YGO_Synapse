@@ -1,6 +1,59 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {fixture,signIn,ready,failed,requests}=require('./fixtures/supabase-login.cjs');
+test('사전 발급보다 먼저 로그인해도 이후 팩 검색은 앱 증명만 재사용한다',async()=>{
+ const token='fixture.'+Buffer.from(JSON.stringify({exp:Math.floor(Date.now()/1000)+3600})).toString('base64url')+'.test';
+ const f=await fixture({catalogPage:true,coldAppCheck:true,appCheckToken:token});try{
+  await signIn(f);await ready(f);
+  await f.page.evaluate(()=>AppBackend.packSuggestions('합성'));
+  const [pack]=requests(f,'packs/suggestions');
+  assert.equal(pack.appCheck,token);
+  assert.equal(pack.authorization,undefined);
+  assert.equal(requests(f,'registration').length,1);
+  assert.deepEqual(await f.page.evaluate(()=>fixture.appCheckForces),[false]);
+ }finally{await f.close();}
+});
+test('사전 발급 후 공개 카드·팩에만 앱 증명을 붙이고 만료 직전에는 기다리지 않는다',async()=>{
+ const expires=Math.floor(Date.now()/1000)+3600;
+ const token='fixture.'+Buffer.from(JSON.stringify({exp:expires})).toString('base64url')+'.test';
+ const f=await fixture({catalogPage:true,coldAppCheck:true,openModal:false,appCheckToken:token,query:'?catalogTiming=1'});try{
+  const seen=[];
+  await f.page.route('**/api/v2/**',route=>{
+   const req=route.request(),url=new URL(req.url());
+   seen.push([url.pathname,req.headers()['x-firebase-appcheck']===token,!!req.headers().authorization,url.search.includes(token)]);
+   if(url.pathname==='/api/v2/cards/4007')return route.fallback();
+   return route.fulfill({headers:{'Server-Timing':'api;dur=8.1,appcheck;dur=0.3'},json:{success:true,cards:[],packs:[],names:[],cids:[],next:null}});
+  });
+  await f.page.waitForFunction(()=>fixture.appCheckForces.length===1,null,{timeout:5000});
+  await f.page.evaluate(async()=>{
+   const a=AppBackend;
+   await a.request('searchCardByName',{name:'합성'});
+   await a.request('getCardMetadata',{cid:'4007'});
+   await a.packSuggestions('합성');
+   await a.request('searchPack',{packName:'합성'});
+   await a.request('getPackCids',{packId:'1'});
+   await a.fetchPackPage('1','ko',0);
+  });
+  assert.deepEqual(seen.splice(0),['search','cards/4007','packs/suggestions','packs','packs/1/cids','packs/1/cards'].map(path=>['/api/v2/'+path,true,false,false]));
+  const timings=f.notices.filter(line=>line.startsWith('[YGO catalog timing] '));
+  assert.equal(timings.length,6);
+  assert(!timings.some(line=>line.includes(token)||line.includes('합성')||line.includes('4007')));
+  assert.deepEqual(JSON.parse(timings[0].slice(timings[0].indexOf('{'))),
+   {kind:'search',attached:true,status:200,check:'verified',checkMs:0.3,apiMs:8.1});
+  assert.deepEqual(await f.page.evaluate(()=>fixture.appCheckForces),[false]);
+  await f.page.evaluate(async expires=>{
+   Date.now=()=>expires*1000-10000;
+   fixture.holdAppCheck=true;
+   await AppBackend.packSuggestions('만료 직전');
+   Date.now=()=>expires*1000+1000;
+   await Promise.all([AppBackend.packSuggestions('가'),AppBackend.packSuggestions('나')]);
+  },expires);
+  assert.deepEqual(seen,Array(3).fill(['/api/v2/packs/suggestions',false,false,false]));
+  assert.deepEqual(await f.page.evaluate(()=>fixture.appCheckForces),[false,false]);
+  await f.page.evaluate(()=>fixture.releaseCheck());
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}
+});
 test('사전 발급 예약보다 먼저 로그인하면 타이머를 기다리지 않고 발급하고 예약은 건너뛴다',async()=>{
  const f=await fixture({catalogPage:true,coldAppCheck:true,holdUi:true});try{
   await f.page.evaluate(()=>{

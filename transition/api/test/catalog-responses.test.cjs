@@ -5,7 +5,7 @@ const http = require('node:http');
 const { gunzipSync, brotliDecompressSync } = require('node:zlib');
 const { createServer } = require('../server.cjs');
 
-async function fixture(t) {
+async function fixture(t, observe = () => {}) {
   const card = { cid: '4007', localizations: [{ locale: 'ko', name: '합성 카드', text: '합성 본문'.repeat(300) }],
     printings: Array.from({ length: 404 }, (_, i) => ({ id: String(i + 1), pid: 'test', locale: i % 2 ? 'ja' : 'ko', number: 'TEST-' + i })),
     variants: Array.from({ length: 550 }, (_, i) => ({ id: String(i + 1), printingId: String(i % 404 + 1), rarityId: '3', artworkId: '1' })),
@@ -19,12 +19,17 @@ async function fixture(t) {
         return 'synthetic';
       },
       verifyAppCheck: async token => {
+        observe(token);
+        if (token === 'held') return new Promise(() => {});
         if (token !== 'synthetic-check') throw Object.assign(Error(token ? 'APPCHECK_INVALID' : 'APPCHECK_REQUIRED'), { status: 401 });
       },
       currentAccount: async uid => ({ uid, customClaims: {} }),
     },
     membershipWriter: { database: { withUser: async (_uid, work) => work({ query: async () => ({ rows: [] }) }) }, providers: {} },
     repository: {
+      findPacks: async () => [],
+      findPackSuggestions: async () => [],
+      packCards: async () => ({ cards: [], cids: [] }),
       card: async () => card,
       catalog: async () => [card],
       search: async query => ({ cards: query === 'none' ? [] : Array.from({ length: 50 }, (_, i) => ({ cid: String(4007 + i), name: '합성 카드', matchedNames: ['합성 카드'], matchedNumbers: ['TEST-' + i] })), next: null }),
@@ -49,6 +54,33 @@ async function fixture(t) {
   });
   return { request };
 }
+
+test('공개 카드·팩은 앱 증명만 한 번 검증하고 누락·실패·지연에도 같은 응답을 보낸다', async t => {
+  const calls = [];
+  const f = await fixture(t, token => calls.push(token));
+  for (const path of ['search?q=test','search?mode=autocomplete','catalog','cards/4007',
+    'packs','packs/suggestions','packs/1/cids','packs/1/cards','catalog/registration']) {
+    const body = path === 'catalog/registration' ? { cids: ['4007'] } : undefined;
+    const get = appCheck => f.request('/api/v2/'+path, { body, appCheck, encoding:'br' });
+    const plain = await get();
+    assert.equal(plain.status,200);
+    assert.match(plain.headers['server-timing'],/appcheck_missing/);
+    for (const token of ['synthetic-check','invalid','held']) {
+      const response = await get(token);
+      assert.equal(response.status,200);
+      assert.deepEqual(response.body,plain.body);
+      assert(!response.headers['server-timing'].includes(token));
+      if (token==='held') assert.match(response.headers['server-timing'],/appcheck_pending/);
+      if (path==='cards/4007' && token!=='held') assert.match(response.headers['server-timing'],
+        token==='invalid' ? /appcheck_failed;dur=/ : /appcheck;dur=/);
+    }
+    assert.deepEqual(calls.splice(0),['synthetic-check','invalid','held']);
+  }
+  for (const appCheck of [undefined,'invalid']) {
+    const response = await f.request('/api/v2/catalog/registration',{body:{includeDetails:true,cids:['4007']},appCheck});
+    assert.equal(response.status,401);
+  }
+});
 
 test('카드·검색·보호된 상세 묶음의 압축은 필드·식별자·순서를 바꾸지 않는다', async t => {
   const f = await fixture(t);

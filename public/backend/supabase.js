@@ -98,6 +98,10 @@ const client=(()=>{
    includeToken=false;
   }
   if(registrationOwner)requireRegistrationOwner(registrationOwner);
+  // 공개 조회에는 이미 준비된 앱 증명만 보낸다. 로그인과 발급을 기다리지 않는다.
+  const publicCatalog=!includeToken && !appCheck && !portfolioDemo && productionHost
+   && isPublicCatalogRequest(path.split('?')[0],body);
+  if(publicCatalog)appCheck=readyCatalogAppCheck();
   const epoch=store.root.session.epoch;
   const firebaseUser=state.firebaseUser;
   const checkSession=()=>{
@@ -122,10 +126,11 @@ const client=(()=>{
    && new URLSearchParams(path.slice(path.indexOf('?')+1)).get('initialView')==='inventory-v1';
   const direct=initialLoginRead && productionHost && state.auth==='firebase' && state.directLoginRead===true;
   const res=await run('http',()=>fetch((direct?directLoginOrigin:'')+'/api/v2/'+path,{method:body===undefined?'GET':'POST',signal,
-   ...(portfolioDemo?{credentials:'omit',redirect:'error'}:{}),
+   ...(portfolioDemo || (publicCatalog && appCheck)?{credentials:'omit',redirect:'error'}:{}),
    ...(direct?{mode:'cors',credentials:'omit',redirect:'error'}:{}),
    headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(token?{Authorization:'Bearer '+token}:{}),...(appCheck?{'X-Firebase-AppCheck':appCheck}:{}),...(resultStream?{Accept:'application/x-ndjson'}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}));
   const value=await run('response_json',()=>res.ok && resultStream ? resultStream.read(res) : res.json());
+  if(publicCatalog && catalogTiming)reportCatalogTiming(path,Boolean(appCheck),res);
   checkSession();
   if(!res.ok)throw Object.assign(Error(value.message||value.code||'SERVICE_UNAVAILABLE'),{status:res.status,code:value.code});
   return value;
@@ -1605,7 +1610,52 @@ function prepareSignIn(){
   }
  }).catch(()=>{});
 }
-// 공개 조회는 이 작업을 기다리지 않는다. 완료된 토큰의 보관·만료 판단은 SDK에 맡긴다.
+// 측정용 탭에서만 고정 분류와 숫자를 남긴다. 요청 주소·검색어·증명 원문은 출력하지 않는다.
+function reportCatalogTiming(path,attached,res){
+ try{
+  const kind=path.startsWith('packs')?'pack':path.startsWith('search')?'search':'card';
+  const timing=res.headers.get('Server-Timing')||'';
+  const check=/(?:^|,\s*)appcheck(?:_(missing|failed|pending|skipped))?;dur=([\d.]+)/.exec(timing);
+  const api=/(?:^|,\s*)api;dur=([\d.]+)/.exec(timing);
+  root.console.info('[YGO catalog timing] '+JSON.stringify({kind,attached,status:res.status,
+   check:check?(check[1]||'verified'):'unknown',checkMs:check && !check[1]?Number(check[2]):null,apiMs:api?Number(api[1]):null}));
+ }catch(_){} // 진단 실패는 조회 결과에 영향을 주지 않는다.
+}
+function isPublicCatalogRequest(endpoint,body){
+ if(body!==undefined)return endpoint==='catalog/registration' && body?.includeDetails!==true;
+ return endpoint==='search' || endpoint==='catalog' || endpoint==='packs' || endpoint==='packs/suggestions'
+  || (endpoint.startsWith('cards/') && isCatalogCid(endpoint.slice(6)))
+  || /^packs\/[a-z0-9-]{1,40}\/(cards|cids)$/i.test(endpoint);
+}
+// exp는 전송을 중단할 시점에만 사용한다. 신뢰 여부는 서버의 Admin SDK가 판단한다.
+let catalogProof;
+function rememberCatalogAppCheck(token){
+ if(!productionHost || portfolioDemo || catalogProof?.token===token)return;
+ catalogProof=undefined;
+ if(typeof token!=='string' || token.length>8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token))return;
+ try{
+  const payload=token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+  const {exp}=JSON.parse(atob(payload));
+  if(Number.isSafeInteger(exp) && exp*1000>Date.now())catalogProof={token,expires:exp*1000};
+ }catch(_){} // 읽을 수 없는 증명은 공개 요청에 재사용하지 않는다.
+}
+function readyCatalogAppCheck(){
+ if(!catalogProof)return;
+ const remaining=catalogProof.expires-Date.now();
+ if(remaining>30000)return catalogProof.token;
+ // 만료 직전에는 SDK도 같은 토큰을 돌려줄 수 있으므로 실제 만료까지 첨부만 생략한다.
+ if(remaining>0)return;
+ catalogProof=undefined;
+ // 만료 시 첫 조회는 즉시 보내고 이후 조회를 위해 SDK 캐시를 다시 확인한다.
+ if(!catalogAppCheckPending)startCatalogAppCheck();
+}
+function startCatalogAppCheck(){
+ appCheckRequested=true;
+ catalogAppCheckPending=prepareRegistrationAppCheck().then(()=>getApiAppCheckToken(false));
+ const clear=()=>{catalogAppCheckPending=undefined;};
+ catalogAppCheckPending.then(token=>{rememberCatalogAppCheck(token);clear();},clear);
+}
+// 발급은 SDK에 맡기며 공개 조회는 이 작업을 기다리지 않는다.
 function scheduleCatalogAppCheck(intent=false){
  if(!productionHost || portfolioDemo || catalogAppCheckScheduled || appCheckRequested ||
     client.state.auth!=='firebase' || initialAuthPending || !preparedFirebaseAuth ||
@@ -1623,10 +1673,7 @@ function scheduleCatalogAppCheck(intent=false){
    catalogAppCheckScheduled=false;
    return;
   }
-  appCheckRequested=true;
-  catalogAppCheckPending=prepareRegistrationAppCheck().then(()=>getApiAppCheckToken(false));
-  const clear=()=>{catalogAppCheckPending=undefined;};
-  catalogAppCheckPending.then(clear,clear);
+  startCatalogAppCheck();
  };
  serviceUiReady.then(()=>setTimeout(()=>{
   if(appCheckRequested)return;
@@ -1636,9 +1683,11 @@ function scheduleCatalogAppCheck(intent=false){
 }
 function getRegistrationAppCheck(signal,forceRefresh=false){
  appCheckRequested=true;
+ if(forceRefresh)catalogProof=undefined;
  const pending=!forceRefresh && catalogAppCheckPending;
  return awaitApiPreparation(prepareRegistrationAppCheck().then(async check=>{
   const token=await (pending || getApiAppCheckToken(forceRefresh));
+  if(!pending)rememberCatalogAppCheck(token);
   check.setTokenAutoRefreshEnabled?.(true);
   return token;
  }),signal);
@@ -2085,6 +2134,7 @@ function discordReturnSession(user){
  };
 }
 const productionHost = ['ygosynapse.com','ygo-synapse.web.app','ygo-synapse.firebaseapp.com'].includes(root.location.hostname);
+const catalogTiming=productionHost && new URLSearchParams(location.search).get('catalogTiming')==='1';
 // 파일만 먼저 받는다. SDK 실행·앱 초기화·인증/App Check는 검증된 환경의 기존 경로에서 시작한다.
 prepareFirebaseSdkDownloads();
 function connectProductionServices() {

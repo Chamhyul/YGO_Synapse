@@ -241,10 +241,29 @@ function createServer({ config, database, authentication, repository, loadNotice
     readObject: readArtworkObject ?? createArtworkObjectReader(config),
   });
   const demoRequests = [];
+  // 관찰 전용 공개 검증이 키 조회 지연 중 무제한 쌓이지 않도록 제한한다.
+  let pendingCatalogChecks = 0;
   const server = http.createServer(async (req, res) => {
     const start = performance.now(), phases=Object.create(null);
     const onTiming=(name,ms)=>{if((/^(db|membership_db)_(acquire|connect|prepare|pool_wait|sql|begin|uid|commit|rollback|read_batch)$/.test(name)||/^db_(first_read|state_pg|items_pg|read_other|catalog_pg|catalog_other|transform)$/.test(name))&&Number.isFinite(ms)&&ms>=0)phases[name]=(phases[name]||0)+ms;};
     const timed=async(name,work)=>{const at=performance.now();try{return await work();}finally{phases[name]=(phases[name]||0)+performance.now()-at;}};
+    // 공개 데이터에만 사용한다. 검증 결과는 권한 판단에 쓰지 않고 응답도 기다리지 않는다.
+    const observeCatalogProof = () => {
+      if (config.mode !== 'firebase') return;
+      const token = req.headers['x-firebase-appcheck'];
+      if (!token) { phases.appcheck_missing = 0; return; }
+      if (token.length > 8192 || pendingCatalogChecks >= 32) { phases.appcheck_skipped = 0; return; }
+      pendingCatalogChecks++;
+      phases.appcheck_pending = 0;
+      const at = performance.now();
+      const finish = name => {
+        pendingCatalogChecks--;
+        delete phases.appcheck_pending;
+        phases[name] = performance.now() - at;
+      };
+      Promise.resolve().then(() => authentication.verifyAppCheck(token))
+        .then(() => finish('appcheck'), () => finish('appcheck_failed'));
+    };
     const serverTiming=()=>[`api;dur=${(performance.now()-start).toFixed(1)}`,...Object.entries(phases).map(([name,ms])=>`${name};dur=${ms.toFixed(1)}`)].join(',');
     res.setHeader('Cache-Control','no-store'); res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Referrer-Policy','same-origin');
@@ -333,7 +352,10 @@ function createServer({ config, database, authentication, repository, loadNotice
         const session=authentication.createDemoSession(); const data=await repository.createDemo(session.uid);
         return json(201,{success:true,token:session.token,expiresAt:session.expiresAt,...data});
       }
-      if (req.method === 'GET' && endpoint === '/api/v2/catalog') return await catalogJson({success:true,cards:await artworkCards(await repository.catalog(url.searchParams.get('q')||'',url.searchParams.get('locale')||'ko'))});
+      if (req.method === 'GET' && endpoint === '/api/v2/catalog') {
+        observeCatalogProof();
+        return await catalogJson({success:true,cards:await artworkCards(await repository.catalog(url.searchParams.get('q')||'',url.searchParams.get('locale')||'ko'))});
+      }
       if (req.method==='POST' && endpoint==='/api/v2/catalog/inventory-batches') {
         await timed('appcheck',()=>authentication.verifyAppCheck(req.headers['x-firebase-appcheck']));
         const body=await readBody(req);
@@ -344,10 +366,12 @@ function createServer({ config, database, authentication, repository, loadNotice
       if (req.method === 'POST' && endpoint === '/api/v2/catalog/registration') {
         const body=await readBody(req);
         if(body.includeDetails===true)await authentication.verifyAppCheck(req.headers['x-firebase-appcheck']);
+        else observeCatalogProof();
         const result = await repository.registrationCards(body);
         return await catalogJson({success:true,...result,cards:await artworkCards(result.cards)});
       }
       if (req.method === 'GET' && endpoint === '/api/v2/search') {
+        observeCatalogProof();
         const autocomplete=url.searchParams.get('mode')==='autocomplete';
         const observed=autocomplete && config.environment==='preview';
         let traceId;
@@ -372,6 +396,7 @@ function createServer({ config, database, authentication, repository, loadNotice
       }
       const card = /^\/api\/v2\/cards\/(-?[1-9]\d{0,9})$/.exec(endpoint);
       if (req.method === 'GET' && card) {
+        observeCatalogProof();
         const locale = url.searchParams.get('locale') || 'ko';
         const body = await timed('catalog_read', () => readCardDetail(card[1], locale));
         if (req.aborted || res.destroyed) return;
@@ -383,9 +408,11 @@ function createServer({ config, database, authentication, repository, loadNotice
         return await catalogJson(body);
       }
       if (req.method==='GET' && endpoint==='/api/v2/packs') {
+        observeCatalogProof();
         return json(200,{success:true,packs:await repository.findPacks(url.searchParams.get('name'))});
       }
       if (req.method==='GET' && endpoint==='/api/v2/packs/suggestions') {
+        observeCatalogProof();
         const query = url.searchParams.get('q') || '';
         if (packPreviewDatabase) res.setHeader('X-Pack-Suggestions-Source', 'preview-snapshot');
         const findSuggestions = packPreviewDatabase?.findPackSuggestions || repository.findPackSuggestions;
@@ -394,6 +421,7 @@ function createServer({ config, database, authentication, repository, loadNotice
       }
       const pack=/^\/api\/v2\/packs\/([a-z0-9-]{1,40})\/(cids|cards)$/i.exec(endpoint);
       if (req.method==='GET' && pack) {
+        observeCatalogProof();
         const result=await repository.packCards(pack[1],url.searchParams.get('locale')||'ko',{
           offset:Number(url.searchParams.get('offset')||0),summaryOnly:pack[2]==='cids',
         });
