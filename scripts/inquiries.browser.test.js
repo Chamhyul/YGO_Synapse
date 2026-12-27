@@ -151,3 +151,68 @@ for (const width of [390,1280]) test('문의 작성·알림·운영진 확인 '+
     assert.equal(proofs.filter(([method])=>method==='POST').length,1);
     for(const [,proof,identity] of proofs)assert.deepEqual([proof,identity],['synthetic-check','Bearer fixture']);
 });
+
+test('관리자 로그인 후 멤버십을 다시 반영해도 미확인 문의는 한 번만 조회한다', async browser => {
+    const {fixture,signIn,ready,requests}=require('./fixtures/supabase-login.cjs');
+    const f=await fixture({account:{accountRole:'admin'}},browser);
+    const {page}=f;
+    const html=fs.readFileSync('public/index.html','utf8');
+    const form=html.match(/<form id="support-form"[^]*?<\/form>/)[0];
+    await page.evaluate(form=>{
+        document.body.insertAdjacentHTML('beforeend',form +
+            '<section id="support-section"><button id="support-open"></button></section>' +
+            '<button id="noti-btn"><span id="inquiry-badge" hidden></span></button><p id="inquiry-alert" hidden></p>');
+    },form);
+    await page.addScriptTag({path:'public/inquiries.js'});
+    const checks=[];
+    await page.route('**/api/v2/inquiries/status',route=>{
+        checks.push(route.request().headers()['x-firebase-appcheck']);
+        return route.fulfill({json:{success:true,pending:true}});
+    });
+    await signIn(f);
+    await ready(f);
+    await page.waitForFunction(()=>!document.getElementById('inquiry-badge').hidden);
+    await page.evaluate(()=>AppBackend.prepareMembershipEntry());
+    assert.equal(requests(f,'membership').length,1);
+    await page.waitForLoadState('networkidle');
+    assert.deepEqual(checks,['synthetic-app-check']);
+    await page.click('#noti-btn');
+    await page.waitForLoadState('networkidle');
+    assert.deepEqual(checks,['synthetic-app-check','synthetic-app-check']); // 로그인 1회와 알림 클릭 1회
+    assert.deepEqual(f.errors,[]);
+    await f.close();
+});
+
+test('같은 운영진의 진행 중 조회와 갱신 타이머를 유지하고 권한 회수 시 응답을 버린다', async browser=>{
+    const page=await settings(browser,1280);
+    const result=await page.evaluate(async()=>{
+        const staff={uid:'staff'},timers=new Map(),history=[];
+        const originalSet=window.setInterval, originalClear=window.clearInterval;
+        let resolve, id=0;
+        const pending=new Promise(done=>{resolve=done;});
+        const badge=()=>!document.getElementById('inquiry-badge').hidden;
+        window.setInterval=(fn,ms)=>{timers.set(++id,{fn,ms});return id;};
+        window.clearInterval=key=>timers.delete(key);
+        try {
+            const request=async()=>{history.push('latest');return {pending:false};};
+            YgoInquiries.connect(staff,'admin',true,()=>{history.push('first');return pending;});
+            YgoInquiries.connect(staff,'admin',true,request);
+            resolve({pending:true});
+            await pending;
+            const shown=badge(),timer=timers.get(1);
+            await timer?.fn();
+            const cleared=!badge();
+            YgoInquiries.connect(staff,'none',true,request);
+            const stopped=timers.size===0;
+            YgoInquiries.connect(staff,'owner',true,()=>{history.push('restored');return Promise.resolve({pending:true});});
+            YgoInquiries.connect(staff,'none',true,request);
+            await Promise.resolve();
+            return {history,shown,ms:timer?.ms,cleared,stopped,hidden:!badge(),timers:timers.size};
+        } finally {
+            YgoInquiries.reset();
+            window.setInterval=originalSet;
+            window.clearInterval=originalClear;
+        }
+    });
+    assert.deepEqual(result,{history:['first','latest','restored'],shown:true,ms:60000,cleared:true,stopped:true,hidden:true,timers:0});
+});

@@ -54,10 +54,15 @@
     }
     function connect(owner, role, enabled, request) {
         if (!session || owner !== session.owner) reset();
-        clearInterval(timer);
         section.hidden = false;
         const active = enabled && !preview;
         const staff = active && ['admin','owner'].includes(role);
+        // 같은 계정의 멤버십 재반영은 진행 중인 조회와 갱신 주기를 유지한다.
+        if (staff && session?.staff) {
+            session.request = request;
+            return;
+        }
+        clearInterval(timer);
         session = {owner,staff,request: active ? request : null};
         revision++;
         if (!staff) return display(false);
