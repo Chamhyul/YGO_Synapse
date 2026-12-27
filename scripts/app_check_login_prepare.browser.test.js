@@ -148,3 +148,87 @@ test('새 증명이403으로 거부되면 자동 갱신·모달 재진입 재발
   assert.equal(requests(f,'registration').length,0);assert.equal(requests(f,'bootstrap').length,0);
  }finally{await f.close();}
 });
+
+const expiryKey='synapse-catalog-appcheck-exp-v1';
+const proof=exp=>'fixture.'+Buffer.from(JSON.stringify({exp})).toString('base64url')+'.test';
+async function releaseCatalogUi(page){
+ await page.evaluate(()=>{
+  const schedule=window.setTimeout;
+  window.setTimeout=(work,delay,...args)=>{
+   if(delay===1500){fixture.delayed=work;return 0;}
+   return schedule(work,delay,...args);
+  };
+  fixture.releaseUi();
+ });
+}
+test('첫 발급은 지연하고 새로고침 후에는 만료 시각만 참고해 SDK 캐시를 즉시 요청한다',async()=>{
+ const exp=Math.floor(Date.now()/1000)+3600,token=proof(exp);
+ const f=await fixture({catalogPage:true,coldAppCheck:true,holdUi:true,openModal:false,appCheckToken:token});
+ try{
+  await releaseCatalogUi(f.page);
+  assert.deepEqual(await f.page.evaluate(()=>[typeof fixture.delayed,fixture.appCheckForces]),['function',[]]);
+  await f.page.evaluate(()=>fixture.delayed());
+  await f.page.waitForFunction(key=>localStorage.getItem(key),expiryKey);
+  assert.equal(await f.page.evaluate(key=>localStorage.getItem(key),expiryKey),String(exp*1000));
+  await f.page.reload();
+  await f.page.waitForFunction(()=>document.body.dataset.prepared==='true');
+  await f.page.evaluate(()=>{
+   firebase.appCheck().onTokenChanged=fn=>{fixture.changed=fn;};
+  });
+  await releaseCatalogUi(f.page);
+  await f.page.waitForFunction(()=>fixture.appCheckForces.length===1,null,{timeout:3000});
+  await f.page.evaluate(()=>AppBackend.packSuggestions('재방문'));
+  const refreshed=proof(exp+600);
+  await f.page.evaluate(token=>{fixture.changed({token});return AppBackend.packSuggestions('갱신');},refreshed);
+  assert.deepEqual(requests(f,'packs/suggestions').map(r=>r.appCheck),[token,refreshed]);
+  assert.deepEqual(await f.page.evaluate(key=>[fixture.appCheckForces,fixture.refreshes,localStorage.getItem(key),
+   JSON.stringify(localStorage).includes('fixture.')],expiryKey),[[false],[],String((exp+600)*1000),false]);
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}
+});
+test('캐시 유실로 발급이 느려져도 공개 조회와 팝업은 진행하고 로그인과 발급을 공유한다',async()=>{
+ const f=await fixture({catalogPage:true,coldAppCheck:true,holdUi:true,holdAppCheck:true});
+ try{
+  await f.page.evaluate(key=>localStorage.setItem(key,String(Date.now()+600000)),expiryKey);
+  await releaseCatalogUi(f.page);
+  await f.page.waitForFunction(()=>fixture.appCheckForces.length===1,null,{timeout:3000});
+  await f.page.evaluate(()=>AppBackend.packSuggestions('발급 중'));
+  assert.equal(requests(f,'packs/suggestions')[0].appCheck,undefined);
+  await signIn(f);
+  assert.equal(requests(f,'registration').length,0);
+  await f.page.evaluate(()=>fixture.releaseCheck());await ready(f);
+  assert.deepEqual(await f.page.evaluate(()=>fixture.appCheckForces),[false]);
+  assert.equal(requests(f,'registration').length,1);
+ }finally{await f.close();}
+});
+test('저장소 사용 불가·만료 임박 시 기존 지연을 유지하고 메모리 증명으로 검색한다',async()=>{
+ const token=proof(Math.floor(Date.now()/1000)+3600);
+ for(const blocked of [false,true]){
+  const f=await fixture({catalogPage:true,holdUi:true,openModal:false,appCheckToken:token});
+  try{
+   await f.page.evaluate(({key,blocked})=>{
+    if(blocked)Object.defineProperty(window,'localStorage',{get(){throw Error('blocked');}});
+    else localStorage.setItem(key,String(Date.now()+10000));
+   },{key:expiryKey,blocked});
+   await releaseCatalogUi(f.page);
+   await f.page.evaluate(()=>fixture.delayed());
+   await f.page.waitForFunction(()=>fixture.appCheckForces.length===1,null,{timeout:3000});
+   await f.page.evaluate(()=>AppBackend.packSuggestions('합성'));
+   assert.equal(requests(f,'packs/suggestions')[0].appCheck,token);
+   assert.deepEqual(f.errors,[]);
+  }finally{await f.close();}
+ }
+});
+test('조기 복원이 실패하면 같은 만료 시각을 지우고 로그인에서 다시 시도한다',async()=>{
+ const f=await fixture({catalogPage:true,holdUi:true,appError:{code:'appCheck/fetch-network-error'}});
+ try{
+  await f.page.evaluate(key=>localStorage.setItem(key,String(Date.now()+600000)),expiryKey);
+  await releaseCatalogUi(f.page);
+  await f.page.waitForFunction(key=>localStorage.getItem(key)===null,expiryKey,{timeout:3000});
+  await f.page.evaluate(()=>{fixture.appError=null;return AppBackend.packSuggestions('복원 실패');});
+  assert.equal(requests(f,'packs/suggestions')[0].appCheck,undefined);
+  await signIn(f);await ready(f);
+  assert.deepEqual(await f.page.evaluate(()=>fixture.appCheckForces),[false,false]);
+  assert.equal(requests(f,'registration').length,1);
+ }finally{await f.close();}
+});

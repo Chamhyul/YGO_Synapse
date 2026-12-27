@@ -1511,6 +1511,11 @@ function prepareRegistrationAppCheck(){
    // 자동 갱신은 보호 요청이 토큰을 확보한 뒤에만 켠다.
    check.activate(new root.firebase.appCheck.ReCaptchaEnterpriseProvider('6Le3FaksAAAAAFE9lMsuyGfgTkvNaVzrThMUthe3'),false);
   }
+  // SDK가 자동 갱신한 증명도 같은 공개 조회 메모리에 반영한다.
+  if(productionHost && !portfolioDemo){
+   try{check.onTokenChanged?.(result=>rememberCatalogAppCheck(result?.token));}
+   catch(_){} // 구독할 수 없어도 로그인과 직접 발급은 유지한다.
+  }
   return check;
  })().catch(error=>{registrationAppCheck=undefined;throw error;});
  return registrationAppCheck;
@@ -1628,7 +1633,21 @@ function isPublicCatalogRequest(endpoint,body){
   || /^packs\/[a-z0-9-]{1,40}\/(cards|cids)$/i.test(endpoint);
 }
 // exp는 전송을 중단할 시점에만 사용한다. 신뢰 여부는 서버의 Admin SDK가 판단한다.
+const catalogExpiryKey='synapse-catalog-appcheck-exp-v1';
+const catalogExpiryMargin=30000;
 let catalogProof;
+// 만료 시각은 SDK 호출 시점만 결정한다. 캐시가 지워졌으면 신규 발급될 수 있다.
+function cachedCatalogExpiry(){
+ try{
+  const expires=Number(root.localStorage.getItem(catalogExpiryKey));
+  if(Number.isSafeInteger(expires) && expires>Date.now()+catalogExpiryMargin)return expires;
+ }catch(_){}
+}
+function forgetCatalogExpiry(expires){
+ try{
+  if(root.localStorage.getItem(catalogExpiryKey)===String(expires))root.localStorage.removeItem(catalogExpiryKey);
+ }catch(_){}
+}
 function rememberCatalogAppCheck(token){
  if(!productionHost || portfolioDemo || catalogProof?.token===token)return;
  catalogProof=undefined;
@@ -1636,24 +1655,32 @@ function rememberCatalogAppCheck(token){
  try{
   const payload=token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
   const {exp}=JSON.parse(atob(payload));
-  if(Number.isSafeInteger(exp) && exp*1000>Date.now())catalogProof={token,expires:exp*1000};
+  const expires=exp*1000;
+  if(!Number.isSafeInteger(exp) || !Number.isSafeInteger(expires) || expires<=Date.now())return;
+  catalogProof={token,expires};
+  if(expires>Date.now()+catalogExpiryMargin && cachedCatalogExpiry()!==expires){
+   root.localStorage.setItem(catalogExpiryKey,String(expires));
+  }
  }catch(_){} // 읽을 수 없는 증명은 공개 요청에 재사용하지 않는다.
 }
 function readyCatalogAppCheck(){
  if(!catalogProof)return;
  const remaining=catalogProof.expires-Date.now();
- if(remaining>30000)return catalogProof.token;
+ if(remaining>catalogExpiryMargin)return catalogProof.token;
  // 만료 직전에는 SDK도 같은 토큰을 돌려줄 수 있으므로 실제 만료까지 첨부만 생략한다.
  if(remaining>0)return;
  catalogProof=undefined;
  // 만료 시 첫 조회는 즉시 보내고 이후 조회를 위해 SDK 캐시를 다시 확인한다.
  if(!catalogAppCheckPending)startCatalogAppCheck();
 }
-function startCatalogAppCheck(){
+function startCatalogAppCheck(expectedExpiry){
  appCheckRequested=true;
  catalogAppCheckPending=prepareRegistrationAppCheck().then(()=>getApiAppCheckToken(false));
  const clear=()=>{catalogAppCheckPending=undefined;};
- catalogAppCheckPending.then(token=>{rememberCatalogAppCheck(token);clear();},clear);
+ catalogAppCheckPending.then(token=>{rememberCatalogAppCheck(token);clear();},()=>{
+  if(expectedExpiry)forgetCatalogExpiry(expectedExpiry);
+  clear();
+ });
 }
 // 발급은 SDK에 맡기며 공개 조회는 이 작업을 기다리지 않는다.
 function scheduleCatalogAppCheck(intent=false){
@@ -1667,23 +1694,31 @@ function scheduleCatalogAppCheck(intent=false){
      root.navigator?.connection?.saveData)return;
  }
  catalogAppCheckScheduled=true;
- const start=()=>{
+ const start=expectedExpiry=>{
   if(document.hidden || appCheckRequested || loginInProgress || registrationCheckPending ||
      serviceLoginFailureCode || !preparedFirebaseAuth || preparedFirebaseAuth.currentUser){
    catalogAppCheckScheduled=false;
    return;
   }
-  startCatalogAppCheck();
+  startCatalogAppCheck(expectedExpiry);
  };
- serviceUiReady.then(()=>setTimeout(()=>{
+ serviceUiReady.then(()=>{
   if(appCheckRequested)return;
-  if(root.requestIdleCallback)root.requestIdleCallback(start,{timeout:1000});
-  else start();
- },CATALOG_APP_CHECK_DELAY_MS)).catch(()=>{catalogAppCheckScheduled=false;});
+  const expires=cachedCatalogExpiry();
+  if(expires)return start(expires);
+  setTimeout(()=>{
+   if(appCheckRequested)return;
+   if(root.requestIdleCallback)root.requestIdleCallback(()=>start(),{timeout:1000});
+   else start();
+  },CATALOG_APP_CHECK_DELAY_MS);
+ }).catch(()=>{catalogAppCheckScheduled=false;});
 }
 function getRegistrationAppCheck(signal,forceRefresh=false){
  appCheckRequested=true;
- if(forceRefresh)catalogProof=undefined;
+ if(forceRefresh){
+  if(catalogProof)forgetCatalogExpiry(catalogProof.expires);
+  catalogProof=undefined;
+ }
  const pending=!forceRefresh && catalogAppCheckPending;
  return awaitApiPreparation(prepareRegistrationAppCheck().then(async check=>{
   const token=await (pending || getApiAppCheckToken(forceRefresh));
