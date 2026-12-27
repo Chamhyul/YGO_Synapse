@@ -213,7 +213,7 @@ async function fixture(options={},sharedBrowser){
   }
   if(url.pathname!=='/')return route.abort();
   await route.fulfill({contentType:'text/html',body:`<!doctype html><meta charset="utf-8">
-   ${options.catalogPage?'<input id="card-search">':''}
+   ${options.catalogPage?html.match(/<script id="catalog-environment-prepare">[\s\S]*?<\/script>/)[0]+'<input id="card-search">':''}
    ${options.settingsLogin?authHints+'<div id="settings-test" hidden>'+settingsLogin+'</div>':''}
    ${modal}<div id="signup-modal" class="modal" hidden><input id="terms-agree-cb"><input id="privacy-agree-cb"><p id="signup-status"></p><button id="signup-complete-btn"></button></div>
    <div id="home-unauth-content"></div><div id="home-auth-content" hidden></div><div id="loading-overlay" hidden><span id="loading-text"></span></div><output id="applied">0</output><section data-account-card><span data-account="membership"></span><span data-account="nickname"></span><span data-account="joined"></span></section><button id="auth-capsule-btn"><span class="auth-icon"></span></button>
@@ -256,6 +256,7 @@ async function fixture(options={},sharedBrowser){
    fixture.activations=[];fixture.refreshes=[];
    let releaseModule;const moduleReady=${options.holdModule?'new Promise(r=>releaseModule=r)':'Promise.resolve()'};fixture.releaseModule=()=>releaseModule?.();
    const appCheck={async getToken(force){await moduleReady;return check(force);},activate(_provider,refresh){fixture.activations.push(refresh);if(refresh)this.getToken(false).catch(()=>{});},setTokenAutoRefreshEnabled(enabled){fixture.refreshes.push(enabled);}};
+   appCheck.onTokenChanged=fn=>{fixture.changed=fn;};
    const defaultFirebaseApp={name:'[DEFAULT]',options:{}};
    const fixtureFirebase={apps:[defaultFirebaseApp],app:()=>defaultFirebaseApp,auth:()=>{fixture.sdkReadyAt??=performance.now();return auth;},appCheck:()=>appCheck},YgoAuthBootstrap={appCheckStarted:${!options.coldAppCheck&&!options.coldSdk}};
    fixtureFirebase.appCheck.ReCaptchaEnterpriseProvider=class{};

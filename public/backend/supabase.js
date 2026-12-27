@@ -101,7 +101,10 @@ const client=(()=>{
   // 공개 조회에는 이미 준비된 앱 증명만 보낸다. 로그인과 발급을 기다리지 않는다.
   const publicCatalog=!includeToken && !appCheck && !portfolioDemo && productionHost
    && isPublicCatalogRequest(path.split('?')[0],body);
-  if(publicCatalog)appCheck=readyCatalogAppCheck();
+  if(publicCatalog){
+   catalogRequestStarted=true;
+   appCheck=readyCatalogAppCheck();
+  }
   const epoch=store.root.session.epoch;
   const firebaseUser=state.firebaseUser;
   const checkSession=()=>{
@@ -1459,9 +1462,13 @@ let previewPhotoAppCheck;
 let loginAppCheckWarmup;
 let catalogAppCheckPending;
 let catalogAppCheckScheduled=false;
+let catalogIntent=false;
+let catalogIntentScheduled=false;
+let catalogRequestStarted=false;
 let appCheckRequested=false;
 // 첫 입력과 결과 표시에 우선순위를 두고 백그라운드 발급만 늦춘다.
 const CATALOG_APP_CHECK_DELAY_MS=1500;
+const CATALOG_INTENT_DELAY_MS=400;
 const loadedFirebaseScripts=new Map();
 const preloadedFirebaseScripts=new Set();
 const firebaseScripts=Object.freeze({app:'/__/firebase/13.0.0/firebase-app-compat.js',
@@ -1684,16 +1691,16 @@ function startCatalogAppCheck(expectedExpiry){
 }
 // 발급은 SDK에 맡기며 공개 조회는 이 작업을 기다리지 않는다.
 function scheduleCatalogAppCheck(intent=false){
- if(!productionHost || portfolioDemo || catalogAppCheckScheduled || appCheckRequested ||
-    client.state.auth!=='firebase' || initialAuthPending || !preparedFirebaseAuth ||
-    preparedFirebaseAuth.currentUser || root.YgoDiscordPopup?.isCallback)return;
- if(!intent){
+ if(!productionHost || portfolioDemo || appCheckRequested || root.YgoDiscordPopup?.isCallback ||
+    root.navigator?.connection?.saveData)return;
+ if(intent)catalogIntent=true;
+ if(client.state.auth!=='firebase' || initialAuthPending || !preparedFirebaseAuth ||
+    preparedFirebaseAuth.currentUser)return;
+ if(!catalogIntent){
   const path=location.pathname.replace(/\/$/,'');
   const registration=path==='/manage' && (new URLSearchParams(location.search).get('tab')||'add')==='add';
-  if((path && path!=='/search' && !registration) || !document.getElementById('card-search') ||
-     root.navigator?.connection?.saveData)return;
+  if((path && path!=='/search' && !registration) || !document.getElementById('card-search'))return;
  }
- catalogAppCheckScheduled=true;
  const start=expectedExpiry=>{
   if(document.hidden || appCheckRequested || loginInProgress || registrationCheckPending ||
      serviceLoginFailureCode || !preparedFirebaseAuth || preparedFirebaseAuth.currentUser){
@@ -1702,6 +1709,24 @@ function scheduleCatalogAppCheck(intent=false){
   }
   startCatalogAppCheck(expectedExpiry);
  };
+ // 유효한 SDK 캐시가 예상될 때에는 UI 준비보다 먼저 복원한다.
+ const cached=cachedCatalogExpiry();
+ if(cached)return start(cached);
+ // 검색창을 열고 바로 조회하지 않은 경우에만 유휴 시간에 앞당긴다.
+ // 이미 검색이 시작됐다면 원래의 지연 예약을 유지한다.
+ if(catalogIntent && !catalogIntentScheduled && !catalogRequestStarted){
+  catalogIntentScheduled=true;
+  serviceUiReady.then(()=>setTimeout(()=>{
+   const run=()=>{
+    catalogIntentScheduled=false;
+    if(!catalogRequestStarted)start();
+   };
+   if(root.requestIdleCallback)root.requestIdleCallback(run,{timeout:500});
+   else run();
+  },CATALOG_INTENT_DELAY_MS)).catch(()=>{catalogIntentScheduled=false;});
+ }
+ if(catalogAppCheckScheduled)return;
+ catalogAppCheckScheduled=true;
  serviceUiReady.then(()=>{
   if(appCheckRequested)return;
   const expires=cachedCatalogExpiry();
@@ -2319,6 +2344,20 @@ function prepareDiscordRestore(){
  }};
 }
 let discordRestore=portfolioDemo?null:prepareDiscordRestore();
+// 재방문 환경 응답은 본문 스크립트를 기다리는 동안 처리한다. 인증 구독은 initAuth에서 한 번만 연결한다.
+function prepareCatalogRestore(){
+ if(!productionHost || portfolioDemo || discordRestore || root.YgoDiscordPopup?.isCallback ||
+    !(root.YgoCatalogEnvironment instanceof Promise))return;
+ lastSearchWarmup=performance.now();
+ const environment=root.YgoCatalogEnvironment.then(value=>value && {...value,localInventory:false});
+ delete root.YgoCatalogEnvironment;
+ const auth=environment.then(value=>{
+  if(value?.environment==='production' && value.authMode==='firebase')return loadFirebaseAuth();
+ });
+ auth.catch(()=>{});
+ return {environment,auth};
+}
+let catalogRestore=prepareCatalogRestore();
 function initAuth() {
  if(authEnvironment)return authEnvironment;
  if(portfolioDemo){
@@ -2336,9 +2375,11 @@ function initAuth() {
  document.getElementById('home-unauth-content').hidden=false;document.getElementById('home-auth-content').hidden=true;UserStore.isUserDataSyncDone=true;
  const resume=discordRestore;
  discordRestore=null;
+ const early=catalogRestore;
+ catalogRestore=null;
  setSessionRestoring(Boolean(resume || hasSessionHint() || client.state.token));
  toggleLoginBtn();
- const preparation=(resume?.environment || readAuthEnvironment()).then(async environment=>{
+ const preparation=(resume?.environment || early?.environment || readAuthEnvironment()).then(async environment=>{
   if(productionHost && (environment?.environment!=='production' || environment.authMode!=='firebase')){
    throw Error('운영 인증 상태를 확인하지 못했습니다.');
   }
@@ -2368,8 +2409,13 @@ function initAuth() {
   client.state.token=null;
   sessionStorage.removeItem('synapse-sql-ui-session');
   if(productionHost)connectProductionServices();
-  const auth=await (resume?.auth || loadFirebaseAuth());
+  const auth=await (resume?.auth || early?.auth || loadFirebaseAuth());
   preparedFirebaseAuth=auth;
+  if(early && !auth.currentUser && !hasSessionHint() && !document.hidden && !loginInProgress &&
+     !registrationCheckPending && !appCheckRequested && !serviceLoginFailureCode){
+   const expires=cachedCatalogExpiry();
+   if(expires)startCatalogAppCheck(expires);
+  }
   if(productionHost)observeSettingsLogin();
   if(resume)resume.allowRestore(true);
   else observeFirebaseAuth(auth);

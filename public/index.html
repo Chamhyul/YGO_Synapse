@@ -109,6 +109,22 @@
             } catch (_) { /* 일반 페이지의 인증 초기화는 그대로 진행한다. */ }
         })();
     </script>
+    <script id="catalog-environment-prepare">
+        // 재방문 시 HTML을 읽는 동안 기존 환경 요청만 시작한다. SDK 실행은 연결 모듈에서 환경 확인 후 진행한다.
+        (() => {
+            if (!['ygo-synapse.web.app', 'ygosynapse.com', 'ygo-synapse.firebaseapp.com'].includes(location.hostname)
+                || window.YgoDiscordPopup?.isCallback || document.hidden || navigator.connection?.saveData) return;
+            const path = location.pathname.replace(/\/$/, '');
+            const params = new URLSearchParams(location.search);
+            if (params.has('code') || (path && path !== '/search' && !(path === '/manage' && (params.get('tab') || 'add') === 'add'))) return;
+            try {
+                const expiry = Number(localStorage.getItem('synapse-catalog-appcheck-exp-v1'));
+                if (!Number.isSafeInteger(expiry) || expiry <= Date.now() + 30000) return;
+                window.YgoCatalogEnvironment = fetch('/api/v2/environment', { signal: AbortSignal.timeout(30000) })
+                    .then(response => response.ok ? response.json() : null).catch(() => null);
+            } catch (_) {} // 저장소가 차단된 경우 기존 초기화에서 조회한다.
+        })();
+    </script>
     <script id="published-card-suggestion-index" type="application/json">null</script>
     <script>
         (() => {

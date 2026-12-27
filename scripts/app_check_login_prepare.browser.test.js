@@ -172,11 +172,9 @@ test('첫 발급은 지연하고 새로고침 후에는 만료 시각만 참고�
   assert.equal(await f.page.evaluate(key=>localStorage.getItem(key),expiryKey),String(exp*1000));
   await f.page.reload();
   await f.page.waitForFunction(()=>document.body.dataset.prepared==='true');
-  await f.page.evaluate(()=>{
-   firebase.appCheck().onTokenChanged=fn=>{fixture.changed=fn;};
-  });
-  await releaseCatalogUi(f.page);
   await f.page.waitForFunction(()=>fixture.appCheckForces.length===1,null,{timeout:3000});
+  assert.equal(requests(f,'environment').length,2);
+  await releaseCatalogUi(f.page);
   await f.page.evaluate(()=>AppBackend.packSuggestions('재방문'));
   const refreshed=proof(exp+600);
   await f.page.evaluate(token=>{fixture.changed({token});return AppBackend.packSuggestions('갱신');},refreshed);
@@ -230,5 +228,75 @@ test('조기 복원이 실패하면 같은 만료 시각을 지우고 로그인�
   await signIn(f);await ready(f);
   assert.deepEqual(await f.page.evaluate(()=>fixture.appCheckForces),[false,false]);
   assert.equal(requests(f,'registration').length,1);
+ }finally{await f.close();}
+});
+
+test('환경 확인 전에 검색창을 열어도 SDK는 실행하지 않고 확인 후 지연 예약을 한 번만 앞당긴다',async()=>{
+ const f=await fixture({catalogPage:true,holdEnvironment:true,holdUi:true,coldAppCheck:true,openModal:false,waitForPreparation:false});
+ try{
+  await f.page.evaluate(()=>{
+   const timer=window.setTimeout;
+   fixture.intentTimers=[];
+   window.setTimeout=(fn,delay,...args)=>{
+    if(delay===400){fixture.intentTimers.push(fn);return 0;}
+    return timer(fn,delay,...args);
+   };
+   AppBackend.prepareSearchServer();
+   AppBackend.prepareSearchServer();
+  });
+  assert.deepEqual(await f.page.evaluate(()=>fixture.activations),[]);
+  f.releaseServerPrepare();
+  await f.page.waitForFunction(()=>document.body.dataset.prepared==='true');
+  await releaseCatalogUi(f.page);
+  await f.page.evaluate(()=>{
+   AppBackend.prepareSearchServer();
+   window.requestIdleCallback=fn=>fn();
+   fixture.intentTimers[0]();
+   fixture.delayed();
+  });
+  assert.deepEqual(await f.page.evaluate(()=>[fixture.intentTimers.length,fixture.appCheckForces]),[1,[false]]);
+  assert.equal(requests(f,'environment').length,1);
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}
+});
+test('이미 시작한 팩 조회는 검색 의도에 따른 발급을 앞당기지 않는다',async()=>{
+ const f=await fixture({catalogPage:true,holdUi:true,coldAppCheck:true,openModal:false});
+ try{
+  await releaseCatalogUi(f.page);
+  await f.page.evaluate(async()=>{
+   const timer=window.setTimeout;
+   window.setTimeout=(fn,delay,...args)=>{
+    if(delay===400){fixture.intentTimer=fn;return 0;}
+    return timer(fn,delay,...args);
+   };
+   window.requestIdleCallback=fn=>fn();
+   AppBackend.prepareSearchServer();
+   await AppBackend.packSuggestions('즉시');
+   fixture.intentTimer();
+  });
+  assert.deepEqual(await f.page.evaluate(()=>fixture.appCheckForces),[]);
+  await f.page.evaluate(()=>fixture.delayed());
+  assert.deepEqual(await f.page.evaluate(()=>fixture.appCheckForces),[false]);
+  assert.equal(requests(f,'packs/suggestions').length,1);
+ }finally{await f.close();}
+});
+
+test('캐시 힌트가 있어도 잘못된 환경에서는 SDK를 실행하지 않고 재시도는 환경을 다시 확인한다',async()=>{
+ const {nativeSdk}=require('./fixtures/firebase-sdk-prepare.cjs');
+ const f=await nativeSdk({catalogPage:true,restore:false,holdUi:true,openModal:false});
+ const count=path=>f.requests.filter(r=>r.path==='/api/v2/'+path).length;
+ try{
+  await f.page.waitForFunction(()=>fixture.observerCalls===1);
+  await f.page.evaluate(key=>localStorage.setItem(key,String(Date.now()+600000)),expiryKey);
+  f.control.environment={environment:'preview',authMode:'demo'};
+  await f.page.reload();
+  await f.page.waitForFunction(()=>fixture.state().failed==='AUTH_PREPARATION_FAILED',null,{timeout:4000});
+  assert.deepEqual(await f.page.evaluate(()=>[fixture.sdkEvents,fixture.appCheckForces]),[[],[]]);
+  assert.equal(count('environment'),2);
+  f.control.environment={environment:'production',authMode:'firebase'};
+  await f.page.evaluate(()=>fixture.prepare());
+  await f.page.waitForFunction(()=>fixture.observerCalls===1,null,{timeout:4000});
+  assert.equal(count('environment'),3);
+  assert.equal(count('registration'),0);
  }finally{await f.close();}
 });

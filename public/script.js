@@ -76,7 +76,7 @@ const FIREBASE_CONFIG = {
 let _cachedAuthToken = null;
 
 // Firebase App Check 즉시 초기화
-if (!window.YgoDiscordPopup?.isCallback && typeof firebase !== 'undefined' && firebase.appCheck && !window.YgoAuthBootstrap?.appCheckStarted) {
+if (!globalThis.AppBackend && !window.YgoDiscordPopup?.isCallback && typeof firebase !== 'undefined' && firebase.appCheck && !window.YgoAuthBootstrap?.appCheckStarted) {
     // localhost에서 운영의 App Check 보호 API를 호출할 수 있도록 debug token을 발급합니다.
     // 콘솔에 출력된 토큰은 Firebase Console > App Check에서 한 번 등록해야 합니다.
     if (IS_LOCAL_DEV) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
@@ -10239,6 +10239,7 @@ function setupPackNameAutocomplete(input, suggestions, onSelect) {
     });
 
     input.addEventListener('focus', () => {
+        globalThis.AppBackend?.prepareSearchServer?.();
         if (!input.value.trim()) return;
         if (globalThis.AppBackend?.packSuggestions) {
             fetchSuggestions(input.value);
@@ -13934,6 +13935,7 @@ function openSheetInputOverlay(type, trigger, label, value, onSelect = null) {
     overlay.dataset.sheetInputType = type;
     input._cancelSuggestions?.();
     activeOverlayType = type;
+    if (type === 'pack') globalThis.AppBackend?.prepareSearchServer?.();
     packOverlaySelect = onSelect;
     packOverlayLastSuggestions = [];
     registrationOverlayLastSuggestions = [];
