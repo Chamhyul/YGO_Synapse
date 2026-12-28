@@ -1391,3 +1391,40 @@ test('운영 개인 API와 문의 알림은 두 토큰을 병렬 준비하고 �
     await assert.rejects(pending,/계정이 변경/);
     assert.equal(calls.length,17);
 });
+
+test('이름 추천은 사전 검색의 CID별 종류를 순서대로 사용하고 누락된 카드만 상세 조회한다', async () => {
+    const f = fixture({ type: 'Trap' });
+    const input = { value: '합성' };
+    const raw = ['4009','4007','4008'].map(cid => ({ type: 'name', value: '합성 '+cid, cid }));
+    f.context.document = { activeElement: input, getElementById: () => input };
+    f.context.YgoCardSuggestionIndex = { get: () => raw };
+    const fetch = f.context.fetch;
+    let searches = 0;
+    f.context.fetch = async (url, options) => {
+        if (!url.startsWith('/api/v2/search?')) return fetch(url, options);
+        searches++;
+        return { ok: true, json: async () => ({ cards: [{ cid: '4008', type: 'Monster' },
+            { cid: '4009', type: 'Spell' }, { cid: '4007', type: 'unknown' }], next: null }) };
+    };
+    f.backend.prepareCatalogSearch(input);
+    const pending = f.backend.prepareSuggestions(input.value, false);
+    f.backend.prepareCatalogSearch(input, { suggestionReady: true });
+    assert.deepEqual(Array.from(await pending, card => card.cardType), ['Spell','Trap','Monster']);
+    assert.equal(searches, 1);
+    assert.deepEqual(f.requests.map(r=>r.url), ['/api/v2/cards/4007?locale=ko']);
+    assert.deepEqual(Array.from(f.backend.getCachedMainSuggestions(raw), card => card.cardType), ['Spell','Trap','Monster']);
+});
+
+test('입력이 바뀌면 취소된 추천을 위해 상세를 요청하지 않는다', async () => {
+    const f = fixture(), input = { value: '합성' };
+    f.context.document = { activeElement: input, getElementById: () => input };
+    f.context.YgoCardSuggestionIndex = { get: () => ['4007','4008'].map(cid => ({ type:'name', value:'합성 '+cid, cid })) };
+    f.backend.prepareCatalogSearch(input);
+    const pending = f.backend.prepareSuggestions(input.value, false);
+    input.value = '';
+    f.backend.prepareCatalogSearch(null);
+    assert.equal(await pending, false);
+    assert.equal(f.requests.length, 1);
+    assert.match(f.requests[0].url, /^\/api\/v2\/search\?/);
+    assert.equal(f.requests[0].options.signal.aborted, true);
+});

@@ -300,3 +300,74 @@ test('캐시 힌트가 있어도 잘못된 환경에서는 SDK를 실행하지 �
   assert.equal(count('registration'),0);
  }finally{await f.close();}
 });
+
+test('이름 후보 5개는 검색 1건을 공유하고 토큰 준비 후 정확히 일치한 상세만 실제 선택과 공유한다',async()=>{
+ const token=proof(Math.floor(Date.now()/1000)+3600);
+ const f=await fixture({catalogPage:true,coldAppCheck:true,holdUi:true,openModal:false,appCheckToken:token});
+ let release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ try{
+  const cards=Array.from({length:5},(_,i)=>({cid:String(4007+i),type:'Monster',name:'합성 카드 '+(4007+i)}));
+  let searches=0;
+  await f.page.route('**/api/v2/search?*',route=>{
+   searches++;
+   return route.fulfill({json:{success:true,cards,next:null}});
+  });
+  let details=0;
+  await f.page.route('**/api/v2/cards/**',async route=>{details++;await gate;return route.fallback();});
+  await f.page.evaluate(key=>{localStorage.setItem(key,String(Date.now()+600000));fixture.releaseUi();},expiryKey);
+  await f.page.waitForFunction(()=>fixture.appCheckForces.length===1);
+  const result=await f.page.evaluate(async cards=>{
+   const input=document.getElementById('card-search');
+   input.focus();input.value=cards[0].name;
+   window.YgoCardSuggestionIndex={get:()=>cards.map(({cid,name})=>({cid,type:'name',value:name}))};
+   const controller=new AbortController();
+   AppBackend.prepareCatalogSearch(input);
+   const matches=await AppBackend.prepareSuggestions(input.value,false,controller.signal);
+   controller.abort();
+   fixture.detail=AppBackend.request('getCardMetadata',{cid:cards[0].cid});
+   return matches.map(item=>item.cardType);
+  },cards);
+  release();
+  assert.deepEqual(result,Array(5).fill('Monster'));
+  assert.equal((await f.page.evaluate(()=>fixture.detail)).cid,'4007');
+  assert.equal(searches,1);
+  assert.equal(details,1);
+  assert.equal(requests(f,'cards/4007')[0].appCheck,token);
+  assert.equal(requests(f,'cards/4007')[0].authorization,undefined);
+  assert.deepEqual(f.errors,[]);
+ }finally{release();await f.close();}
+});
+
+test('앱 증명이 늦어도 모바일 이름 후보를 표시하고 준비 후에는 현재 입력의 상세 한 장만 받는다',async()=>{
+ const token=proof(Math.floor(Date.now()/1000)+3600);
+ const f=await fixture({catalogPage:true,coldAppCheck:true,holdUi:true,holdAppCheck:true,openModal:false,appCheckToken:token});
+ try{
+  const cards=Array.from({length:5},(_,i)=>({cid:String(4007+i),type:'Monster',name:'합성 카드 '+(4007+i)}));
+  let searches=0;
+  await f.page.route('**/api/v2/search?*',route=>{
+   searches++;
+   return route.fulfill({json:{success:true,cards,next:null}});
+  });
+  await f.page.evaluate(key=>{localStorage.setItem(key,String(Date.now()+600000));fixture.releaseUi();},expiryKey);
+  await f.page.waitForFunction(()=>fixture.appCheckForces.length===1);
+  const count=await f.page.evaluate(async cards=>{
+   const input=document.createElement('input');
+   input.id='mobile-card-search';document.body.append(input);
+   input.focus();input.value=cards[0].name;
+   window.YgoCardSuggestionIndex={get:()=>cards.map(({cid,name})=>({cid,type:'name',value:name}))};
+   AppBackend.prepareCatalogSearch(input);
+   return (await AppBackend.prepareSuggestions(input.value,true)).length;
+  },cards);
+  assert.equal(count,5);
+  assert.equal(searches,1);
+  assert.equal(f.calls.filter(r=>r.path.startsWith('/api/v2/cards/')).length,0);
+  const response=f.page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v2/cards/4007',{timeout:3000});
+  await f.page.evaluate(()=>fixture.releaseCheck());
+  await response;
+  const details=f.calls.filter(r=>r.path.startsWith('/api/v2/cards/'));
+  assert.equal(details.length,1);
+  assert.equal(details[0].appCheck,token);
+  assert.equal(details[0].authorization,undefined);
+ }finally{await f.close();}
+});

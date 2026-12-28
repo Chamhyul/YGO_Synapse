@@ -800,3 +800,25 @@ test('모바일 미설정 필터 종료는 상시 칩과 데스크톱 추가 상
     assert.equal(state.addedFilters.includes('monster'), true);
     assert.equal(area.querySelectorAll('.catalog-search-chip').some(node => node.dataset.filterKey === 'monster' && !node.hidden), true);
 });
+
+test('사전 검색은 5초 요청 제한과 완료 후 30초 재사용 기한을 구분한다', async t => {
+    for (const elapsed of [5500, 29999, 30000, 'timeout']) await t.test(String(elapsed), async () => {
+        const c = fixture(), timers = new Map(), input = { value: '합성 카드' };
+        let now = 1000, calls = 0;
+        useSupabaseSearch(c, async () => ({ cards: [], next: null, sequence: ++calls }), () => {});
+        Object.assign(c, { AbortController, Date: { now: () => now }, document: { activeElement: input },
+            setTimeout: (fn, delay) => { timers.set(delay, fn); return delay; }, clearTimeout: id => timers.delete(id) });
+        c.prepareCatalogSearch(input);
+        timers.get(180)();
+        if (elapsed === 'timeout') timers.get(5000)();
+        now += 300;
+        await vm.runInContext('preparedCatalogSearch.response', c);
+        assert.equal(timers.has(5000), false);
+        if (elapsed !== 'timeout') now += elapsed;
+        const applied = [];
+        c.client.rememberSearchResults = result => applied.push(result.sequence);
+        await c.showCatalogSearch(input.value, 'auto', 1, false);
+        assert.equal(calls, elapsed < 30000 ? 1 : 2);
+        assert.deepEqual(applied, [calls]);
+    });
+});

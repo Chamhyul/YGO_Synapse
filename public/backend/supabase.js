@@ -448,12 +448,15 @@ const client=(()=>{
  }
  const cardRequests=new Map();
  const suggestionDetails = new Map();
+ const suggestionWarmups = new Map();
  async function ensureCard(cid){
   const cached=cardFor(cid);if(cached&&!cached.inventoryOnly)return cached;
   const locale = UIStore.currentRegion || 'ko';
-  const prepared = readSuggestionCache(suggestionDetails, JSON.stringify([String(cid), locale]));
+  const key=JSON.stringify([String(cid),locale]);
+  const prepared = readSuggestionCache(suggestionDetails,key);
+  const fetchCard=()=>api('cards/'+encodeURIComponent(cid)+'?locale='+locale,undefined,{includeToken:false}).then(value=>value.card);
   if(!cardRequests.has(String(cid)))cardRequests.set(String(cid),(prepared ? Promise.resolve(prepared)
-   : api('cards/'+encodeURIComponent(cid)+'?locale='+locale,undefined,{includeToken:false}).then(value=>value.card)).then(card=>{
+   : suggestionWarmups.get(key)?.catch(fetchCard) ?? fetchCard()).then(card=>{
    const cached=cardFor(cid);
    if(cached&&!cached.inventoryOnly)return cached;
    putCard(card);index();return card;
@@ -762,16 +765,17 @@ const client=(()=>{
   return [...cards.values()];
  }
 
- async function resolveMainSuggestions(candidates, locale, signal) {
+ async function resolveMainSuggestions(candidates, locale, signal, summary, query) {
   const pendingCards = new Map();
-  function readCard(cid) {
+  function readCard(cid, requestSignal=signal) {
    const known = cardFor(cid);
    if (known && !known.inventoryOnly && !known.projectionOnly) return Promise.resolve(known);
    const key = JSON.stringify([String(cid), locale]);
    const prepared = readSuggestionCache(suggestionDetails, key);
    if (prepared) return Promise.resolve(prepared);
+   if (suggestionWarmups.has(key)) return suggestionWarmups.get(key);
    if (!pendingCards.has(cid)) {
-    pendingCards.set(cid, api('cards/'+encodeURIComponent(cid)+'?locale='+locale, undefined, { includeToken: false, signal })
+    pendingCards.set(cid, api('cards/'+encodeURIComponent(cid)+'?locale='+locale, undefined, { includeToken: false, signal:requestSignal })
      .then(({card}) => {
       if (!isSuggestionCardType(card?.type)) throw Error('카드 종류를 확인할 수 없습니다.');
       return saveSuggestionCache(suggestionDetails, key, card, 16);
@@ -808,13 +812,28 @@ const client=(()=>{
    if (candidate.type === 'number') {
     suggestions = await resolveNumber(candidate);
    } else {
-    const cards = candidate.cid ? [await readCard(candidate.cid)] : await findExactSuggestionCards(candidate, locale, signal);
+    const match = candidate.cid && summary?.cards?.find(card =>
+     String(card.cid) === String(candidate.cid) && isSuggestionCardType(card.type));
+    const cards = match ? [match] : candidate.cid ? [await readCard(candidate.cid)] : await findExactSuggestionCards(candidate, locale, signal);
     suggestions = cards.map(card => ({ ...candidate, cid: String(card.cid), cardType: card.type }));
    }
    if (suggestions.some(suggestion => !isSuggestionCardType(suggestion.cardType))) throw Error('카드 종류를 확인할 수 없습니다.');
    return saveSuggestionCache(mainSuggestions, mainSuggestionKey(candidate, locale), suggestions, cardSuggestionCacheMaxEntries);
   }
 
+  // Enter로 추천이 닫혀도 실제 상세 조회가 이 요청을 이어 쓴다.
+  function warmExactCard(){
+   if(!summary || signal?.aborted || !readyCatalogAppCheck())return;
+   const exact=candidates.filter(item=>item.type==='name' && item.value===query && item.cid);
+   if(exact.length!==1)return;
+   const cid=String(exact[0].cid), key=JSON.stringify([cid,locale]);
+   if(cardRequests.has(cid) || suggestionWarmups.has(key) || !summary.cards.some(card=>String(card.cid)===cid))return;
+   const pending=readCard(cid,AbortSignal.timeout(5000));
+   suggestionWarmups.set(key,pending);
+   const clear=()=>suggestionWarmups.delete(key);
+   pending.then(clear,clear);
+  }
+  if(summary)whenCatalogProofReady(preparedCatalogSearch,warmExactCard);
   const groups = await Promise.all(candidates.map(resolveCandidate));
   return groups.flat();
  }
@@ -1665,6 +1684,11 @@ function rememberCatalogAppCheck(token){
   const expires=exp*1000;
   if(!Number.isSafeInteger(exp) || !Number.isSafeInteger(expires) || expires<=Date.now())return;
   catalogProof={token,expires};
+  if(expires>Date.now()+catalogExpiryMargin && preparedCatalogSearch?.onProof){
+   const run=preparedCatalogSearch.onProof;
+   preparedCatalogSearch.onProof=null;
+   queueMicrotask(run);
+  }
   if(expires>Date.now()+catalogExpiryMargin && cachedCatalogExpiry()!==expires){
    root.localStorage.setItem(catalogExpiryKey,String(expires));
   }
@@ -1894,27 +1918,44 @@ function applyPhotoIllustration(input,item,preserveRarities=false){
 }
 const CATALOG_SEARCH_PAGE_SIZE = 100;
 const CATALOG_SEARCH_PREPARE_MS = 180;
-const CATALOG_SEARCH_PREPARED_TTL_MS = 5000;
+const CATALOG_SEARCH_TIMEOUT_MS = 5000;
+const CATALOG_SEARCH_PREPARED_TTL_MS = 30000;
 let preparedCatalogSearch;
 
+// 현재 입력 하나에만 연결한다. 발급하지 않으며 검색 실행과 기존 180ms 타이머도 막지 않는다.
+function whenCatalogProofReady(entry,run){
+ if(!entry || !productionHost || portfolioDemo)return;
+ if(readyCatalogAppCheck())return run();
+ entry.onProof=()=>{
+  if(entry===preparedCatalogSearch && matchesPreparedCatalogSearch(entry,entry.query,UIStore.currentRegion || 'ko'))run();
+ };
+}
+
 function matchesPreparedCatalogSearch(entry, query, locale) {
- return entry?.query === query && entry.locale === locale
-  && (!entry.response || Date.now() - entry.startedAt < CATALOG_SEARCH_PREPARED_TTL_MS);
+ return entry?.query === query && entry.locale === locale && !entry.controller.signal.aborted
+  && (!entry.response || Date.now() < entry.expiresAt);
 }
 
 function startPreparedCatalogSearch(entry, input) {
  if (preparedCatalogSearch !== entry || entry.response) return;
  const { query, locale } = entry;
- if (document.activeElement !== input || input.value.trim() !== query
+ if (!input || document.activeElement !== input || input.value.trim() !== query
      || !matchesPreparedCatalogSearch(entry, query, UIStore.currentRegion || 'ko')) {
   preparedCatalogSearch = undefined;
+  entry.started(null);
   return;
  }
  clearTimeout(entry.timer);
- entry.startedAt = Date.now();
- const timeout = setTimeout(() => entry.controller.abort(), CATALOG_SEARCH_PREPARED_TTL_MS);
+ entry.expiresAt = Date.now() + CATALOG_SEARCH_TIMEOUT_MS;
+ const timeout = setTimeout(() => entry.controller.abort(), CATALOG_SEARCH_TIMEOUT_MS);
  entry.response = client.search(query, { locale, limit: CATALOG_SEARCH_PAGE_SIZE, signal: entry.controller.signal, updateIndex: false })
+  .then(result => {
+   if (entry.controller.signal.aborted || !Array.isArray(result?.cards)) return null;
+   entry.expiresAt = Date.now() + CATALOG_SEARCH_PREPARED_TTL_MS;
+   return result;
+  })
   .catch(() => null).finally(() => clearTimeout(timeout));
+ entry.started(entry.response);
 }
 
 function prepareCatalogSearch(input, { composing = false, suggestionReady = false } = {}) {
@@ -1926,11 +1967,13 @@ function prepareCatalogSearch(input, { composing = false, suggestionReady = fals
  }
  if (suggestionReady) return;
  clearTimeout(preparedCatalogSearch?.timer);
+ preparedCatalogSearch?.started(null);
  preparedCatalogSearch?.controller.abort();
  preparedCatalogSearch = undefined;
  if (Array.from(query.replace(/\s/g, '')).length < 2) return;
 
  const entry = { query, locale, controller: new AbortController() };
+ entry.summary = new Promise(resolve => { entry.started = resolve; });
  preparedCatalogSearch = entry;
  entry.timer = setTimeout(() => startPreparedCatalogSearch(entry, input), CATALOG_SEARCH_PREPARE_MS);
 }
@@ -1942,6 +1985,7 @@ async function loadCatalog(state,{isCurrent,onProgress,onComplete}){
  const entry = preparedCatalogSearch;
  preparedCatalogSearch = undefined;
  clearTimeout(entry?.timer);
+ entry?.started(null);
  const prepared = entry?.response && matchesPreparedCatalogSearch(entry, state.query, locale) ? entry : null;
  if (!prepared) entry?.controller.abort();
  state.pending=true;state.error='';const items=new Map();let after='0';
@@ -1987,7 +2031,26 @@ async function prepareSuggestions(value, mobile, signal) {
   if(!isCurrent())return false;
   candidates ??= await client.catalogSuggestions(value,signal);
   if(!isCurrent())return false;
-  candidates = await client.resolveMainSuggestions(candidates, locale, signal);
+  // 이름 후보의 종류는 같은 입력으로 이미 예약된 검색에서 얻는다. 번호는 수록 정보가 필요하다.
+  const entry=preparedCatalogSearch;
+  let summary;
+  if(candidates.length && candidates.every(item=>item.type==='name' && item.cid)
+     && matchesPreparedCatalogSearch(entry,value.trim(),locale)
+     && !client.getCachedMainSuggestions(candidates,locale)){
+   const start=()=>{
+    if(isCurrent())startPreparedCatalogSearch(entry,document.getElementById(mobile?'mobile-card-search':'card-search'));
+   };
+   // 최초 방문에서 복원할 증명도 진행 중인 발급도 없으면 후보 조회를 지연시키지 않는다.
+   if(!productionHost || portfolioDemo || (!appCheckRequested && !cachedCatalogExpiry()))start();
+   else whenCatalogProofReady(entry,start);
+   // 느린 검색이 자동완성을 계속 막지 않도록 기존 상세 조회로 복귀한다.
+   let timeout;
+   try{
+    summary=await Promise.race([entry.summary,new Promise(resolve=>{timeout=setTimeout(resolve,400);})]);
+   }finally{clearTimeout(timeout);}
+   if(!isCurrent())return false;
+  }
+  candidates = await client.resolveMainSuggestions(candidates, locale, signal, summary, value.trim());
   if(!isCurrent())return false;
   rememberSuggestionCids(candidates);
   return candidates;
