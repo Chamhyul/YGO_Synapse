@@ -448,20 +448,55 @@ const client=(()=>{
  }
  const cardRequests=new Map();
  const suggestionDetails = new Map();
- const suggestionWarmups = new Map();
+ const detailReads = new Map();
+ const detailKey=(cid,locale)=>JSON.stringify([String(cid),locale]);
+ // 추천과 실제 선택은 HTTP만 공유한다. 마지막 소비자가 취소할 때만 전송을 중단한다.
+ function readDetail(cid,locale,signal){
+  signal?.throwIfAborted();
+  const key=detailKey(cid,locale);
+  let read=detailReads.get(key);
+  if(!read){
+   const controller=new AbortController();
+   read={controller,consumers:0};
+   read.promise=api('cards/'+encodeURIComponent(cid)+'?locale='+locale,undefined,{includeToken:false,signal:controller.signal})
+    .then(value=>value.card).finally(()=>{
+     if(detailReads.get(key)===read)detailReads.delete(key);
+    });
+   detailReads.set(key,read);
+  }
+  read.consumers++;
+  if(!signal)return read.promise;
+  return new Promise((resolve,reject)=>{
+   const abort=()=>{
+    if(--read.consumers===0 && detailReads.get(key)===read){
+     detailReads.delete(key);
+     read.controller.abort();
+    }
+    reject(signal.reason);
+   };
+   signal.addEventListener('abort',abort,{once:true});
+   read.promise.then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));
+  });
+ }
  async function ensureCard(cid){
   const cached=cardFor(cid);if(cached&&!cached.inventoryOnly)return cached;
   const locale = UIStore.currentRegion || 'ko';
-  const key=JSON.stringify([String(cid),locale]);
-  const prepared = readSuggestionCache(suggestionDetails,key);
-  const fetchCard=()=>api('cards/'+encodeURIComponent(cid)+'?locale='+locale,undefined,{includeToken:false}).then(value=>value.card);
-  if(!cardRequests.has(String(cid)))cardRequests.set(String(cid),(prepared ? Promise.resolve(prepared)
-   : suggestionWarmups.get(key)?.catch(fetchCard) ?? fetchCard()).then(card=>{
+  const key=detailKey(cid,locale);
+  if(cardRequests.has(key))return cardRequests.get(key);
+  const prepared=readSuggestionCache(suggestionDetails,key);
+  const shared=detailReads.has(key);
+  const pending=prepared ? Promise.resolve(prepared) : readDetail(cid,locale);
+  cardRequests.set(key,pending.catch(error=>{
+   // 사전 조회의 일시 오류만 기존처럼 실제 선택에서 한 번 복구한다.
+   if(!shared || (error.status && error.status<500))throw error;
+   return readDetail(cid,locale);
+  }).then(card=>{
+   if(locale!==(UIStore.currentRegion||'ko'))return card;
    const cached=cardFor(cid);
    if(cached&&!cached.inventoryOnly)return cached;
    putCard(card);index();return card;
-  }).finally(()=>cardRequests.delete(String(cid))));
-  return cardRequests.get(String(cid));
+  }).finally(()=>cardRequests.delete(key)));
+  return cardRequests.get(key);
  }
  function decodeCatalogRows(value){
   const invalid=()=>{throw Error('카드 정보를 확인하지 못했습니다.');};
@@ -735,7 +770,7 @@ const client=(()=>{
  function knownNameSuggestion(candidate, locale) {
   const cid = candidate.cid && String(candidate.cid);
   const cardType = candidate.cardType || cardFor(cid)?.type || state.summaries.get(cid)?.type
-   || readSuggestionCache(suggestionDetails, JSON.stringify([cid, locale]))?.type;
+   || readSuggestionCache(suggestionDetails, detailKey(cid,locale))?.type;
   return isSuggestionCardType(cardType) ? { ...candidate, cardType } : undefined;
  }
 
@@ -770,13 +805,12 @@ const client=(()=>{
   function readCard(cid, requestSignal=signal) {
    const known = cardFor(cid);
    if (known && !known.inventoryOnly && !known.projectionOnly) return Promise.resolve(known);
-   const key = JSON.stringify([String(cid), locale]);
+   const key = detailKey(cid,locale);
    const prepared = readSuggestionCache(suggestionDetails, key);
    if (prepared) return Promise.resolve(prepared);
-   if (suggestionWarmups.has(key)) return suggestionWarmups.get(key);
    if (!pendingCards.has(cid)) {
-    pendingCards.set(cid, api('cards/'+encodeURIComponent(cid)+'?locale='+locale, undefined, { includeToken: false, signal:requestSignal })
-     .then(({card}) => {
+    pendingCards.set(cid, readDetail(cid,locale,requestSignal)
+     .then(card => {
       if (!isSuggestionCardType(card?.type)) throw Error('카드 종류를 확인할 수 없습니다.');
       return saveSuggestionCache(suggestionDetails, key, card, 16);
      }));
@@ -826,12 +860,9 @@ const client=(()=>{
    if(!summary || signal?.aborted || !readyCatalogAppCheck())return;
    const exact=candidates.filter(item=>item.type==='name' && item.value===query && item.cid);
    if(exact.length!==1)return;
-   const cid=String(exact[0].cid), key=JSON.stringify([cid,locale]);
-   if(cardRequests.has(cid) || suggestionWarmups.has(key) || !summary.cards.some(card=>String(card.cid)===cid))return;
-   const pending=readCard(cid,AbortSignal.timeout(5000));
-   suggestionWarmups.set(key,pending);
-   const clear=()=>suggestionWarmups.delete(key);
-   pending.then(clear,clear);
+   const cid=String(exact[0].cid);
+   if(detailReads.has(detailKey(cid,locale)) || !summary.cards.some(card=>String(card.cid)===cid))return;
+   readCard(cid,AbortSignal.timeout(5000)).catch(()=>{});
   }
   if(summary)whenCatalogProofReady(preparedCatalogSearch,warmExactCard);
   const groups = await Promise.all(candidates.map(resolveCandidate));
@@ -881,7 +912,11 @@ const client=(()=>{
   const printing=printings.length===1?printings[0]:null;
   return {name:card.name,number:printing?numberKey(printing):null,printingId:printing?.id,multiple:printings.length>1};
  }
- async function find(query){const result=await search(query,{limit:100});await Promise.all(result.cards.map(c=>ensureCard(c.cid)));return result.cards.map(c=>cardFor(c.cid));}
+ const hasName=(card,name)=>card.name===name || card.localizations?.some(l=>l.name===name);
+ async function loadMatchingCards(query,match){
+  const {cards}=await search(query,{limit:100});
+  await Promise.all(cards.filter(match).map(card=>ensureCard(card.cid)));
+ }
  async function resolveDeckCardIds(names){
   const locale=UIStore.currentRegion||'ko';
   const keys=[...new Set(names.map(name=>name.normalize('NFC').trim()).filter(name=>name && name.length<=100))];
@@ -1402,7 +1437,8 @@ const client=(()=>{
   if(action==='getRamMemoryStats')return {success:true};
   if(action==='searchCardByName'){
    if(params.cid)return searchResult(await ensureCard(params.cid),undefined,params.matchedNumber);
-   await find(params.name||'');return searchResult(state.cards.find(c=>c.name===params.name||c.localizations?.some(l=>l.name===params.name)));
+   await loadMatchingCards(params.name||'',card=>!Array.isArray(card.localizations) || hasName(card,params.name));
+   return searchResult(state.cards.find(card=>hasName(card,params.name)));
   }
   if(action==='searchCardByNo'){
    if(params.cid && params.printingId){
@@ -1410,10 +1446,18 @@ const client=(()=>{
     return searchResult(printingById(card,params.printingId)?card:null,params.cardNo,null,params.printingId);
    }
    let candidates=state.cards.filter(c=>!c.projectionOnly&&registrationPrintings(c,params.cardNo).length);
-   if(!candidates.length){await find(params.cardNo||'');candidates=state.cards.filter(c=>!c.projectionOnly&&registrationPrintings(c,params.cardNo).length);}
+   if(!candidates.length){
+    const number=String(params.cardNo||'').trim();
+    await loadMatchingCards(number,card=>!Array.isArray(card.matchedNumbers)
+     || card.matchedNumbers.some(code=>sameCatalogNumber(code,number)));
+    candidates=state.cards.filter(c=>!c.projectionOnly&&registrationPrintings(c,number).length);
+   }
    return searchResult(candidates.length===1?candidates[0]:null,params.cardNo);
   }
-  if(action==='getCardMetadata'){const c=params.cid?await ensureCard(params.cid):(await find(params.name||params.cardNo||''))[0];return c?metadata(c):{success:false};}
+  if(action==='getCardMetadata'){
+   const cid=params.cid || (await search(params.name||params.cardNo||'',{limit:100})).cards[0]?.cid;
+   return cid ? metadata(await ensureCard(cid)) : {success:false};
+  }
   if(action==='getCardsMetaBatch'){const cards=await Promise.all((data?.cids||[]).map(ensureCard));return {success:true,results:Object.fromEntries(cards.map(c=>[c.cid,metadata(c).info]))};}
   if(action==='resolveCardNames')return {success:true,results:Object.fromEntries((data?.names||[]).map(name=>[name,state.cards.filter(c=>c.name===name).map(c=>c.cid)])),numberResults:Object.fromEntries((data?.numbers||[]).map(number=>[number,state.cards.filter(c=>c.printings.some(p=>numberKey(p)===number)).map(c=>({cid:c.cid,name:c.name}))])),metadata:Object.fromEntries(state.cards.map(c=>[c.cid,metadata(c).info]))};
   if(action==='addCards')return addCards(data.rows);

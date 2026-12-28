@@ -1428,3 +1428,141 @@ test('입력이 바뀌면 취소된 추천을 위해 상세를 요청하지 않�
     assert.match(f.requests[0].url, /^\/api\/v2\/search\?/);
     assert.equal(f.requests[0].options.signal.aborted, true);
 });
+
+function lookupFixture(rows) {
+    const f = fixture(), fetch = f.context.fetch;
+    const details = [];
+    f.context.fetch = async (url, options) => {
+        if (url.startsWith('/api/v2/search?')) return { ok:true, json:async()=>({cards:rows,next:null}) };
+        const cid = url.match(/cards\/(\d+)/)[1];
+        details.push(cid);
+        const {card} = await (await fetch('/api/v2/cards/4007?locale=ko',options)).json();
+        const row = rows.find(r=>r.cid===cid);
+        return {ok:true,json:async()=>({card:{...card,...row,
+            printings:[{...card.printings[0],number:row.matchedNumbers?.[0] || 'TEST-KR001'}]}})};
+    };
+    return {...f,details};
+}
+
+test('100개 후보 중 다른 언어의 정확한 이름, 번호, 첫 메타데이터만 상세 조회한다', async () => {
+    const rows = Array.from({length:100},(_,i)=>({cid:String(4007+i),name:'합성 '+i,
+        localizations:[{locale:'ko',name:'합성 '+i}],matchedNumbers:['TEST-KR001'+i],type:'Monster'}));
+    rows[50].localizations.push({locale:'en',name:'Exact'});
+    rows[70].matchedNumbers=['TEST-KR001'];
+    const f=lookupFixture(rows);
+    const name=await f.backend.request('searchCardByName',{name:'Exact'});
+    assert.equal(name.cid,rows[50].cid);
+    const number=await f.backend.request('searchCardByNo',{cardNo:' test-kr001 '});
+    assert.equal(number.cid,rows[70].cid);
+    assert.equal(number.printingId,'10');
+    assert.equal((await f.backend.request('getCardMetadata',{name:'합성'})).cid,rows[0].cid);
+    assert.equal((await f.backend.request('searchCardByName',{name:'합성'})).success,false);
+    assert.deepEqual(f.details,[rows[50].cid,rows[70].cid,rows[0].cid]);
+});
+
+test('동일 번호의 서로 다른 CID는 모두 확인하고 부분 일치는 제외한다',async()=>{
+    const rows=['ABC','ABC','ABCD'].map((number,i)=>({cid:String(4007+i),name:'카드 '+i,matchedNumbers:[number]}));
+    const f=lookupFixture(rows);
+    assert.equal((await f.backend.request('searchCardByNo',{cardNo:'abc'})).success,false);
+    assert.deepEqual(f.details,['4007','4008']);
+});
+
+function deferredSuggestion(){
+    const f=fixture(), fetch=f.context.fetch, signals=[];
+    let release;
+    const gate=new Promise(resolve=>{release=resolve;});
+    f.context.document={getElementById:()=>null};
+    f.context.YgoCardSuggestionIndex={get:()=>[{type:'name',value:'합성 카드',cid:'4007'}]};
+    f.context.fetch=async(url,options)=>{
+        signals.push(options.signal);
+        await gate;
+        options.signal?.throwIfAborted();
+        return fetch(url,options);
+    };
+    return {...f,signals,release};
+}
+
+test('추천 취소는 같은 카드의 실제 상세 조회를 취소하지 않는다',async()=>{
+    const f=deferredSuggestion(), controller=new AbortController();
+    const suggestion=f.backend.prepareSuggestions('합성',false,controller.signal);
+    assert.equal(f.signals.length,1);
+    const detail=f.backend.request('getCardMetadata',{cid:'4007'});
+    // dispatch가 초기 색인 준비를 마치고 진행 중인 추천에 합류할 때까지 기다린다.
+    await new Promise(setImmediate);
+    controller.abort();
+    f.release();
+    assert.equal(await suggestion,false);
+    assert.equal((await detail).cid,'4007');
+    assert.equal(f.signals.length,1);
+    assert.equal(f.signals[0].aborted,false);
+});
+
+test('마지막 추천 취소 후 새 요청과 이전 요청의 정리를 분리한다',async()=>{
+    const f=deferredSuggestion(), controller=new AbortController();
+    const first=f.backend.prepareSuggestions('합성',false,controller.signal);
+    controller.abort();
+    assert.equal(f.signals[0].aborted,true);
+    const second=f.backend.prepareSuggestions('합성',true);
+    f.release();
+    assert.equal(await first,false);
+    assert.equal((await second)[0].cid,'4007');
+    assert.equal(f.signals.length,2);
+});
+
+test('상세가 먼저 시작해도 데스크톱·모바일 추천은 같은 전송을 사용한다',async()=>{
+    const f=deferredSuggestion();
+    const detail=f.backend.request('getCardMetadata',{cid:'4007'});
+    await new Promise(setImmediate);
+    const suggestions=[false,true].map(mobile=>f.backend.prepareSuggestions('합성',mobile));
+    f.release();
+    await detail;
+    for(const result of await Promise.all(suggestions))assert.equal(result[0].cardType,'Monster');
+    assert.equal(f.signals.length,1);
+});
+
+test('공유한 상세의 일시 오류만 한 번 복구하고 429는 다음 사용자 요청까지 재전송하지 않는다',async()=>{
+    for(const status of [503,429]){
+        const f=deferredSuggestion(), fetch=f.context.fetch;
+        let attempts=0;
+        f.context.fetch=async(...args)=>{
+            const response=await fetch(...args);
+            return ++attempts===1 ? {ok:false,status,json:async()=>({})} : response;
+        };
+        const suggestion=assert.rejects(f.backend.prepareSuggestions('합성',false),{status});
+        const read=()=>f.backend.request('getCardMetadata',{cid:'4007'});
+        const detail=read();
+        await new Promise(setImmediate);
+        f.release();
+        if(status===429){
+            await assert.rejects(detail,{status});
+            assert.equal(attempts,1);
+            assert.equal((await read()).cid,'4007');
+        }else assert.equal((await detail).cid,'4007');
+        await suggestion;
+        assert.equal(attempts,2);
+    }
+});
+
+test('언어가 바뀌면 동일 CID 요청을 분리하고 이전 언어 응답으로 현재 카드를 대체하지 않는다',async()=>{
+    const f=fixture(), fetch=f.context.fetch, locales=[];
+    const read=()=>f.backend.request('getCardMetadata',{cid:'4007'});
+    let release;
+    const gate=new Promise(resolve=>{release=resolve;});
+    f.context.fetch=async(url,options)=>{
+        const locale=url.split('locale=')[1];
+        locales.push(locale);
+        await gate;
+        const {card}=await (await fetch('/api/v2/cards/4007?locale=ko',options)).json();
+        return {ok:true,json:async()=>({card:{...card,name:locale}})};
+    };
+    const first=read();
+    await new Promise(setImmediate);
+    f.context.UIStore.currentRegion='en';
+    const second=read();
+    await new Promise(setImmediate);
+    release();
+    assert.equal((await first).name,'ko');
+    assert.equal((await second).name,'en');
+    assert.equal((await read()).name,'en');
+    assert.deepEqual(locales,['ko','en']);
+});
