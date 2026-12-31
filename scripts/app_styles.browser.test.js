@@ -24,6 +24,7 @@ test('카드 상세는 좌우 그림자를 유지하고 긴 일러스트 목록�
         await page.addScriptTag({ path: path.join(root, 'search-illustrations.js') });
         await page.evaluate(async () => {
             const section = document.getElementById('app-page-search');
+            document.body.classList.add('mode-compact');
             section.inert = false;
             section.classList.add('active');
             section.querySelector('#result-area').innerHTML =
