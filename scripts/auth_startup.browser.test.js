@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { chromium, devices } = require('playwright');
+const { logoutFromSettings } = require('./fixtures/settings-logout.cjs');
 
 const origin = 'https://synapse.test';
 const publicRoot = path.resolve(__dirname, '../public');
@@ -51,6 +52,52 @@ test('공개 원본으로 첫 화면을 열 때 Google Identity Services와 Shee
     } finally {
         await browser.close();
     }
+});
+
+test('홈에서 설정 진입 직후에도 전환과 버튼 이동이 끝나면 한 번만 로그아웃한다', async t => {
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 2048, height: 1142 }, serviceWorkers: 'block' });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await openPublicApp(page);
+    const signIn = () => page.evaluate(() => {
+        UserStore.user = { uid: 'fixture', providerData: [{ providerId: 'google.com' }] };
+        UserStore.inventorySyncStatus = 'ready';
+        updateUserInfoCard(UserStore.user, { Nickname: '테스트 사용자' });
+        renderLinkedAccounts(UserStore.user);
+    });
+    await signIn();
+    await page.evaluate(() => {
+        const button = document.querySelector('#app-page-settings button[onclick="signOutCurrentUser()"]');
+        window.logoutClicks = [];
+        button.addEventListener('click', () => {
+            logoutClicks.push([getComputedStyle(button.closest('#app-page-settings')).opacity,
+                window.logoutMotion?.playState === 'running']);
+        }, true);
+    });
+    const header = page.locator('#auth-capsule-btn');
+    await header.click();
+    await logoutFromSettings(page);
+    assert.deepEqual(await page.evaluate(() => logoutClicks), [['1', false]]);
+
+    await signIn();
+    await page.getByRole('link', { name: 'home 홈', exact: true }).click();
+    await page.locator('#app-page-home.active').waitFor();
+    await header.click();
+    await page.locator('#app-page-settings.active').waitFor();
+    // 전환이 끝나지 않으면 클릭하지 않고, 로그아웃 결과 대기와 구분해 실패한다.
+    const hold = await page.addStyleTag({ content: '#app-page-settings.active { transition: none; opacity: 0.9; }' });
+    await assert.rejects(logoutFromSettings(page, 400), /안정되지 않았습니다/);
+    assert.equal(await page.evaluate(() => logoutClicks.length), 1);
+    await hold.evaluate(node => node.remove());
+    await page.evaluate(() => {
+        const button = document.querySelector('#app-page-settings button[onclick="signOutCurrentUser()"]');
+        window.logoutMotion = button.animate([{ transform: 'translateY(80px)' }, { transform: 'none' }], 750);
+    });
+    await logoutFromSettings(page);
+    assert.deepEqual(await page.evaluate(() => logoutClicks), [['1', false], ['1', false]]);
+    assert.deepEqual(errors, []);
 });
 
 test('설정 계정 카드는 로그인 상태에 따라 안내와 연결 버튼을 갱신한다', async t => {
