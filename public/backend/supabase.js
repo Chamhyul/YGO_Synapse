@@ -81,8 +81,8 @@ const client=(()=>{
  function requireRegistrationOwner(user){
   if(!user || state.firebaseUser!==user || root.firebase.auth().currentUser!==user)throw Error('서비스 계정이 변경되었습니다.');
  }
- let directSearchUnavailable=false;
- async function api(path,body,{includeToken=true,appCheck,signal,registrationOwner,preparedToken,resultStream,listRequest}={}){
+ let directSearchUnavailable=false, directDetailUnavailable=false;
+ async function api(path,body,{includeToken=true,appCheck,signal,registrationOwner,preparedToken,resultStream,listRequest,detailRequest}={}){
   if(portfolioDemo){
    // 데모에서 서버로 보내는 요청은 익명 카탈로그 조회와 App Check를 거친 사진 분석으로 제한한다.
    const endpoint=path.split('?')[0];
@@ -132,7 +132,9 @@ const client=(()=>{
   const directAvailable=productionHost && state.auth==='firebase' && state.directLoginRead===true;
   const directSearch=directAvailable && !directSearchUnavailable && publicCatalog
    && (listRequest==='prepare' || listRequest==='load') && body===undefined && path.startsWith('search?');
-  const direct=(directAvailable && initialLoginRead) || directSearch;
+  const directDetail=detailRequest===true && directAvailable && !directDetailUnavailable
+   && publicCatalog && body===undefined && path.startsWith('cards/');
+  const direct=(directAvailable && initialLoginRead) || directSearch || directDetail;
   const send=useDirect=>fetch((useDirect?directLoginOrigin:'')+'/api/v2/'+path,{method:body===undefined?'GET':'POST',signal,
    ...(portfolioDemo || (publicCatalog && appCheck)?{credentials:'omit',redirect:'error'}:{}),
    ...(useDirect?{mode:'cors',credentials:'omit',redirect:'error'}:{}),
@@ -140,10 +142,13 @@ const client=(()=>{
   let res;
   try{res=await run('http',()=>send(direct));}
   catch(error){
-   if(!directSearch || signal?.aborted || error?.name!=='TypeError')throw error;
-   // 연결 실패 시 이 탭의 목록만 기존 경로로 복귀한다. 사전 검색은 실제 제출 시에만 다시 조회한다.
-   directSearchUnavailable=true;
-   if(listRequest==='prepare')throw error;
+   if(!(directSearch || directDetail) || signal?.aborted || error?.name!=='TypeError')throw error;
+   // 연결 실패가 난 조회 종류만 이 탭에서 기존 경로로 복귀한다.
+   if(directDetail)directDetailUnavailable=true;
+   else{
+    directSearchUnavailable=true;
+    if(listRequest==='prepare')throw error;
+   }
    res=await send(false);
   }
   const value=await run('response_json',()=>res.ok && resultStream ? resultStream.read(res) : res.json());
@@ -466,14 +471,14 @@ const client=(()=>{
  const detailReads = new Map();
  const detailKey=(cid,locale)=>JSON.stringify([String(cid),locale]);
  // 추천과 실제 선택은 HTTP만 공유한다. 마지막 소비자가 취소할 때만 전송을 중단한다.
- function readDetail(cid,locale,signal){
+ function readDetail(cid,locale,signal,detailRequest=false){
   signal?.throwIfAborted();
   const key=detailKey(cid,locale);
   let read=detailReads.get(key);
   if(!read){
    const controller=new AbortController();
    read={controller,consumers:0};
-   read.promise=api('cards/'+encodeURIComponent(cid)+'?locale='+locale,undefined,{includeToken:false,signal:controller.signal})
+   read.promise=api('cards/'+encodeURIComponent(cid)+'?locale='+locale,undefined,{includeToken:false,signal:controller.signal,detailRequest})
     .then(value=>value.card).finally(()=>{
      if(detailReads.get(key)===read)detailReads.delete(key);
     });
@@ -493,14 +498,14 @@ const client=(()=>{
    read.promise.then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));
   });
  }
- async function ensureCard(cid){
+ async function ensureCard(cid,{detailRequest=false}={}){
   const cached=cardFor(cid);if(cached&&!cached.inventoryOnly)return cached;
   const locale = UIStore.currentRegion || 'ko';
   const key=detailKey(cid,locale);
   if(cardRequests.has(key))return cardRequests.get(key);
   const prepared=readSuggestionCache(suggestionDetails,key);
   const shared=detailReads.has(key);
-  const pending=prepared ? Promise.resolve(prepared) : readDetail(cid,locale);
+  const pending=prepared ? Promise.resolve(prepared) : readDetail(cid,locale,undefined,detailRequest);
   cardRequests.set(key,pending.catch(error=>{
    // 사전 조회의 일시 오류만 기존처럼 실제 선택에서 한 번 복구한다.
    if(!shared || (error.status && error.status<500))throw error;
@@ -1471,7 +1476,7 @@ const client=(()=>{
   }
   if(action==='getCardMetadata'){
    const cid=params.cid || (await search(params.name||params.cardNo||'',{limit:100})).cards[0]?.cid;
-   return cid ? metadata(await ensureCard(cid)) : {success:false};
+   return cid ? metadata(await ensureCard(cid,{detailRequest:params.detailRequest})) : {success:false};
   }
   if(action==='getCardsMetaBatch'){const cards=await Promise.all((data?.cids||[]).map(ensureCard));return {success:true,results:Object.fromEntries(cards.map(c=>[c.cid,metadata(c).info]))};}
   if(action==='resolveCardNames')return {success:true,results:Object.fromEntries((data?.names||[]).map(name=>[name,state.cards.filter(c=>c.name===name).map(c=>c.cid)])),numberResults:Object.fromEntries((data?.numbers||[]).map(number=>[number,state.cards.filter(c=>c.printings.some(p=>numberKey(p)===number)).map(c=>({cid:c.cid,name:c.name}))])),metadata:Object.fromEntries(state.cards.map(c=>[c.cid,metadata(c).info]))};

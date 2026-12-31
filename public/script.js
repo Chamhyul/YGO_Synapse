@@ -1017,6 +1017,8 @@ function mergeCardMetaToCache(cid, metaData, isFull = false) {
  */
 async function fetchCardMetaWithCache(cid, cardName = '', cardNo = '') {
     const cidStr = cid ? String(cid) : '';
+    const params = { cid: cidStr, name: cardName || '', cardNo: cardNo || '' };
+    if (globalThis.AppBackend) params.detailRequest = true;
 
     if (cidStr && cidMetaMemoryCache.has(cidStr)) {
         const cached = cidMetaMemoryCache.get(cidStr);
@@ -1031,7 +1033,7 @@ async function fetchCardMetaWithCache(cid, cardName = '', cardNo = '') {
         // 메모리에 스탯(rawSlot 10번 이상) 데이터가 이미 존재하는 경우에만 langOnly=true (일부 조회)
         const hasStatsInCache = cached && cached.info && (cached.info[10] !== undefined || cached.info["10"] !== undefined);
         if (hasStatsInCache) {
-            const langRes = await callApi('getCardMetadata', { cid: cidStr, name: cardName || '', cardNo: cardNo || '', langOnly: true });
+            const langRes = await callApi('getCardMetadata', { ...params, langOnly: true });
             if (langRes && !langRes.isError && langRes.cid) {
                 return mergeCardMetaToCache(langRes.cid, { ...langRes, info: { ...cached.info, ...langRes.info } }, true);
             }
@@ -1040,7 +1042,7 @@ async function fetchCardMetaWithCache(cid, cardName = '', cardNo = '') {
     }
 
     // 평상시 (캐시가 없거나 스탯이 없는 경우) ➔ 전체 조회 진행 (langOnly: false)
-    const metaData = await callApi('getCardMetadata', { cid: cidStr, name: cardName || '', cardNo: cardNo || '' });
+    const metaData = await callApi('getCardMetadata', params);
     if (metaData && !metaData.isError && metaData.cid) {
         return mergeCardMetaToCache(metaData.cid, metaData, true);
     }

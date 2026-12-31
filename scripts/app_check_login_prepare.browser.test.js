@@ -522,3 +522,59 @@ test('운영 환경 확인 전에는 기존 경로로 즉시 검색하고 취소
   assert.deepEqual(calls.map(c=>c.origin),[pageHost,searchHost,searchHost]);
  }finally{release();await f.close();}
 });
+
+async function watchDetails(f, firstFailure){
+ const calls=[];
+ await f.page.route('**/api/v2/cards/**',async route=>{
+  const req=route.request(),url=new URL(req.url());
+  const headers={'Access-Control-Allow-Origin':pageHost,'Access-Control-Allow-Headers':'X-Firebase-AppCheck'};
+  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+  calls.push({origin:url.origin,headers:await req.allHeaders()});
+  if(calls.length===1 && firstFailure)return firstFailure(route,headers);
+  const cid=url.pathname.split('/').pop();
+  return route.fulfill({headers,json:{card:{cid,name:'합성',type:'Monster',properties:[],localizations:[{locale:'ko',name:'합성'}],artworks:[],variants:[],printings:[],rarities:[]}}});
+ });
+ return calls;
+}
+function openDetail(f,cid){
+ return f.page.evaluate(cid=>AppBackend.request('getCardMetadata',{cid,detailRequest:true}).then(v=>v.cid),cid);
+}
+test('상세 화면은 앱 증명만 전송하고 동일 조회를 공유하며 일반 메타 조회는 기존 경로를 유지한다',async()=>{
+ const token=proof(Math.floor(Date.now()/1000)+3600);
+ const f=await fixture({catalogPage:true,directRead:true,coldAppCheck:true,appCheckToken:token});
+ try{
+  await signIn(f);await ready(f);
+  await f.page.context().addCookies([{name:'synthetic',value:'private',url:searchHost}]);
+  const calls=await watchDetails(f);
+  assert.deepEqual(await Promise.all([openDetail(f,'4007'),openDetail(f,'4007')]),['4007','4007']);
+  await f.page.evaluate(()=>AppBackend.request('getCardMetadata',{cid:'4041'}));
+  assert.deepEqual(calls.map(c=>c.origin),[searchHost,pageHost]);
+  assert.equal(calls[0].headers['x-firebase-appcheck'],token);
+  assert.equal(calls[0].headers.authorization,undefined);
+  assert.equal(calls[0].headers.cookie,undefined);
+  assert.deepEqual(await f.page.evaluate(()=>fixture.appCheckForces),[false]);
+ }finally{await f.close();}
+});
+test('상세 연결 오류만 기존 경로로 한 번 복구하고 목록과 로그인 직접 연결을 유지한다',async()=>{
+ const f=await fixture({catalogPage:true,directRead:true});
+ try{
+  const calls=await watchDetails(f,route=>route.abort('failed'));
+  assert.equal(await openDetail(f,'4007'),'4007');
+  assert.equal(await openDetail(f,'-8'),'-8');
+  assert.deepEqual(calls.map(c=>c.origin),[searchHost,pageHost,pageHost]);
+  const lists=await watchList(f,(route,headers)=>route.fulfill({headers,json:{cards:[]}}));
+  assert.equal(await listSearch(f),'');
+  assert.equal(lists[0].origin,searchHost);
+  await signIn(f);await ready(f);
+  assert.equal(requests(f,'registration').find(r=>r.method==='GET').origin,searchHost);
+ }finally{await f.close();}
+});
+test('상세 HTTP 오류는 재전송하지 않고 앱 증명 발급을 기다리지 않는다',async()=>{
+ const f=await fixture({catalogPage:true,directRead:true,coldAppCheck:true,holdAppCheck:true,openModal:false});
+ try{
+  const calls=await watchDetails(f,(route,headers)=>route.fulfill({headers,status:429,json:{code:'RATE_LIMIT'}}));
+  await assert.rejects(openDetail(f,'4007'),/RATE_LIMIT/);
+  assert.equal(await openDetail(f,'4041'),'4041');
+  assert.deepEqual(calls.map(c=>[c.origin,c.headers['x-firebase-appcheck']]),[[searchHost,undefined],[searchHost,undefined]]);
+ }finally{await f.close();}
+});
