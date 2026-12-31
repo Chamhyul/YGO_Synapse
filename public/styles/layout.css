@@ -33,6 +33,11 @@
 
 .app-page-content {
   --app-body-width: 700px;
+  --home-search-height: max(220px, calc(150px + var(--search-controls-height, 69px)));
+  --compact-search-height: max(70px, calc(24px + var(--search-row-height, 46px)));
+  --search-margin: 20px;
+  --search-motion: 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
+  --search-collapse: calc(var(--home-search-height) - var(--compact-search-height) + var(--search-margin));
   width: auto;
   max-width: 100%;
   margin: 30px var(--app-content-gutter) 0;
@@ -67,9 +72,9 @@ html.is-mobile-device .app-main-shell {
   position: relative;
   width: 100%;
   max-width: 700px;
-  margin: 20px auto;
-  height: max(220px, calc(150px + var(--search-controls-height, 69px)));
-  transition: height 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), margin-top 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), var(--transition-colors);
+  margin: var(--search-margin) auto;
+  height: var(--home-search-height);
+  transition: height var(--search-motion), margin-top var(--search-motion), var(--transition-colors);
   z-index: 100;
   overflow: visible;
 }
@@ -126,7 +131,7 @@ html.is-mobile-device .app-main-shell {
 }
 
 body.mode-compact #app-search-masthead {
-  height: max(70px, calc(24px + var(--search-controls-height, 46px)));
+  height: var(--compact-search-height);
   margin-top: 0;
 }
 
@@ -794,7 +799,17 @@ html.is-mobile-device #auth-capsule-btn:not(.is-logged-in) .auth-text {
   transform: translateX(var(--slider-height));
 }
 
+/* 바깥 그리드는 기존대로 접고 펼친다. 안쪽 조작 요소는 검색 영역이
+ * 접히는 거리만큼 보정해 처음 드러나는 순간부터 최종 위치에 둔다. */
+@property --home-body-offset {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 #app-page-stack {
+  --home-body-offset: var(--search-collapse);
+  transition: --home-body-offset var(--search-motion), var(--transition-colors);
   position: relative;
   width: 100%;
   max-width: var(--app-body-width);
@@ -803,6 +818,25 @@ html.is-mobile-device #auth-capsule-btn:not(.is-logged-in) .auth-text {
   flex-direction: column;
   overflow: hidden;
   min-height: 100px;
+}
+
+body.mode-compact #app-page-stack {
+  --home-body-offset: 0px;
+}
+
+#app-page-stack > .active,
+#app-page-stack > .active > .page-transition-inner {
+  --home-body-offset: inherit;
+}
+
+#app-page-stack > .active > .page-transition-inner {
+  position: relative;
+  top: calc(0px - var(--home-body-offset));
+}
+
+/* 다음 프레임에 활성 화면이 바뀌기 전까지도 홈은 홈의 좌표를 유지한다. */
+#app-page-home.active > .page-transition-inner {
+  top: calc(var(--search-collapse) - var(--home-body-offset));
 }
 
 .content-section {
@@ -1369,16 +1403,22 @@ html.is-mobile-device .search-box {
 
 /* 모바일 로고는 홈 본문 위치를 유지한 채 페이지 전환과 함께 사라진다.
  * 공통 HTML 구조와 데스크톱의 축약 로고·검색 배치는 유지한다. */
+html.is-mobile-device .app-page-content {
+  --home-search-height: 100px;
+  --search-collapse: calc(var(--home-search-height) + 2 * var(--search-margin));
+  --search-motion: 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
 html.is-mobile-device #app-search-masthead {
   overflow: hidden;
-  transition: height 0.4s cubic-bezier(0.4, 0, 0.2, 1), margin 0.4s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.4s cubic-bezier(0.4, 0, 0.2, 1), visibility 0.4s, var(--transition-colors);
+  transition: height var(--search-motion), margin var(--search-motion), opacity var(--search-motion), visibility 0.4s, var(--transition-colors);
 }
 
 :where(html.is-mobile-device) body:not(.mode-compact) #app-search-masthead {
-  height: 100px;
+  height: var(--home-search-height);
   opacity: 1;
   visibility: visible;
-  transition: height 0.4s cubic-bezier(0.4, 0, 0.2, 1), margin 0.4s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.4s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s, var(--transition-colors);
+  transition: height var(--search-motion), margin var(--search-motion), opacity var(--search-motion), visibility 0s, var(--transition-colors);
 }
 
 html.is-mobile-device body.mode-compact #app-search-masthead {

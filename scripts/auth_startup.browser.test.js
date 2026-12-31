@@ -54,6 +54,41 @@ test('공개 원본으로 첫 화면을 열 때 Google Identity Services와 Shee
     }
 });
 
+test('설정이 펼쳐질 때 본문 밖에서 시작한 터치로 새로 드러난 버튼을 누르지 않는다', async t => {
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ ...devices['iPhone 13'], serviceWorkers: 'block' });
+    const cdp = await page.context().newCDPSession(page);
+    await openPublicApp(page);
+    await page.evaluate(() => {
+        window.signIns = [];
+        window.AppBackend = { ...AppBackend, signIn: provider => signIns.push(provider) };
+        document.addEventListener('transitionrun', event => {
+            if (event.target.id !== 'app-page-settings' || event.propertyName !== 'grid-template-rows') return;
+            window.motion = document.getAnimations().filter(a => a.transitionProperty);
+            for (const a of motion) { a.pause(); a.currentTime = 0; }
+        });
+    });
+    await page.locator('.app-navi-item--mobile[data-mode="settings"]').click();
+    await page.waitForFunction(() => window.motion, null, { timeout: 3000 });
+    const google = page.locator('#settings-google-login-btn');
+    const point = await google.evaluate(node => {
+        const rect = node.getBoundingClientRect();
+        const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+        return { x, y, exposed: node.contains(document.elementFromPoint(x, y)) };
+    });
+    assert.equal(point.exposed, false);
+    const { x, y } = point;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await page.evaluate(() => motion.forEach(a => a.finish()));
+    await page.waitForFunction(({ x, y }) => document.querySelector('#settings-google-login-btn')
+        .contains(document.elementFromPoint(x, y)), { x, y }, { timeout: 3000 });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    assert.deepEqual(await page.evaluate(() => signIns), []);
+    await page.touchscreen.tap(x, y);
+    assert.deepEqual(await page.evaluate(() => signIns), ['google']);
+});
+
 test('홈에서 설정 진입 직후에도 전환과 버튼 이동이 끝나면 한 번만 로그아웃한다', async t => {
     const browser = await chromium.launch();
     t.after(() => browser.close());

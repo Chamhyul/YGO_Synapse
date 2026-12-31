@@ -1756,7 +1756,7 @@ function initFluidControlSizing() {
                 changes.push([target, '--measured-capsule-height', `${height}px`]);
                 // 사용법 행이 사라져도 로고의 정렬 기준은 검색 입력 행 높이로 유지한다.
                 if (target.id === 'search-wrapper') {
-                    changes.push([document.getElementById('app-search-masthead'), '--search-row-height', `${height}px`]);
+                    changes.push([document.documentElement, '--search-row-height', `${height}px`]);
                 }
             }
         }
@@ -2047,6 +2047,32 @@ function setActivePage(page) {
         UIStore.pendingFaq = null;
     }
 }
+
+// 펼쳐지는 본문 밖에서 시작한 터치가 손을 뗄 때 드러난 버튼을 누르지 않도록 한다.
+// 같은 버튼 안의 아이콘·글자 이동과 키보드, label의 기본 동작은 유지한다.
+function guardPageTransitionTaps() {
+    const controls = 'button, a, input, label, select, textarea, [role="button"]';
+    let press = null;
+    document.addEventListener('pointerdown', event => {
+        if (!event.isPrimary) return;
+        press = event.pointerType === 'touch' && (pageTransitionFrame !== null || transitionTimer !== null)
+            ? { control: event.target.closest(controls) } : null;
+    }, true);
+    document.addEventListener('pointercancel', event => {
+        if (event.isPrimary) press = null;
+    }, true);
+    document.addEventListener('click', event => {
+        if (!press || !event.isTrusted || !event.detail) return;
+        const start = press.control;
+        press = null;
+        const control = event.target.closest(controls);
+        if (control && control !== start && control.closest('#app-page-stack')) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+    }, true);
+}
+guardPageTransitionTaps();
 
 /* ==========================================================================
    보유 현황 목록 (Inventory Grid) 엔진

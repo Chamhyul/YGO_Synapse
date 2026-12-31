@@ -521,6 +521,7 @@ for (const mobile of [false, true]) test('본문 접힘과 펼침, 로고, 검�
                     oldHeight: outgoing.height, height: incoming.height, seam: outgoing.top - incoming.bottom,
                     oldOpacity: Number(getComputedStyle(old).opacity), opacity: Number(getComputedStyle(next).opacity),
                     top: input.top, width: input.width, sizes: [input.height, button.width, button.height],
+                    contentTop: next.querySelector('.page-transition-inner').getBoundingClientRect().top,
                     help: opacity('.search-header-row'), logo: opacity('#app-search-masthead'),
                     gap: incoming.top - input.bottom, color: getComputedStyle(nav).color,
                     panel: rect('#general-mode-wrapper').height, dock: rect('.app-mobile-dock').top,
@@ -541,6 +542,7 @@ for (const mobile of [false, true]) test('본문 접힘과 펼침, 로고, 검�
         assert.ok(Math.abs(half.opacity - 0.5) < 0.01);
         for (const [i, frame] of frames.entries()) {
             assert.ok(Math.abs(frame.seam - start.seam) < 1 && frame.footer >= -1, JSON.stringify(frame));
+            assert.ok(Math.abs(frame.contentTop - last.contentTop) < 1, JSON.stringify(frames.map(f => f.contentTop)));
             if (mobile) assert.equal(frame.dock, start.dock);
             if (i) {
                 assert.ok(frame.height >= frames[i-1].height && frame.oldHeight <= frames[i-1].oldHeight);
