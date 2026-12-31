@@ -110,7 +110,7 @@
         })();
     </script>
     <script id="catalog-environment-prepare">
-        // 재방문 시 HTML을 읽는 동안 기존 환경 요청만 시작한다. SDK 실행은 연결 모듈에서 환경 확인 후 진행한다.
+        // 검색 진입 시 기존 환경 조회를 앞당긴다. 로그인 복원은 기존 연결을 유지한다.
         (() => {
             if (!['ygo-synapse.web.app', 'ygosynapse.com', 'ygo-synapse.firebaseapp.com'].includes(location.hostname)
                 || window.YgoDiscordPopup?.isCallback || document.hidden || navigator.connection?.saveData) return;
@@ -119,8 +119,14 @@
             if (params.has('code') || (path && path !== '/search' && !(path === '/manage' && (params.get('tab') || 'add') === 'add'))) return;
             try {
                 const expiry = Number(localStorage.getItem('synapse-catalog-appcheck-exp-v1'));
-                if (!Number.isSafeInteger(expiry) || expiry <= Date.now() + 30000) return;
-                window.YgoCatalogEnvironment = fetch('/api/v2/environment', { signal: AbortSignal.timeout(30000) })
+                const cached = Number.isSafeInteger(expiry) && expiry > Date.now() + 30000;
+                const restoring = localStorage.getItem('ygo_synapse_session_hint') === '1' || sessionStorage.getItem('synapse-sql-ui-session');
+                if (restoring && !cached) return;
+                // App Check를 첨부하는 공개 조회와 같은 익명 연결을 준비한다.
+                window.YgoCatalogEnvironment = fetch('/api/v2/environment', {
+                    signal: AbortSignal.timeout(30000),
+                    ...(cached && !restoring ? { credentials: 'omit', redirect: 'error' } : {})
+                })
                     .then(response => response.ok ? response.json() : null).catch(() => null);
             } catch (_) {} // 저장소가 차단된 경우 기존 초기화에서 조회한다.
         })();

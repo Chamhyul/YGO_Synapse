@@ -136,6 +136,7 @@ const client=(()=>{
   if(publicCatalog && catalogTiming)reportCatalogTiming(path,Boolean(appCheck),res);
   checkSession();
   if(!res.ok)throw Object.assign(Error(value.message||value.code||'SERVICE_UNAVAILABLE'),{status:res.status,code:value.code});
+  if(publicCatalog)lastSearchWarmup=performance.now();
   return value;
  }
  async function packSuggestions(query,signal){
@@ -2426,7 +2427,7 @@ function prepareSearchServer(){
   fetch('/api/v2/environment?prepare=search',{
    credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',
    signal:AbortSignal.timeout(5000),
-  }).then(response=>response.body?.cancel()).catch(()=>{});
+  }).then(response=>response.arrayBuffer()).catch(()=>{});
  }catch(_){} // 사전 요청과 무관하게 입력과 검색은 계속한다.
 }
 function readAuthEnvironment(){
@@ -2451,17 +2452,17 @@ function prepareDiscordRestore(){
  }};
 }
 let discordRestore=portfolioDemo?null:prepareDiscordRestore();
-// 재방문 환경 응답은 본문 스크립트를 기다리는 동안 처리한다. 인증 구독은 initAuth에서 한 번만 연결한다.
+// 첫 방문은 환경 요청만 앞당기고, 기존처럼 재방문에서만 인증 SDK도 미리 준비한다.
 function prepareCatalogRestore(){
  if(!productionHost || portfolioDemo || discordRestore || root.YgoDiscordPopup?.isCallback ||
     !(root.YgoCatalogEnvironment instanceof Promise))return;
  lastSearchWarmup=performance.now();
  const environment=root.YgoCatalogEnvironment.then(value=>value && {...value,localInventory:false});
  delete root.YgoCatalogEnvironment;
- const auth=environment.then(value=>{
+ const auth=cachedCatalogExpiry() && environment.then(value=>{
   if(value?.environment==='production' && value.authMode==='firebase')return loadFirebaseAuth();
  });
- auth.catch(()=>{});
+ auth?.catch(()=>{});
  return {environment,auth};
 }
 let catalogRestore=prepareCatalogRestore();

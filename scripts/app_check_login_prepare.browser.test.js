@@ -150,6 +150,59 @@ test('새 증명이403으로 거부되면 자동 갱신·모달 재진입 재발
 });
 
 const expiryKey='synapse-catalog-appcheck-exp-v1';
+test('검색 진입 시 환경 조회는 한 번만 실행하고 재방문 비로그인에서만 익명 연결을 사용한다',async()=>{
+ const f=await fixture({catalogPage:true,openModal:false,holdUi:true});
+ try{
+  const page=f.page;
+  await page.addInitScript(()=>{
+   const original=window.fetch;
+   window.environmentCalls=[];
+   window.fetch=(url,options)=>{
+    if(url==='/api/v2/environment')window.environmentCalls.push([
+     !window.AppBackend,options?.credentials,options?.redirect
+    ]);
+    return original(url,options);
+   };
+  });
+  for(const [cached,session,early,anonymous] of [
+   [false,false,true,false],[true,false,true,true],[true,true,true,false],[false,true,false,false]
+  ]){
+   await page.evaluate(({cached,session,key})=>{
+    if(cached)localStorage.setItem(key,String(Date.now()+600000));else localStorage.removeItem(key);
+    if(session)localStorage.setItem('ygo_synapse_session_hint','1');else localStorage.removeItem('ygo_synapse_session_hint');
+   },{cached,session,key:expiryKey});
+   await page.reload();
+   await page.waitForFunction(()=>document.body.dataset.prepared==='true');
+   assert.deepEqual(await page.evaluate(()=>window.environmentCalls),
+    [[early,anonymous?'omit':undefined,anonymous?'error':undefined]]);
+  }
+  assert.equal(requests(f,'environment').length,5);
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}
+});
+
+test('최근 공개 조회 성공 후 검색창을 열면 준비 GET을 생략하고 60초가 지나면 한 번만 보낸다',async()=>{
+ const f=await fixture({catalogPage:true,openModal:false,holdUi:true});
+ try{
+  await f.page.evaluate(async()=>{
+   let now=performance.now()+61000;
+   performance.now=()=>now;
+   await AppBackend.packSuggestions('합성');
+   now+=59000;
+   AppBackend.prepareSearchServer();
+  });
+  assert.equal(requests(f,'environment').length,1);
+  const prepared=f.page.waitForResponse(r=>r.url().endsWith('/api/v2/environment?prepare=search'));
+  await f.page.evaluate(()=>{
+   const now=performance.now()+1001;
+   performance.now=()=>now;
+   AppBackend.prepareSearchServer();
+   AppBackend.prepareSearchServer();
+  });
+  await prepared;
+  assert.equal(requests(f,'environment').length,2);
+ }finally{await f.close();}
+});
 const proof=exp=>'fixture.'+Buffer.from(JSON.stringify({exp})).toString('base64url')+'.test';
 async function releaseCatalogUi(page){
  await page.evaluate(()=>{
