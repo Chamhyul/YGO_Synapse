@@ -30,7 +30,7 @@ test('일반 검색은 기존 전체 검색과 초성·중간 번호·언어·�
     let comparisons = 0;
     for (const locale of ['ko', 'ja', 'en']) for (const q of [
       '', '푸', '푸른', '푸른누', 'ㄴㄴ', 'ㅍㄹㄴㅇㅂㄹ', 'ㅍ른누', '눈 의 백룡',
-      '4007', '04007', 'qcac', '1-00', '.*', '[', '없는표본', '竜', 'blue-eyes',
+      '4007', '04007', 'qcac', '1-00', '.*', '[', '없는표본', '竜', 'blue-eyes', '백룡-KR021',
     ]) {
       let after = '0';
       do {
@@ -45,6 +45,33 @@ test('일반 검색은 기존 전체 검색과 초성·중간 번호·언어·�
     t.diagnostic(JSON.stringify({ referenceComparisons: comparisons, role: url.username }));
     await client.query('ROLLBACK');
   } finally { await client.query('ROLLBACK').catch(() => {}); client.release(); }
+});
+
+test('한글 일반 검색은 인쇄를 한 번만 조회하고 번호만 일치하는 카드도 중복 없이 반환한다', async t => {
+  const url = new URL(process.env.TEST_ADMIN_DATABASE_URL);
+  assert.equal(url.hostname, 'database-test');
+  assert.equal(url.pathname, '/demo_synapse_transition_test');
+  const pool = new Pool({connectionString:url.href});
+  t.after(() => pool.end());
+  const client = await pool.connect();
+  try {
+    await client.query('begin');
+    await client.query("update catalog.card_printings set number='시험-01' where number in ('PC1-001','QCAC-KR021')");
+    await client.query('set local role synapse_transition_api');
+    const repo = createRepository({pool:{query(sql, args) {
+      assert.equal(sql.match(/catalog\.card_printings\b/g)?.length, 1);
+      return client.query(sql, args);
+    }}});
+    const first = await repo.search('시 험', 'ko', '0', 1);
+    assert.equal(first.next, '4007');
+    const second = await repo.search('시험', 'ko', first.next, 1);
+    assert.equal(second.next, null);
+    assert.deepEqual([...first.cards,...second.cards].map(c => [c.cid,c.matchedNumbers]),
+      [['4007',['시험-01']],['4499',['시험-01']]]);
+  } finally {
+    await client.query('rollback');
+    client.release();
+  }
 });
 
 test('비활성 전용 인쇄는 검색·자동완성에 없고 과거 보유 상세에는 남는다', async () => {

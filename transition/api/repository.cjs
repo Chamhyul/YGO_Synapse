@@ -500,12 +500,17 @@ function createRepository(db) {
     const nameMatches = `(${keyFilters.join(' or ')}) and ${name} ~ $5`;
     const numberMatches = `catalog.autocomplete_keys(lower(p.number),false) @> $7::text[]
           and position($1 in lower(p.number))>0`;
+    // 한글 일반 검색은 번호 후보를 한 번만 구한다. 한글 번호가 추가돼도 이름으로 찾은 카드와 함께 반환한다.
+    const reuseNumbers = !autocomplete && /^[가-힣ㄱ-ㅎㅏ-ㅣ]+$/u.test(normalized);
+    const numberRows = `from ${searchablePrintings} where ($3::integer=0 or p.cid > $3::integer)
+      and p.number is not null and ${numberMatches}`;
     const matches = ({ rank = false } = {}) => `
       select n.cid${rank ? `, ${nameRank} as rank` : ''}
       from catalog.card_localizations n where ${rank ? "$9::text is distinct from 'number'" : '($3::integer=0 or n.cid > $3::integer)'} and ${nameMatches}
       ${rank ? 'union all' : 'union'}
-      select p.cid${rank ? `, ${numberRank} as rank` : ''}
-      from ${searchablePrintings} where ${rank ? "$9::text is distinct from 'name'" : '($3::integer=0 or p.cid > $3::integer)'} and p.number is not null and ${numberMatches}
+      ${rank ? `select p.cid, ${numberRank} as rank from ${searchablePrintings}
+        where $9::text is distinct from 'name' and p.number is not null and ${numberMatches}`
+        : reuseNumbers ? 'select cid from number_hits' : `select p.cid ${numberRows}`}
       ${rank ? 'union all' : 'union'}
       select cid${rank ? ', 0 as rank' : ''}
       from catalog.cards where cid = $8::integer and ${rank ? '$9::text is null' : '($3::integer=0 or cid > $3::integer)'}`;
@@ -582,12 +587,15 @@ function createRepository(db) {
         order by rank,cid limit $4
       )`;
     } else if (indexed) {
-      candidates = `with candidates as materialized (${matches()} order by cid limit $4)`;
+      const hits = reuseNumbers ? `number_hits as materialized (select p.cid,p.number ${numberRows}),` : '';
+      candidates = `with ${hits} candidates as materialized (${matches()} order by cid limit $4)`;
     }
     const matchedNames = `array(select n.name from catalog.card_localizations n
       where n.cid=c.cid and ($1='' or ${name} ~ $5)
       order by ${ranked ? `${nameRank}, ` : ''}n.locale) as "matchedNames"`;
-    const matchedNumbers = `array(select p.number from ${searchablePrintings}
+    const matchedNumbers = reuseNumbers
+      ? `array(select distinct h.number from number_hits h where h.cid=c.cid order by h.number) as "matchedNumbers"`
+      : `array(select p.number from ${searchablePrintings}
       where p.cid=c.cid and p.number is not null and $1<>'' and position($1 in lower(p.number))>0
       group by p.number order by ${ranked ? `${numberRank}, ` : ''}p.number) as "matchedNumbers"`;
     const resultFields = view === 'suggestions' ? (field === 'name' ? matchedNames : matchedNumbers)
