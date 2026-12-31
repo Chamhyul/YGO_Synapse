@@ -424,3 +424,101 @@ test('앱 증명이 늦어도 모바일 이름 후보를 표시하고 준비 후
   assert.equal(details[0].authorization,undefined);
  }finally{await f.close();}
 });
+
+const searchHost='https://ygo-supabase-production-e4pt3uwcya-du.a.run.app';
+const pageHost='https://ygo-synapse.web.app';
+async function listSearch(f,prepare=false){
+ return f.page.evaluate(async prepare=>{
+  window.YgoCardNameAutocomplete={normalize:s=>s};
+  const state={query:'합성'};
+  if(prepare){
+   const input=document.getElementById('card-search');
+   input.focus();input.value=state.query;
+   AppBackend.prepareCatalogSearch(input);
+   AppBackend.prepareCatalogSearch(input,{suggestionReady:true});
+  }
+  await AppBackend.loadCatalog(state,{isCurrent:()=>true,onProgress(){},onComplete(){}});
+  return state.error;
+ },prepare);
+}
+async function watchList(f,respond){
+ const calls=[];
+ await f.page.route('**/api/v2/search?*',route=>{
+  const req=route.request(),url=new URL(req.url());
+  const headers={'Access-Control-Allow-Origin':pageHost,'Access-Control-Allow-Headers':'X-Firebase-AppCheck'};
+  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+  calls.push({origin:url.origin,params:url.searchParams,headers:req.headers()});
+  return respond(route,headers,calls.length);
+ });
+ return calls;
+}
+test('일반 목록은 준비한 첫 요청과 다음 페이지에만 직접 연결하고 로그인 토큰과 쿠키는 보내지 않는다',async()=>{
+ const token=proof(Math.floor(Date.now()/1000)+3600);
+ const f=await fixture({catalogPage:true,directRead:true,coldAppCheck:true,appCheckToken:token});
+ try{
+  await signIn(f);await ready(f);
+  await f.page.context().addCookies([{name:'synthetic',value:'private',url:searchHost}]);
+  const calls=await watchList(f,(route,headers,i)=>route.fulfill({headers,json:{cards:[],next:i===1?'42':null}}));
+  assert.equal(await listSearch(f,true),'');
+  assert.deepEqual(calls.map(c=>[c.origin,c.params.get('after')]),[[searchHost,'0'],[searchHost,'42']]);
+  for(const c of calls){
+   assert.equal(c.headers['x-firebase-appcheck'],token);
+   assert.equal(c.headers.authorization,undefined);
+   assert.equal(c.headers.cookie,undefined);
+   assert.deepEqual([...c.params.keys()],['q','locale','after','limit']);
+  }
+  await f.page.evaluate(()=>AppBackend.request('searchCardByName',{name:'합성'}));
+  assert.equal(calls[2].origin,pageHost);
+  await f.page.evaluate(()=>AppBackend.packSuggestions('합성'));
+  assert.equal(requests(f,'packs/suggestions')[0].origin,pageHost);
+  assert.equal(requests(f,'registration').filter(r=>r.method==='GET').length,1);
+  assert.deepEqual(await f.page.evaluate(()=>fixture.appCheckForces),[false]);
+ }finally{await f.close();}
+});
+for(const prepare of [true,false])test('직접 연결 실패 후 일반 목록만 기존 경로로 복귀하고 로그인은 유지한다 '+(prepare?'사전 검색':'즉시 검색'),async()=>{
+ const f=await fixture({catalogPage:true,directRead:true});
+ try{
+  const calls=await watchList(f,(route,headers,i)=>i===1?route.abort('failed'):route.fulfill({headers,json:{cards:[]}}));
+  assert.equal(await listSearch(f,prepare),'');
+  assert.equal(await listSearch(f),'');
+  assert.deepEqual(calls.map(c=>c.origin),[searchHost,pageHost,pageHost]);
+  await signIn(f);await ready(f);
+  assert.equal(requests(f,'registration').find(r=>r.method==='GET').origin,searchHost);
+ }finally{await f.close();}
+});
+test('증명 발급 중에도 목록을 조회하고 HTTP 오류를 다른 경로에 재전송하지 않는다',async()=>{
+ const f=await fixture({catalogPage:true,directRead:true,coldAppCheck:true,holdAppCheck:true,openModal:false});
+ try{
+  const calls=await watchList(f,(route,headers,i)=>route.fulfill({headers,status:i===1?429:200,json:{cards:[]}}));
+  assert.ok(await listSearch(f));
+  assert.equal(await listSearch(f),'');
+  assert.deepEqual(calls.map(c=>[c.origin,c.headers['x-firebase-appcheck']]),[[searchHost,undefined],[searchHost,undefined]]);
+ }finally{await f.close();}
+});
+
+test('운영 환경 확인 전에는 기존 경로로 즉시 검색하고 취소된 사전 검색은 직접 연결을 끄지 않는다',async()=>{
+ const f=await fixture({catalogPage:true,directRead:true,holdEnvironment:true,waitForPreparation:false,openModal:false});
+ let release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ try{
+  const calls=await watchList(f,async(route,headers,i)=>{
+   if(i===2)await gate;
+   return route.fulfill({headers,json:{cards:[]}});
+  });
+  assert.equal(await listSearch(f),'');
+  f.releaseServerPrepare();
+  await f.page.waitForFunction(()=>document.body.dataset.prepared==='true');
+  const started=f.page.waitForRequest(r=>r.url().startsWith(searchHost+'/api/v2/search?')&&r.method()==='GET',{timeout:3000});
+  await f.page.evaluate(()=>{
+   const input=document.getElementById('card-search');
+   input.focus();input.value='변경 전';
+   AppBackend.prepareCatalogSearch(input);
+   AppBackend.prepareCatalogSearch(input,{suggestionReady:true});
+  });
+  await started;
+  await f.page.evaluate(()=>AppBackend.prepareCatalogSearch(null));
+  release();
+  assert.equal(await listSearch(f),'');
+  assert.deepEqual(calls.map(c=>c.origin),[pageHost,searchHost,searchHost]);
+ }finally{release();await f.close();}
+});

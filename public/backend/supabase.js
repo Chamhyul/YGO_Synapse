@@ -81,7 +81,8 @@ const client=(()=>{
  function requireRegistrationOwner(user){
   if(!user || state.firebaseUser!==user || root.firebase.auth().currentUser!==user)throw Error('서비스 계정이 변경되었습니다.');
  }
- async function api(path,body,{includeToken=true,appCheck,signal,registrationOwner,preparedToken,resultStream}={}){
+ let directSearchUnavailable=false;
+ async function api(path,body,{includeToken=true,appCheck,signal,registrationOwner,preparedToken,resultStream,listRequest}={}){
   if(portfolioDemo){
    // 데모에서 서버로 보내는 요청은 익명 카탈로그 조회와 App Check를 거친 사진 분석으로 제한한다.
    const endpoint=path.split('?')[0];
@@ -127,11 +128,24 @@ const client=(()=>{
   const initialLoginRead=body===undefined && includeToken && registrationOwner && path.startsWith('registration?')
    && new URLSearchParams(path.slice(path.indexOf('?')+1)).get('includeUserData')==='true'
    && new URLSearchParams(path.slice(path.indexOf('?')+1)).get('initialView')==='inventory-v1';
-  const direct=initialLoginRead && productionHost && state.auth==='firebase' && state.directLoginRead===true;
-  const res=await run('http',()=>fetch((direct?directLoginOrigin:'')+'/api/v2/'+path,{method:body===undefined?'GET':'POST',signal,
+  // 환경 확인을 기다리지 않는다. 확인된 운영 주소만 공유하고 로그인 준비 요청은 추가하지 않는다.
+  const directAvailable=productionHost && state.auth==='firebase' && state.directLoginRead===true;
+  const directSearch=directAvailable && !directSearchUnavailable && publicCatalog
+   && (listRequest==='prepare' || listRequest==='load') && body===undefined && path.startsWith('search?');
+  const direct=(directAvailable && initialLoginRead) || directSearch;
+  const send=useDirect=>fetch((useDirect?directLoginOrigin:'')+'/api/v2/'+path,{method:body===undefined?'GET':'POST',signal,
    ...(portfolioDemo || (publicCatalog && appCheck)?{credentials:'omit',redirect:'error'}:{}),
-   ...(direct?{mode:'cors',credentials:'omit',redirect:'error'}:{}),
-   headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(token?{Authorization:'Bearer '+token}:{}),...(appCheck?{'X-Firebase-AppCheck':appCheck}:{}),...(resultStream?{Accept:'application/x-ndjson'}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}));
+   ...(useDirect?{mode:'cors',credentials:'omit',redirect:'error'}:{}),
+   headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(token?{Authorization:'Bearer '+token}:{}),...(appCheck?{'X-Firebase-AppCheck':appCheck}:{}),...(resultStream?{Accept:'application/x-ndjson'}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  let res;
+  try{res=await run('http',()=>send(direct));}
+  catch(error){
+   if(!directSearch || signal?.aborted || error?.name!=='TypeError')throw error;
+   // 연결 실패 시 이 탭의 목록만 기존 경로로 복귀한다. 사전 검색은 실제 제출 시에만 다시 조회한다.
+   directSearchUnavailable=true;
+   if(listRequest==='prepare')throw error;
+   res=await send(false);
+  }
   const value=await run('response_json',()=>res.ok && resultStream ? resultStream.read(res) : res.json());
   if(publicCatalog && catalogTiming)reportCatalogTiming(path,Boolean(appCheck),res);
   checkSession();
@@ -601,14 +615,14 @@ const client=(()=>{
   }finally{signal?.removeEventListener('abort',cancel);}
  }
  // 공개 검색과 상세 조회는 초기 인증이 끝나도 진행 중인 응답을 그대로 사용한다.
- async function search(query,{locale=UIStore.currentRegion||'ko',after='0',limit=50,autocomplete=false,field,view,source,signal,updateIndex=true,continuation=false}={}){
+ async function search(query,{locale=UIStore.currentRegion||'ko',after='0',limit=50,autocomplete=false,field,view,source,signal,updateIndex=true,continuation=false,listRequest}={}){
   const params=new URLSearchParams({q:query,locale,after,limit});
   if(autocomplete)params.set('mode','autocomplete');
   if(field)params.set('field',field);
   if(view)params.set('view',view);
   if(source)params.set('source',source);
   if(continuation)params.set('continuation','1');
-  const value=await api('search?'+params,undefined,{includeToken:false,signal});
+  const value=await api('search?'+params,undefined,{includeToken:false,signal,listRequest});
   if(updateIndex)rememberSearchResults(value);
   return value;
  }
@@ -1993,7 +2007,7 @@ function startPreparedCatalogSearch(entry, input) {
  clearTimeout(entry.timer);
  entry.expiresAt = Date.now() + CATALOG_SEARCH_TIMEOUT_MS;
  const timeout = setTimeout(() => entry.controller.abort(), CATALOG_SEARCH_TIMEOUT_MS);
- entry.response = client.search(query, { locale, limit: CATALOG_SEARCH_PAGE_SIZE, signal: entry.controller.signal, updateIndex: false })
+ entry.response = client.search(query, { locale, limit: CATALOG_SEARCH_PAGE_SIZE, signal: entry.controller.signal, updateIndex: false, listRequest: 'prepare' })
   .then(result => {
    if (entry.controller.signal.aborted || !Array.isArray(result?.cards)) return null;
    entry.expiresAt = Date.now() + CATALOG_SEARCH_PREPARED_TTL_MS;
@@ -2038,7 +2052,7 @@ async function loadCatalog(state,{isCurrent,onProgress,onComplete}){
   let result = after === '0' && prepared ? await prepared.response : null;
   if (!isCurrent()) return;
   if (!result || !matchesPreparedCatalogSearch(prepared, state.query, UIStore.currentRegion || 'ko')) {
-   result = await client.search(state.query, { locale, after, limit: CATALOG_SEARCH_PAGE_SIZE, updateIndex: false });
+   result = await client.search(state.query, { locale, after, limit: CATALOG_SEARCH_PAGE_SIZE, updateIndex: false, listRequest: 'load' });
   }
   if (!isCurrent()) return;
   client.rememberSearchResults(result);
