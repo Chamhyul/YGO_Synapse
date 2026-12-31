@@ -352,6 +352,7 @@ test('비로그인 첫 덱코드 조회가 App Check를 준비하고 덱 카드�
         '/__/firebase/init.js': "firebase.apps.push({ name: '[DEFAULT]' });",
     };
     const protectedReads = [];
+    const environmentReads = [];
     const unexpectedRequests = [];
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -366,6 +367,10 @@ test('비로그인 첫 덱코드 조회가 App Check를 준비하고 덱 카드�
         if (script) return script;
         if (Object.hasOwn(sdk, url.pathname)) {
             return route.fulfill({ contentType: 'text/javascript', body: sdk[url.pathname] });
+        }
+        if (url.pathname === '/api/v2/environment') {
+            environmentReads.push([request.method(), url.search, Boolean(request.headers().authorization)]);
+            return route.fulfill({ json: { environment: 'production', authMode: 'firebase' } });
         }
         if (url.pathname === '/api/v2/searchDeck' || url.pathname === '/api/v2/getDeckCards') {
             const { authorization = null, 'x-firebase-appcheck': proof = null } = request.headers();
@@ -417,6 +422,7 @@ test('비로그인 첫 덱코드 조회가 App Check를 준비하고 덱 카드�
         ['GET', '/api/v2/searchDeck?deckCode=TEST01&locale=ko', 'synthetic-app-token', null],
         ['GET', '/api/v2/getDeckCards?' + new URLSearchParams({ url: detailUrl }), 'synthetic-app-token', null],
     ]);
+    assert.deepEqual(environmentReads, [['GET', '', false]]);
     assert.deepEqual(unexpectedRequests, []);
     assert.deepEqual(errors, []);
 });
