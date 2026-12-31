@@ -323,18 +323,29 @@ function createServer({ config, database, authentication, repository, loadNotice
       }
       const initialLoginRead=endpoint==='/api/v2/registration' && url.searchParams.get('includeUserData')==='true'
         && url.searchParams.get('initialView')==='inventory-v1';
+      const listSearch=endpoint==='/api/v2/search' && !url.searchParams.has('mode')
+        && !url.searchParams.has('field') && !url.searchParams.has('view');
       if (req.headers.origin) {
         if (!acceptsOrigin(req.headers.origin)) {
           return json(403,{success:false,code:'ORIGIN_DENIED'});
         }
         res.setHeader('Access-Control-Allow-Origin',req.headers.origin); res.setHeader('Vary','Origin');
-        if(initialLoginRead){res.setHeader('Timing-Allow-Origin',req.headers.origin);res.setHeader('Access-Control-Expose-Headers','Server-Timing');}
+        if(initialLoginRead || (listSearch && req.method==='GET')){
+          res.setHeader('Timing-Allow-Origin',req.headers.origin);
+          res.setHeader('Access-Control-Expose-Headers','Server-Timing');
+        }
       }
       if (req.method === 'OPTIONS') {
-        if(initialLoginRead && req.headers['access-control-request-method']==='GET'){
+        // 같은 URL의 앱 증명 헤더 전송 허가만 재사용한다. 실제 검색과 증명 검증은 매번 수행한다.
+        const proofOnly=listSearch && req.headers.origin && req.headers['access-control-request-method']==='GET'
+          && req.headers['access-control-request-headers']?.trim().toLowerCase()==='x-firebase-appcheck';
+        if(proofOnly || (initialLoginRead && req.headers['access-control-request-method']==='GET')){
           res.setHeader('Access-Control-Max-Age','600');res.appendHeader('Vary','Access-Control-Request-Method, Access-Control-Request-Headers');
         }
-        res.writeHead(204,{'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Content-Type,Authorization,X-Firebase-AppCheck'});return res.end();
+        res.writeHead(204,{
+          'Access-Control-Allow-Methods':proofOnly?'GET':'GET,POST,OPTIONS',
+          'Access-Control-Allow-Headers':proofOnly?'X-Firebase-AppCheck':'Content-Type,Authorization,X-Firebase-AppCheck',
+        });return res.end();
       }
       // 공개 준비 요청에도 기존 허용 Origin 정책을 적용한다. 응답은 인증·DB 접근 권한이 아니다.
       if (req.method === 'POST' && endpoint === imageGrantRoute) {

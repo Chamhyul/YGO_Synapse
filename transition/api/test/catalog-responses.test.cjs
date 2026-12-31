@@ -5,14 +5,14 @@ const http = require('node:http');
 const { gunzipSync, brotliDecompressSync } = require('node:zlib');
 const { createServer } = require('../server.cjs');
 
-async function fixture(t, observe = () => {}) {
+async function fixture(t, observe = () => {}, environment) {
   const card = { cid: '4007', localizations: [{ locale: 'ko', name: '합성 카드', text: '합성 본문'.repeat(300) }],
     printings: Array.from({ length: 404 }, (_, i) => ({ id: String(i + 1), pid: 'test', locale: i % 2 ? 'ja' : 'ko', number: 'TEST-' + i })),
     variants: Array.from({ length: 550 }, (_, i) => ({ id: String(i + 1), printingId: String(i % 404 + 1), rarityId: '3', artworkId: '1' })),
     artworks: [{ id: '1', locales: ['ko', 'ja'], sources: [{ id: '1', ciid: 3, imageCiid: 3, imageVariant: 'base' }] }],
     rarities: [{ id: '3', labels: { ko: '울트라', ja: 'ウルトラ' } }] };
   const app = createServer({
-    config: { mode: 'firebase', webRoot: '/missing' }, database: { close: async () => {} },
+    config: { mode: 'firebase', webRoot: '/missing', environment }, database: { close: async () => {} },
     authentication: {
       verify: async header => {
         if (header !== 'Bearer synthetic-user') throw Object.assign(Error('UNAUTHORIZED'), { status: 401 });
@@ -39,10 +39,12 @@ async function fixture(t, observe = () => {}) {
   });
   await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
   t.after(() => app.close());
-  const request = (path, { encoding = 'identity', body, token, appCheck, origin } = {}) => new Promise((resolve, reject) => {
+  const request = (path, { encoding = 'identity', body, token, appCheck, origin, preflight } = {}) => new Promise((resolve, reject) => {
     const payload = body === undefined ? undefined : JSON.stringify(body);
-    const req = http.request({ hostname: '127.0.0.1', port: app.server.address().port, path, method: payload ? 'POST' : 'GET', headers: {
+    const method = preflight ? 'OPTIONS' : payload ? 'POST' : 'GET';
+    const req = http.request({ hostname: '127.0.0.1', port: app.server.address().port, path, method, headers: {
       'Accept-Encoding': encoding,
+      ...(preflight && { 'Access-Control-Request-Method': preflight.method, 'Access-Control-Request-Headers': preflight.headers }),
       ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}),
       ...(token ? { Authorization: token } : {}), ...(appCheck ? { 'X-Firebase-AppCheck': appCheck } : {}), ...(origin ? { Origin: origin } : {}),
     } }, res => {
@@ -54,6 +56,63 @@ async function fixture(t, observe = () => {}) {
   });
   return { request };
 }
+
+test('일반 목록은 허용한 출처의 GET 앱 증명 사전 요청만 캐시하고 응답마다 시간을 공개한다', async t => {
+  const calls = [];
+  const { request } = await fixture(t, token => calls.push(token), 'production');
+  const path = '/api/v2/search?q=test&locale=ko&after=0&limit=100';
+  const origin = 'https://ygo-synapse.web.app';
+  const preflight = { method: 'GET', headers: 'x-firebase-appcheck' };
+  const result = await request(path, { origin, preflight });
+  assert.equal(result.status, 204);
+  assert.equal(result.headers['access-control-allow-origin'], origin);
+  assert.equal(result.headers['access-control-max-age'], '600');
+  assert.equal(result.headers['access-control-allow-methods'], 'GET');
+  assert.equal(result.headers['access-control-allow-headers'], 'X-Firebase-AppCheck');
+  assert.deepEqual(result.headers.vary.split(/, */), ['Origin', 'Access-Control-Request-Method', 'Access-Control-Request-Headers']);
+  assert.deepEqual(calls, []);
+  for (const allowed of [origin, 'https://ygosynapse.com', 'https://ygo-synapse.firebaseapp.com']) {
+    const { status, headers } = await request(path, { origin: allowed, appCheck: 'synthetic-check', encoding: 'br' });
+    assert.equal(status, 200);
+    assert.equal(headers['cache-control'], 'no-store');
+    assert.equal(headers['timing-allow-origin'], allowed);
+    assert.equal(headers['access-control-expose-headers'], 'Server-Timing');
+    assert.match(headers['server-timing'], /^api;dur=\d+\.\d+/);
+    assert.match(headers['server-timing'], /,\s*appcheck;dur=\d+\.\d+/);
+    assert.equal(headers['access-control-max-age'], undefined);
+    assert.doesNotMatch(headers['server-timing'], /synthetic-check/);
+  }
+  assert.deepEqual(calls, Array(3).fill('synthetic-check'));
+});
+
+test('검색 CORS 최적화는 허용 출처·다른 조회·로그인 계약을 바꾸지 않는다', async t => {
+  const { request } = await fixture(t, undefined, 'production');
+  const origin = 'https://ygosynapse.com';
+  const path = '/api/v2/search?q=test';
+  const preflight = { method: 'GET', headers: 'X-Firebase-AppCheck' };
+  for (const options of [{}, { preflight }]) {
+    const denied = await request(path, { ...options, origin: 'https://invalid.example' });
+    assert.equal(denied.status, 403);
+    for (const name of ['access-control-allow-origin','access-control-max-age','timing-allow-origin','access-control-expose-headers'])
+      assert.equal(denied.headers[name], undefined);
+  }
+  for (const other of [path+'&mode=autocomplete', path+'&view=candidates', path+'&field=name', '/api/v2/cards/4007', '/api/v2/packs']) {
+    const get = await request(other, { origin });
+    assert.equal(get.headers['timing-allow-origin'], undefined);
+    assert.equal(get.headers['access-control-expose-headers'], undefined);
+    assert.equal((await request(other, { origin, preflight })).headers['access-control-max-age'], undefined);
+  }
+  for (const options of [{ preflight }, { origin, preflight: { ...preflight, method: 'POST' } },
+    { origin, preflight: { ...preflight, headers: 'Authorization,X-Firebase-AppCheck' } }]) {
+    assert.equal((await request(path, options)).headers['access-control-max-age'], undefined);
+  }
+  const login = await request('/api/v2/registration?includeUserData=true&initialView=inventory-v1',
+    { origin, preflight: { ...preflight, headers: 'authorization,x-firebase-appcheck' } });
+  assert.equal(login.status, 204);
+  assert.equal(login.headers['access-control-max-age'], '600');
+  assert.equal(login.headers['access-control-allow-headers'], 'Content-Type,Authorization,X-Firebase-AppCheck');
+  assert.equal(login.headers['timing-allow-origin'], origin);
+});
 
 test('공개 카드·팩은 앱 증명만 한 번 검증하고 누락·실패·지연에도 같은 응답을 보낸다', async t => {
   const calls = [];
