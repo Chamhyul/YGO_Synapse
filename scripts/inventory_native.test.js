@@ -32,6 +32,7 @@ function fixture() {
     const calls = [];
     const context = vm.createContext({
         portfolioDemo: false,
+        productionHost: false,
         sessionStorage: { getItem: () => 'synthetic' },
         UIStore: { currentRegion: 'ko' },
         CardDataStore: { masterJSON: {} },
