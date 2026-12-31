@@ -77,6 +77,7 @@ const { createDatabase } = require('./db.cjs');
 const { createAuthentication } = require('./auth.cjs');
 const { accountView } = require('./account.cjs');
 const { createRepository } = require('./repository.cjs');
+const { isCatalogCid } = require('../../functions/services/migrationService.js');
 const { encodeCatalogRows } = require('./catalog-wire.cjs');
 const { MAX_IMPORT_BYTES, validSheetId, readPublicSheet, importIdentity, digestImport, importResultView } = require('./inventory-import.cjs');
 const { contentSecurityPolicy } = require('./public-assets.cjs');
@@ -324,21 +325,23 @@ function createServer({ config, database, authentication, repository, loadNotice
       }
       const initialLoginRead=endpoint==='/api/v2/registration' && url.searchParams.get('includeUserData')==='true'
         && url.searchParams.get('initialView')==='inventory-v1';
+      const card = /^\/api\/v2\/cards\/(-?[1-9]\d{0,9})$/.exec(endpoint);
       const listSearch=endpoint==='/api/v2/search' && !url.searchParams.has('mode')
         && !url.searchParams.has('field') && !url.searchParams.has('view');
+      const timedCatalogRead = listSearch || (card && isCatalogCid(card[1]));
       if (req.headers.origin) {
         if (!acceptsOrigin(req.headers.origin)) {
           return json(403,{success:false,code:'ORIGIN_DENIED'});
         }
         res.setHeader('Access-Control-Allow-Origin',req.headers.origin); res.setHeader('Vary','Origin');
-        if(initialLoginRead || (listSearch && req.method==='GET')){
+        if(initialLoginRead || (timedCatalogRead && req.method==='GET')){
           res.setHeader('Timing-Allow-Origin',req.headers.origin);
           res.setHeader('Access-Control-Expose-Headers','Server-Timing');
         }
       }
       if (req.method === 'OPTIONS') {
-        // 같은 URL의 앱 증명 헤더 전송 허가만 재사용한다. 실제 검색과 증명 검증은 매번 수행한다.
-        const proofOnly=listSearch && req.headers.origin && req.headers['access-control-request-method']==='GET'
+        // 같은 URL의 앱 증명 헤더 전송 허가만 재사용한다. 실제 조회와 증명 검증은 매번 수행한다.
+        const proofOnly=timedCatalogRead && req.headers.origin && req.headers['access-control-request-method']==='GET'
           && req.headers['access-control-request-headers']?.trim().toLowerCase()==='x-firebase-appcheck';
         if(proofOnly || (initialLoginRead && req.headers['access-control-request-method']==='GET')){
           res.setHeader('Access-Control-Max-Age','600');res.appendHeader('Vary','Access-Control-Request-Method, Access-Control-Request-Headers');
@@ -406,7 +409,6 @@ function createServer({ config, database, authentication, repository, loadNotice
         const limit = Number(url.searchParams.get('limit') || (view === 'candidates' ? 10 : 50));
         return await catalogJson({success:true,...await repository.search(url.searchParams.get('q')||'',url.searchParams.get('locale')||'ko',url.searchParams.get('after')||'0',limit,{autocomplete,field:url.searchParams.get('field') ?? undefined,view,continuation,...(observed?{onTiming,traceId}:{})})});
       }
-      const card = /^\/api\/v2\/cards\/(-?[1-9]\d{0,9})$/.exec(endpoint);
       if (req.method === 'GET' && card) {
         observeCatalogProof();
         const locale = url.searchParams.get('locale') || 'ko';
