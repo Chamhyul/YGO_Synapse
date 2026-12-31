@@ -613,7 +613,7 @@ function createRepository(db) {
     const { rows } = await queryCatalogSearch(sql,args,timing);
     const more=rows.length>limit,cards=rows.slice(0,limit);return {cards,next:more?cards.at(-1).cid:null};
   }
-  async function details(cards, locale, { combine = false, inventoryOnly = false, rarityGroups, queryable = db.pool, timing = (_name,work)=>work() } = {}) {
+  async function details(cards, locale, { combine = false, singleCard = false, inventoryOnly = false, rarityGroups, queryable = db.pool, timing = (_name,work)=>work() } = {}) {
     if (!cards.length) return [];
     const ids = cards.map(c=>c.cid);
     const printingsTable = combine ? 'selected_printings' : 'catalog.card_printings';
@@ -622,9 +622,11 @@ function createRepository(db) {
     const packsTable = combine ? 'selected_packs' : 'catalog.packs';
     const raritySource = combine ? 'selected_variants v'
       : 'catalog.printing_variants v join catalog.card_printings p on p.id=v.printing_id where p.cid=any($1::integer[])';
+    // 단일 상세의 selected_printings는 이미 CID로 제한된다. 재필터링하면 팩 조인 행 수를 과소 추정한다.
+    const printingFilter = combine && singleCard ? '' : 'where p.cid=any($1::integer[])';
     const printingsSql = `select p.cid::text,p.id::text as id,p.pid,p.locale,p.number,p.number_status as "numberStatus",${combine?'null::text':'pk.name'} as "packName",${combine?'null::integer':'pk.reported_card_count'} as "reportedCardCount"
       from ${printingsTable} p join ${packsTable} pk on pk.pid=p.pid and pk.locale=p.locale
-      where p.cid=any($1::integer[])
+      ${printingFilter}
       order by p.locale,p.id`;
     const variantsSql = `select p.cid::text,v.id::text as id,v.printing_id::text as "printingId",v.rarity_id::text as "rarityId",coalesce(src.artwork_id::text,'source:'||src.id::text) as "artworkId", src.id::text as "artworkSourceId",
       null::text as rarity,null::text as "displayCode",
@@ -850,9 +852,10 @@ function createRepository(db) {
     const page=rows[0].cid===null ? [] : rows.map(({total,...card})=>card);
     return { cards:await details(page,locale,{combine:true}),total };
   }
-  async function card(cid, locale = 'ko') {
+  async function card(cid, locale = 'ko', { timing = (_name,work)=>work() } = {}) {
     if (!isCatalogCid(cid) || !locales.includes(locale)) throw fail('INVALID_QUERY');
-    const { cards } = await registrationCards({ cids: [cid], locale, includeDetails: true });
+    const rows = await timing('catalog_base',()=>selectedCards([cid],locale));
+    const cards = await details(rows,locale,{combine:true,singleCard:true,timing});
     if (!cards.length) throw fail('NOT_FOUND',404);
     return cards[0];
   }

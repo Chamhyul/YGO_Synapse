@@ -38,36 +38,37 @@ function createCardDetailCache(readCard, now) {
   const pending = new Map();
   let cachedBytes = 0;
 
-  return async (cid, locale) => {
+  return async (cid, locale, timing, phases) => {
     const key = `${cid}:${locale}`;
     const entry = cached.get(key);
     if (entry) {
       cached.delete(key);
       if (now() < entry.expiresAt) {
         cached.set(key, entry);
+        phases.catalog_cache_hit = 0;
         return entry.body;
       }
       cachedBytes -= entry.body.length;
     }
 
     let request = pending.get(key);
-    if (!request) {
-      request = (async () => {
-        const card = await readCard(cid, locale);
-        const body = Buffer.from(JSON.stringify({ success: true, card }));
-        if (body.length <= cardDetailMaxBytes) {
-          cached.set(key, { body, expiresAt: now() + cardDetailTtlMs });
-          cachedBytes += body.length;
-          while (cached.size > cardDetailMaxEntries || cachedBytes > cardDetailMaxBytes) {
-            const [oldest, value] = cached.entries().next().value;
-            cached.delete(oldest);
-            cachedBytes -= value.body.length;
-          }
+    if (request) return timing('catalog_shared',()=>request);
+    phases.catalog_cache_miss = 0;
+    request = (async () => {
+      const card = await readCard(cid, locale, timing);
+      const body = Buffer.from(JSON.stringify({ success: true, card }));
+      if (body.length <= cardDetailMaxBytes) {
+        cached.set(key, { body, expiresAt: now() + cardDetailTtlMs });
+        cachedBytes += body.length;
+        while (cached.size > cardDetailMaxEntries || cachedBytes > cardDetailMaxBytes) {
+          const [oldest, value] = cached.entries().next().value;
+          cached.delete(oldest);
+          cachedBytes -= value.body.length;
         }
-        return body;
-      })().finally(() => pending.delete(key));
-      pending.set(key, request);
-    }
+      }
+      return body;
+    })().finally(() => pending.delete(key));
+    pending.set(key, request);
     return request;
   };
 }
@@ -205,8 +206,8 @@ function createServer({ config, database, authentication, repository, loadNotice
     }
     return { imageAssetHashes:hashes, ...(overframeSourceIds.length ? { overframeSourceIds } : {}) };
   }
-  const readCardDetail = createCardDetailCache(async (cid,locale) => {
-    const card = await repository.card(cid,locale);
+  const readCardDetail = createCardDetailCache(async (cid,locale,timing) => {
+    const card = await repository.card(cid,locale,{timing});
     return config.artworkReviewEnabled ? card : withArtworkAssets(card);
   },cardDetailNow);
   const membershipVerification=membershipWriter ? createMembershipVerification({
@@ -409,11 +410,11 @@ function createServer({ config, database, authentication, repository, loadNotice
       if (req.method === 'GET' && card) {
         observeCatalogProof();
         const locale = url.searchParams.get('locale') || 'ko';
-        const body = await timed('catalog_read', () => readCardDetail(card[1], locale));
+        const body = await timed('catalog_read', () => readCardDetail(card[1], locale, timed, phases));
         if (req.aborted || res.destroyed) return;
         if (config.artworkReviewEnabled) {
           const data = JSON.parse(body);
-          [data.card] = await artworkCards([data.card]);
+          [data.card] = await timed('catalog_artwork',()=>artworkCards([data.card]));
           return await catalogJson(data);
         }
         return await catalogJson(body);

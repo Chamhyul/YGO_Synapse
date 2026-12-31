@@ -77,8 +77,8 @@ before(async()=>{
     result.value.localizations.sort((a,b)=>a.locale<b.locale?-1:a.locale>b.locale?1:0);
     expected.set(key,result.value); referenceQueries.set(key,result.calls);
   }
-  const trackedCard=async(cid,locale)=>{
-    const result=await measure(()=>repository.card(cid,locale));
+  const trackedCard=async(cid,locale,options)=>{
+    const result=await measure(()=>repository.card(cid,locale,options));
     requests.push({cid,locale,calls:result.calls}); return result.value;
   };
   currentApp=await fixtureServer({...repository,card:trackedCard});
@@ -118,6 +118,9 @@ test('10개 언어의 상세 응답과 실제 DB의 gzip 응답은 기존 상세
   assert.equal(response.status,200);
   assert.equal(response.headers['content-encoding'],'gzip');
   assert.equal(response.headers['cache-control'],'no-store');
+  for (const phase of ['catalog_cache_miss','catalog_base','catalog_detail_sql','catalog_shape','catalog_read']) {
+    assert.match(response.headers['server-timing'],new RegExp(phase+';dur=[0-9]+[.][0-9]'));
+  }
   assert.deepEqual(response.body,{success:true,card:heavy});
   assert.equal(queryCount-before,2);
   t.diagnostic(JSON.stringify({referenceResponses:comparisons,queriesBefore:6,queriesAfter:2}));
@@ -264,6 +267,23 @@ test('등록 상세·보유 목록은 App Check로 보호하고 이름 조회는
   assert.deepEqual(appCheckTokens.slice(checkStart),[undefined,'invalid',undefined,'invalid','synthetic-check','synthetic-check']);
 });
 
+test('단일 상세만 팩 조인에서 중복 CID 조건을 생략하고 등록 상세와 같은 결과를 반환한다',async()=>{
+  const sql=[];
+  const repo=createRepository({pool:{query:(query,args)=>{
+    sql.push(query);
+    return pool.query(query,args);
+  }}});
+  const card=await repo.card('990001');
+  const registration=await repo.registrationCards({cids:['990001'],includeDetails:true});
+  assert.deepEqual(registration.cards,[card]);
+  assert.equal(sql.length,4);
+  assert.equal(sql[0],sql[2]);
+  assert.match(sql[1],/from catalog\.card_printings where cid=any\(\$1::integer\[\]\)/);
+  const filter=/where p\.cid=any\(\$1::integer\[\]\)(?=\s+order by p\.locale,p\.id)/;
+  assert.match(sql[3],filter);
+  assert.equal(sql[1],sql[3].replace(filter,''));
+});
+
 test('동시 HTTP 요청은 같은 CID·언어의 조회를 공유하며 다른 결과를 섞지 않는다',async()=>{
   for (const concurrency of [8,16,32]) {
     cardDetailTime += 30_000;
@@ -273,6 +293,9 @@ test('동시 HTTP 요청은 같은 CID·언어의 조회를 공유하며 다른 
       const key=cid+':'+locale;
       keys.add(key);
       const response=await request(currentApp,`/api/v2/cards/${cid}?locale=${locale}`,{encoding:i%2?'gzip':'br'});
+      const timing=response.headers['server-timing'];
+      assert.match(timing,/catalog_(cache_hit|cache_miss|shared);dur=/);
+      assert.equal(timing.includes('catalog_detail_sql;'),timing.includes('catalog_cache_miss;'));
       assert.equal(response.status,200); assert.deepEqual(response.body,{success:true,card:expected.get(key)});
     }));
     const completed=requests.slice(start);
@@ -291,7 +314,10 @@ test('캐시 적중은 만료를 연장하지 않고 만료 후 수정된 카드
   try {
     await admin.query("update catalog.card_localizations set name=$1 where cid=990002 and locale='ja'",['수정된 이름']);
     cardDetailTime += 29_999;
-    assert.deepEqual((await request(currentApp,path)).body,original.body);
+    const hit=await request(currentApp,path);
+    assert.match(hit.headers['server-timing'],/catalog_cache_hit;dur=0\.0/);
+    assert.doesNotMatch(hit.headers['server-timing'],/catalog_(base|detail_sql|shape|shared|cache_miss)/);
+    assert.deepEqual(hit.body,original.body);
     assert.equal(queryCount-before,2);
     cardDetailTime++;
     assert.equal((await request(currentApp,path)).body.card.name,'수정된 이름');
