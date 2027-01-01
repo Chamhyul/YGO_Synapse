@@ -28,7 +28,7 @@ jobs:
           cache: 'npm'
           cache-dependency-path: functions/package-lock.json
 
-      - name: Determine whether Functions or Storage changed
+      - name: Determine Firebase deployment targets
         id: deploy_targets
         env:
           BEFORE_SHA: ${{ github.event.before }}
@@ -43,21 +43,28 @@ jobs:
           const before = config(previous, 'firebase.json');
           const after = config('HEAD', 'firebase.json');
           const different = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
-          const paths = git(['diff', '--no-renames', '--name-only', '-z', previous, 'HEAD']).split('\0');
+          const paths = git(['diff', '--no-renames', '--name-only', '-z', previous, 'HEAD']).split('\0').filter(Boolean);
+          // 검사 파일만 바뀐 경우에만 배포를 생략한다. 삭제·이름 변경은 양쪽 경로를 검사한다.
+          const testOnly = paths.length > 0 && paths.every(path =>
+            /^(?:scripts\/[^/]+\.test\.(?:js|cjs)|functions\/test\/[^/]+\.test\.js|transition\/api\/test\/[^/]+\.test\.cjs)$/.test(path));
           const functions = different(before.functions, after.functions)
             || paths.some(path => path.startsWith('functions/') && !path.startsWith('functions/test/'));
           const rules = new Set([...before.storage, ...after.storage].map(target => target.rules));
           const storage = different(before.storage, after.storage) || paths.some(path => rules.has(path) || path === '.firebaserc');
-          appendFileSync(process.env.GITHUB_OUTPUT, 'functions=' + functions + '\n' + 'storage=' + storage + '\n');
+          const hosting = !testOnly || functions || storage || different(before.hosting, after.hosting);
+          appendFileSync(process.env.GITHUB_OUTPUT, 'hosting=' + hosting + '\n' + 'functions=' + functions + '\n' + 'storage=' + storage + '\n');
           JS
 
       - name: Check approved production storage target
+        if: steps.deploy_targets.outputs.hosting == 'true'
         run: node scripts/check_user_storage_target_registration.cjs --project ygo-synapse
 
       - name: Install Functions Dependencies
+        if: steps.deploy_targets.outputs.hosting == 'true'
         run: cd functions && npm ci
 
       - name: Check keyless authentication settings
+        if: steps.deploy_targets.outputs.hosting == 'true'
         env:
           WIF_PROVIDER: ${{ vars.GCP_DEPLOY_WIF_PROVIDER }}
           WIF_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
@@ -68,6 +75,7 @@ jobs:
           fi
 
       - name: Authenticate to Google Cloud
+        if: steps.deploy_targets.outputs.hosting == 'true'
         uses: google-github-actions/auth@v3
         with:
           project_id: ygo-synapse
@@ -79,6 +87,7 @@ jobs:
         run: gcloud tasks queues describe processMembershipClaimsTask --location asia-northeast3 --project ygo-synapse --format='value(state)'
 
       - name: Prepare Hosting with the published card suggestion index
+        if: steps.deploy_targets.outputs.hosting == 'true'
         run: node scripts/prepare-production-hosting.cjs --primary-domain
 
       - name: Deploy Firebase Functions
@@ -112,6 +121,7 @@ jobs:
           node scripts/reconcile_supabase_function_secrets.cjs --apply
 
       - name: Deploy Hosting and any changed Storage rules
+        if: steps.deploy_targets.outputs.hosting == 'true'
         env:
           DEPLOY_STORAGE: ${{ steps.deploy_targets.outputs.storage }}
         run: |

@@ -187,3 +187,56 @@ test('운영 소스 준비는 임시 인증 파일이 들어 있는 ZIP을 공�
     assert.equal(exportedInventory, false);
   }
 });
+
+test('검사 전용 변경만 배포를 생략하고 공통 의존성·설정·이름 변경은 보수적으로 배포한다', () => {
+  const steps = workflows[0].jobs.build_and_deploy.steps;
+  const index = steps.findIndex(step => step.id === 'deploy_targets');
+  const code = steps[index].run.match(/node <<'JS'\n([\s\S]+?)\nJS/)[1];
+  for (const step of steps.slice(index + 1)) {
+    const flag = ['Check membership task queue access', 'Deploy Firebase Functions'].includes(step.name)
+      ? 'functions' : 'hosting';
+    assert.equal(step.if, "steps.deploy_targets.outputs." + flag + " == 'true'", step.name);
+  }
+
+  function targets(paths, changed) {
+    const before = { functions: [{ source: 'functions' }], storage: [{ rules: 'storage.rules' }], hosting: { public: 'public' } };
+    const after = structuredClone(before);
+    if (changed) after[changed] = changed === 'hosting' ? { public: 'other' } : [{ extra: true }];
+    let output;
+    vm.runInNewContext(code, {
+      process: { env: { BEFORE_SHA: 'before', GITHUB_OUTPUT: 'out' } },
+      require(name) {
+        if (name === 'node:child_process') return {
+          execFileSync(command, args) {
+            assert.equal(command, 'git');
+            if (args[0] === 'show') return JSON.stringify(args[1].startsWith('before:') ? before : after);
+            assert.ok(args.includes('--no-renames') && args.includes('-z'));
+            return paths.join('\0') + '\0';
+          }
+        };
+        assert.equal(name, 'node:fs');
+        return { appendFileSync(file, content) {
+          assert.equal(file, 'out');
+          output = Object.fromEntries(content.trim().split('\n').map(line => line.split('=')));
+        } };
+      }
+    });
+    return ['hosting', 'functions', 'storage'].filter(key => output[key] === 'true');
+  }
+
+  const single = ['scripts/a.test.js', 'functions/test/a.test.js', 'transition/api/test/x.test.cjs'];
+  for (const file of single) assert.deepEqual(targets([file]), []);
+  assert.deepEqual(targets(single), []);
+  for (const paths of [
+    [], ['public/index.html'], ['unknown'], ['firebase.json'], ['scripts/prepare-production-hosting.cjs'],
+    ['transition/api/page-assets.cjs'], ['scripts/a.test.js\npublic/index.html'], ['public/removed.js', ...single],
+    ['.github/workflows/firebase-hosting-merge.yml'], ['scripts/fixtures/input.js']
+  ]) assert.deepEqual(targets(paths), ['hosting'], paths.join(','));
+  for (const file of ['functions/index.js', 'functions/package-lock.json']) {
+    assert.deepEqual(targets([file]), ['hosting', 'functions']);
+  }
+  for (const file of ['storage.rules', '.firebaserc']) assert.deepEqual(targets([file]), ['hosting', 'storage']);
+  assert.deepEqual(targets(['functions/a.js', 'storage.rules']), ['hosting', 'functions', 'storage']);
+  assert.deepEqual(targets(single, 'hosting'), ['hosting']);
+  for (const section of ['storage', 'functions']) assert.deepEqual(targets(single, section), ['hosting', section]);
+});

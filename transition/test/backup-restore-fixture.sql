@@ -40,4 +40,9 @@ VALUES (repeat('c', 32), 'rtdb', 4, 0);
 INSERT INTO app.card_api_cutover(run_id, backend, epoch, imported)
 VALUES (repeat('c', 32), 'rtdb', 4, 0);
 
+-- 만료된 세션과 백업 뒤 철회된 것으로 가정한 세션
+INSERT INTO app.admin_web_sessions(session_key,user_id,last_activity,expires_at) VALUES
+  (repeat('1',64),'demo-restore-owner',1,2),
+  (repeat('2',64),'demo-restore-other',1,4102444800000);
+
 COMMIT;
