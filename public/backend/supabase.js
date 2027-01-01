@@ -868,8 +868,13 @@ const client=(()=>{
    } else {
     const match = candidate.cid && summary?.cards?.find(card =>
      String(card.cid) === String(candidate.cid) && isSuggestionCardType(card.type));
-    const cards = match ? [match] : candidate.cid ? [await readCard(candidate.cid)] : await findExactSuggestionCards(candidate, locale, signal);
-    suggestions = cards.map(card => ({ ...candidate, cid: String(card.cid), cardType: card.type }));
+    const indexed = !match && candidate.cid && root.YgoCardSuggestionIndex?.cardType?.(candidate.cid);
+    if (isSuggestionCardType(indexed)) {
+     suggestions = [{ ...candidate, cardType: indexed }];
+    } else {
+     const cards = match ? [match] : candidate.cid ? [await readCard(candidate.cid)] : await findExactSuggestionCards(candidate, locale, signal);
+     suggestions = cards.map(card => ({ ...candidate, cid: String(card.cid), cardType: card.type }));
+    }
    }
    if (suggestions.some(suggestion => !isSuggestionCardType(suggestion.cardType))) throw Error('카드 종류를 확인할 수 없습니다.');
    return saveSuggestionCache(mainSuggestions, mainSuggestionKey(candidate, locale), suggestions, cardSuggestionCacheMaxEntries);
@@ -2095,7 +2100,7 @@ async function prepareSuggestions(value, mobile, signal) {
   if(!isCurrent())return false;
   candidates ??= await client.catalogSuggestions(value,signal);
   if(!isCurrent())return false;
-  // 이름 후보의 종류는 같은 입력으로 이미 예약된 검색에서 얻는다. 번호는 수록 정보가 필요하다.
+  // 색인이 있어도 Enter용 목록 검색 예약과 정확히 일치한 카드의 상세 준비는 유지한다.
   const entry=preparedCatalogSearch;
   let summary;
   if(candidates.length && candidates.every(item=>item.type==='name' && item.cid)
@@ -2107,12 +2112,13 @@ async function prepareSuggestions(value, mobile, signal) {
    // 최초 방문에서 복원할 증명도 진행 중인 발급도 없으면 후보 조회를 지연시키지 않는다.
    if(!productionHost || portfolioDemo || (!appCheckRequested && !cachedCatalogExpiry()))start();
    else whenCatalogProofReady(entry,start);
-   // 느린 검색이 자동완성을 계속 막지 않도록 기존 상세 조회로 복귀한다.
-   let timeout;
-   try{
-    summary=await Promise.race([entry.summary,new Promise(resolve=>{timeout=setTimeout(resolve,400);})]);
-   }finally{clearTimeout(timeout);}
-   if(!isCurrent())return false;
+   if(!candidates.every(item=>local?.cardType?.(item.cid)) || candidates.some(item=>item.value===value.trim())){
+    let timeout;
+    try{
+     summary=await Promise.race([entry.summary,new Promise(resolve=>{timeout=setTimeout(resolve,400);})]);
+    }finally{clearTimeout(timeout);}
+    if(!isCurrent())return false;
+   }
   }
   candidates = await client.resolveMainSuggestions(candidates, locale, signal, summary, value.trim());
   if(!isCurrent())return false;

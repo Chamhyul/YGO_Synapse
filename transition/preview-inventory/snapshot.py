@@ -161,7 +161,7 @@ def write_suggestion_dates(output, pack_dates):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
-    parser.add_argument("--suggestions-only", action="store_true", help="공개 카드명·번호와 CID만 내보냅니다.")
+    parser.add_argument("--suggestions-only", action="store_true", help="공개 카드명·번호·종류와 CID만 내보냅니다.")
     parser.add_argument("--with-release-dates", action="store_true", help="공식 수록 목록의 확인된 발매일도 내보냅니다.")
     args = parser.parse_args()
     if args.with_release_dates and not args.suggestions_only:
@@ -202,6 +202,8 @@ def main():
             "AND current_setting('transaction_isolation') = 'repeatable read')::int AS read_scope;",
             "\\copy (SELECT DISTINCT name COLLATE \"C\" AS value, cid FROM catalog.card_localizations "
             "ORDER BY value, cid) TO '/snapshot/names.csv' WITH (FORMAT csv, HEADER true)",
+            "\\copy (SELECT cid, card_type AS \"cardType\" FROM catalog.cards ORDER BY cid) "
+            "TO '/snapshot/card_types.csv' WITH (FORMAT csv, HEADER true)",
             "\\copy (SELECT DISTINCT number COLLATE \"C\" AS value, cid FROM catalog.card_printings WHERE number IS NOT NULL "
             "ORDER BY value, cid) TO '/snapshot/numbers.csv' WITH (FORMAT csv, HEADER true)",
         ]

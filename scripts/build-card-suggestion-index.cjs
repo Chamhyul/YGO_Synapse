@@ -13,6 +13,26 @@ const validCid = value => /^-?[1-9]\d{0,9}$/.test(value) && Number(value) >= -21
 const longHotQueries = ['kr', ...Array.from({ length: 10 }, (_, i) => 'kr' + i),
     ...Array.from({ length: 100 }, (_, i) => String(i).padStart(2, '0'))];
 
+// CID별 한 글자만 저장한다. 음수와 멀리 떨어진 CID도 사용 중인 블록만 할당한다.
+function readCardTypes(file) {
+    if (!fs.existsSync(file)) return undefined;
+    const [header, ...rows] = parseCsv(fs.readFileSync(file, 'utf8'));
+    if (header?.join(',') !== 'cid,cardType') throw Error('card_types.csv 헤더 오류');
+    const blocks = Object.create(null);
+    for (const [cid, type, extra] of rows) {
+        if (!validCid(cid) || !['Monster', 'Spell', 'Trap'].includes(type) || extra !== undefined) {
+            throw Error('card_types.csv 카드 종류 오류');
+        }
+        const key = Math.floor(Number(cid) / 256);
+        const block = blocks[key] ??= Array(256).fill('-');
+        const offset = Number(cid) - key * 256;
+        if (block[offset] !== '-') throw Error('card_types.csv CID 중복');
+        block[offset] = type[0];
+    }
+    for (const key of Object.keys(blocks)) blocks[key] = blocks[key].join('');
+    return blocks;
+}
+
 function readReleaseDates(file, type) {
     const dates = new Map();
     if (!fs.existsSync(file)) return dates;
@@ -285,6 +305,7 @@ function packPostings(lists) {
 }
 
 function build(source, destination) {
+    const cardTypes = readCardTypes(path.join(source, 'card_types.csv'));
     const names = readRows(path.join(source, 'names.csv'), 'name', readReleaseDates(path.join(source, 'release_names.csv'), 'name'));
     const numbers = readRows(path.join(source, 'numbers.csv'), 'number', readReleaseDates(path.join(source, 'release_numbers.csv'), 'number'));
     const dated = { names: names.filter(row => row[3]).length, numbers: numbers.filter(row => row[3]).length };
@@ -302,7 +323,7 @@ function build(source, destination) {
     const asset = writeCompressed(destination, 'index', packed);
     const binary = writeBinaryIndex(destination, asset, packed);
     const columns = writeColumnIndex(destination, asset, packed);
-    const priority = { version: 1, hot: hotAsset.name, prefix: prefixAsset.name, ...priorityRows(hot, prefixes) };
+    const priority = { version: 1, hot: hotAsset.name, prefix: prefixAsset.name, ...priorityRows(hot, prefixes), cardTypes };
     const priorityBytes = gzipSync(JSON.stringify(priority));
     // 5005가 읽을 수 있는 확장자로 원본 gzip을 제공하고, 기존 워커용 파일도 유지합니다.
     atomicWrite(path.join(destination, 'priority-gzip.txt'), priorityBytes);

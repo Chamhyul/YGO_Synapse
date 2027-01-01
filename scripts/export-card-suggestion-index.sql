@@ -19,6 +19,18 @@ COPY (
 \g names.csv
 
 COPY (
+    SELECT c.cid, c.card_type AS "cardType"
+    FROM catalog.cards c
+    WHERE EXISTS (
+        SELECT FROM catalog.card_printings p
+        JOIN catalog.printing_variants v ON v.printing_id = p.id
+        WHERE p.cid = c.cid AND v.is_active
+    )
+    ORDER BY c.cid
+) TO STDOUT WITH (FORMAT csv, HEADER true)
+\g card_types.csv
+
+COPY (
     SELECT DISTINCT p.number COLLATE "C" AS value, p.cid
     FROM catalog.card_printings p
     JOIN catalog.printing_variants v ON v.printing_id = p.id

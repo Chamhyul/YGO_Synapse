@@ -132,6 +132,13 @@
     }
 
     root.YgoCardSuggestionIndex = Object.freeze({
+        cardType(cid) {
+            const id = Number(cid);
+            if (!Number.isInteger(id) || !id) return;
+            const key = Math.floor(id / 256);
+            const block = priority?.cardTypes?.[key];
+            if (typeof block === 'string') return ({ M: 'Monster', S: 'Spell', T: 'Trap' })[block[id - key * 256]];
+        },
         get: (input, field, limit) => getNormalized(normalizeQuery(input), field, limit),
         canSearch: input => status === 'ready' && hasSearchCoverage(normalizeQuery(input)),
         lookup,

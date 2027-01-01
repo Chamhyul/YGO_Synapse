@@ -386,6 +386,8 @@ test('음수 CID를 단일 후보와 여러 수록판에서 보존하고 양수 
         'cid,releaseDate\n-1,2026-06-01\n-2,2010-03-01\n2147483647,2022-01-01\n');
     fs.writeFileSync(path.join(directory, 'release_numbers.csv'),
         'value,cid,releaseDate\nSP-001,-1,2026-06-01\nSP-003,-2,2010-03-01\n');
+    fs.writeFileSync(path.join(directory, 'card_types.csv'),
+        'cid,cardType\n-1,Monster\n-2147483648,Trap\n2147483647,Spell\n');
     const manifest = build(directory, destination);
     const columns = await readColumns(destination, manifest, manifest.bytes.indexColumns);
     const published = prepare(destination, path.join(__dirname, '../public'), hosting);
@@ -394,6 +396,20 @@ test('음수 CID를 단일 후보와 여러 수록판에서 보존하고 양수 
     const binary = YgoCardSuggestionIndexData.unpackBinaryIndex(gunzipSync(asset(manifest.indexBinary)), manifest.counts, false);
     const priority = JSON.parse(asset('priority.json'));
     assert.equal(prioritySuggestions(priority, '특', undefined, 5)[0].cid, '-1');
+    const page = {
+        addEventListener() {},
+        YgoCardNameAutocomplete: require('../public/card-name-autocomplete.js'),
+        YgoCardSuggestionStartup: { manifest: Promise.resolve(manifest), priority: Promise.resolve(priority) },
+    };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/card-suggestion-index.js'), 'utf8'), page);
+    await new Promise(resolve => setImmediate(resolve));
+    const { cardType } = page.YgoCardSuggestionIndex;
+    assert.equal(cardType('-1'), 'Monster');
+    assert.equal(cardType(-2147483648), 'Trap');
+    assert.equal(cardType('2147483647'), 'Spell');
+    assert.equal(cardType('-2'), undefined);
+    delete priority.cardTypes;
+    assert.equal(cardType('-1'), undefined);
     for (const index of [binary, columns, compact]) {
         assert.deepEqual(searchPackedIndex('특별', undefined, 5, index),
             [{type:'name', value:'특별 카드', cid:'-1', releaseDate:20260601}]);

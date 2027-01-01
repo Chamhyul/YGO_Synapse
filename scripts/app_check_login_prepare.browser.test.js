@@ -354,6 +354,39 @@ test('캐시 힌트가 있어도 잘못된 환경에서는 SDK를 실행하지 �
  }finally{await f.close();}
 });
 
+test('색인에 종류가 있는 이름은 느린 목록을 기다리거나 상세를 추가 요청하지 않는다',async()=>{
+ const f=await fixture({catalogPage:true,openModal:false});
+ let release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ try{
+  let searches=0,details=0;
+  await f.page.route('**/api/v2/search?*',async route=>{
+   searches++;await gate;await route.fulfill({json:{success:true,cards:[],next:null}});
+  });
+  await f.page.route('**/api/v2/cards/**',route=>{details++;return route.fallback();});
+  const result=await f.page.evaluate(async()=>{
+   const input=document.getElementById('card-search');
+   input.focus();input.value='합성';
+   const types=['Monster','Spell','Trap','Monster','Spell'];
+   window.YgoCardSuggestionIndex={
+    get:()=>types.map((_,i)=>({cid:String(4007+i),type:'name',value:'합성 '+i})),
+    cardType:cid=>types[Number(cid)-4007],
+   };
+   AppBackend.prepareCatalogSearch(input);
+   const matches=await AppBackend.prepareSuggestions(input.value,false);
+   const cached=AppBackend.getCachedMainSuggestions(window.YgoCardSuggestionIndex.get());
+   return [matches,cached].map(group=>group.map(item=>item.cardType));
+  });
+  assert.deepEqual(result[0],['Monster','Spell','Trap','Monster','Spell']);
+  assert.deepEqual(result[1],result[0]);
+  release();
+  await f.page.waitForLoadState('networkidle');
+  assert.equal(searches,1);
+  assert.equal(details,0);
+  assert.deepEqual(f.errors,[]);
+ }finally{release();await f.close();}
+});
+
 test('이름 후보 5개는 검색 1건을 공유하고 토큰 준비 후 정확히 일치한 상세만 실제 선택과 공유한다',async()=>{
  const token=proof(Math.floor(Date.now()/1000)+3600);
  const f=await fixture({catalogPage:true,coldAppCheck:true,holdUi:true,openModal:false,appCheckToken:token});
