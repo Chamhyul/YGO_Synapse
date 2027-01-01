@@ -150,6 +150,53 @@ test('새 증명이403으로 거부되면 자동 갱신·모달 재진입 재발
 });
 
 const expiryKey='synapse-catalog-appcheck-exp-v1';
+async function catalogMarks(page){
+ return page.evaluate(()=>performance.getEntriesByType('mark')
+  .filter(e=>e.name.startsWith('ygo:catalog:')).map(e=>[e.name.slice(12),e.startTime]));
+}
+test('복원 단서가 없으면 초기 검색과 발급 시작 전 대기를 별도로 기록한다',async()=>{
+ const f=await fixture({catalogPage:true,query:'?catalogTiming=1',coldAppCheck:true,holdUi:true,
+  openModal:false,appCheckToken:proof(Math.floor(Date.now()/1000)+3600)});
+ try{
+  const calls=await watchList(f,(route,headers)=>route.fulfill({headers,json:{cards:[],next:null}}));
+  assert.equal(await listSearch(f,true),'');
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].headers['x-firebase-appcheck'],undefined);
+  await f.page.evaluate(()=>fixture.releaseUi());
+  await f.page.waitForFunction(()=>performance.getEntriesByName('ygo:catalog:usable').length,null,{timeout:4000});
+  const times=Object.fromEntries(await catalogMarks(f.page));
+  assert.ok(times['list:not_started']<=times.ui_ready);
+  assert.ok(times.ui_ready<times['prepare:no_hint']);
+  assert.ok(times['prepare:no_hint']<=times.sdk_request);
+  assert.ok(times.sdk_request<=times['sdk_end:success']);
+ }finally{await f.close();}
+});
+for(const enabled of [true,false])test('첫 목록 검색은 앱 증명 복원을 기다리지 않는다. 진단 '+enabled,async()=>{
+ const token=proof(Math.floor(Date.now()/1000)+3600);
+ const f=await fixture({catalogPage:true,query:enabled?'?catalogTiming=1':'',coldAppCheck:true,
+  holdAppCheck:true,holdUi:true,openModal:false,appCheckToken:token});
+ try{
+  const calls=await watchList(f,(route,headers)=>route.fulfill({headers,json:{cards:[],next:null}}));
+  await f.page.evaluate(key=>{localStorage.setItem(key,String(Date.now()+600000));fixture.releaseUi();},expiryKey);
+  await f.page.waitForFunction(()=>fixture.appCheckForces.length===1);
+  assert.equal(await listSearch(f,true),'');
+  assert.equal(calls[0].headers['x-firebase-appcheck'],undefined);
+  await f.page.evaluate(()=>fixture.releaseCheck());
+  await f.page.waitForFunction(key=>Number(localStorage.getItem(key))>Date.now()+900000,expiryKey);
+  assert.equal(await listSearch(f,true),'');
+  assert.equal(calls.length,2);
+  assert.equal(calls[1].headers['x-firebase-appcheck'],token);
+  assert.equal(await f.page.evaluate(()=>fixture.appCheckForces.length),1);
+  const marks=await catalogMarks(f.page);
+  if(!enabled)return assert.deepEqual(marks,[]);
+  const times=Object.fromEntries(marks);
+  const order=['environment','auth_ready','prepare:restore_hint','sdk_request','input','list:pending','sdk_end:success','usable'];
+  for(const name of order)assert.ok(Number.isFinite(times[name]),name);
+  for(let i=1;i<order.length;i++)assert.ok(times[order[i]]>=times[order[i-1]],order[i]);
+  assert.equal(marks.filter(([name])=>name.startsWith('list:')).length,1);
+  assert.ok(marks.every(([name])=>order.includes(name)||['intent','ui_ready'].includes(name)));
+ }finally{await f.close();}
+});
 test('검색 진입 시 환경 조회는 한 번만 실행하고 재방문 비로그인에서만 익명 연결을 사용한다',async()=>{
  const f=await fixture({catalogPage:true,openModal:false,holdUi:true});
  try{

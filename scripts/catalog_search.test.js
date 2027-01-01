@@ -166,6 +166,7 @@ function useSupabaseSearch(c, search, renderCatalogResults) {
         saveRecentSearch() {},
         callApi: () => assert.fail('기존 검색 API를 호출했다'),
         client: { search, state: {}, rememberSearchResults() {} },
+        catalogTiming: false,
         clearTimeout,
     });
     vm.runInContext(backendSource.slice(backendSource.indexOf('const CATALOG_SEARCH_PAGE_SIZE ='),

@@ -105,6 +105,10 @@ const client=(()=>{
   if(publicCatalog){
    catalogRequestStarted=true;
    appCheck=readyCatalogAppCheck();
+   if(catalogTiming && path.startsWith('search?')){
+    const kind=listRequest?'list':path.includes('mode=autocomplete')?'autocomplete':'lookup';
+    markCatalogStart(kind,appCheck?'attached':catalogAppCheckPending?'pending':appCheckRequested?'unavailable':'not_started');
+   }
   }
   const epoch=store.root.session.epoch;
   const firebaseUser=state.firebaseUser;
@@ -1757,6 +1761,7 @@ function rememberCatalogAppCheck(token){
   const expires=exp*1000;
   if(!Number.isSafeInteger(exp) || !Number.isSafeInteger(expires) || expires<=Date.now())return;
   catalogProof={token,expires};
+  if(catalogTiming && expires>Date.now()+catalogExpiryMargin)markCatalogStart('usable');
   if(expires>Date.now()+catalogExpiryMargin && preparedCatalogSearch?.onProof){
    const run=preparedCatalogSearch.onProof;
    preparedCatalogSearch.onProof=null;
@@ -1779,15 +1784,25 @@ function readyCatalogAppCheck(){
 }
 function startCatalogAppCheck(expectedExpiry){
  appCheckRequested=true;
- catalogAppCheckPending=prepareRegistrationAppCheck().then(()=>getApiAppCheckToken(false));
+ if(catalogTiming)markCatalogStart('prepare',expectedExpiry?'restore_hint':'no_hint');
+ catalogAppCheckPending=prepareRegistrationAppCheck().then(()=>{
+  if(catalogTiming)markCatalogStart('sdk_request');
+  return getApiAppCheckToken(false);
+ });
  const clear=()=>{catalogAppCheckPending=undefined;};
- catalogAppCheckPending.then(token=>{rememberCatalogAppCheck(token);clear();},()=>{
+ catalogAppCheckPending.then(token=>{
+  if(catalogTiming)markCatalogStart('sdk_end','success');
+  rememberCatalogAppCheck(token);
+  clear();
+ },()=>{
+  if(catalogTiming)markCatalogStart('sdk_end','failure');
   if(expectedExpiry)forgetCatalogExpiry(expectedExpiry);
   clear();
  });
 }
 // 발급은 SDK에 맡기며 공개 조회는 이 작업을 기다리지 않는다.
 function scheduleCatalogAppCheck(intent=false){
+ if(catalogTiming && intent)markCatalogStart('intent');
  if(!productionHost || portfolioDemo || appCheckRequested || root.YgoDiscordPopup?.isCallback ||
     root.navigator?.connection?.saveData)return;
  if(intent)catalogIntent=true;
@@ -1825,6 +1840,7 @@ function scheduleCatalogAppCheck(intent=false){
  if(catalogAppCheckScheduled)return;
  catalogAppCheckScheduled=true;
  serviceUiReady.then(()=>{
+  if(catalogTiming)markCatalogStart('ui_ready');
   if(appCheckRequested)return;
   const expires=cachedCatalogExpiry();
   if(expires)return start(expires);
@@ -2048,6 +2064,7 @@ function prepareCatalogSearch(input, { composing = false, suggestionReady = fals
  const entry = { query, locale, controller: new AbortController() };
  entry.summary = new Promise(resolve => { entry.started = resolve; });
  preparedCatalogSearch = entry;
+ if(catalogTiming)markCatalogStart('input');
  entry.timer = setTimeout(() => startPreparedCatalogSearch(entry, input), CATALOG_SEARCH_PREPARE_MS);
 }
 
@@ -2348,6 +2365,15 @@ function discordReturnSession(user){
 }
 const productionHost = ['ygosynapse.com','ygo-synapse.web.app','ygo-synapse.firebaseapp.com'].includes(root.location.hostname);
 const catalogTiming=productionHost && new URLSearchParams(location.search).get('catalogTiming')==='1';
+// 페이지 첫 검색 진단 전용. 고정 단계와 상태만 기록하고 재검색·갱신은 누적하지 않는다.
+const catalogStartMarks=catalogTiming?new Set():null;
+function markCatalogStart(stage,state){
+ try{
+  if(!catalogStartMarks || catalogStartMarks.has(stage))return;
+  catalogStartMarks.add(stage);
+  root.performance.mark('ygo:catalog:'+stage+(state?':'+state:''));
+ }catch(_){} // 지원하지 않는 브라우저에서도 인증과 검색은 계속한다.
+}
 // 파일만 먼저 받는다. SDK 실행·앱 초기화·인증/App Check는 검증된 환경의 기존 경로에서 시작한다.
 prepareFirebaseSdkDownloads();
 function connectProductionServices() {
@@ -2533,6 +2559,7 @@ function initAuth() {
  setSessionRestoring(Boolean(resume || hasSessionHint() || client.state.token));
  toggleLoginBtn();
  const preparation=(resume?.environment || early?.environment || readAuthEnvironment()).then(async environment=>{
+  if(catalogTiming)markCatalogStart('environment');
   if(productionHost && (environment?.environment!=='production' || environment.authMode!=='firebase')){
    throw Error('운영 인증 상태를 확인하지 못했습니다.');
   }
@@ -2563,6 +2590,7 @@ function initAuth() {
   sessionStorage.removeItem('synapse-sql-ui-session');
   if(productionHost)connectProductionServices();
   const auth=await (resume?.auth || early?.auth || loadFirebaseAuth());
+  if(catalogTiming)markCatalogStart('auth_ready');
   preparedFirebaseAuth=auth;
   if(early && !auth.currentUser && !hasSessionHint() && !document.hidden && !loginInProgress &&
      !registrationCheckPending && !appCheckRequested && !serviceLoginFailureCode){
