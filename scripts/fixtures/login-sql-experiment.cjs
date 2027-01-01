@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const {projectLogin}=require('../../transition/api/login-view.cjs');
 async function combine(db){
  // 현재 버전의 고정 카탈로그 쿼리를 수집한다. 실제 쿼리 실행이나 입력값 삽입은 없다.
- const {rows:[{details}]}=await db.pool.query("select to_regclass('catalog.login_printings_v1') is not null as details");
+ const {rows:[{details}]}=await db.pool.query("select to_regclass('catalog.login_rarities_v1') is not null and to_regclass('catalog.login_pending_v1') is not null as details");
  let cached;
  const probe={query:async sql=>{cached=sql;return {rows:[{entries:[[['1'],[],[],[]]],printings:[],rarities:[]}]};}};
  await projectLogin(probe,{items:[{cid:'1'}]},'ko',{loginCache:true,detailCache:details});

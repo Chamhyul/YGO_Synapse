@@ -19,7 +19,7 @@ async function refreshLoginCards(client){
   total+=count;
   if(!count)break;
  }
- // 기존 카드 갱신 건수와 별도로 수록 팩·레어도만 작은 묶음으로 재생성한다.
+ // 기존 카드 갱신 건수와 별도로 레어도만 작은 묶음으로 재생성한다.
  if(available.rows[0].details)for(let batch=0;batch<128;batch++){
   const {rows:[{count}]}=await client.query('select catalog.refresh_login_details_v1() as count');
   if(!count)break;

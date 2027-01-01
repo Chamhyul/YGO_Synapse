@@ -35,7 +35,7 @@ async function prepare({extraModes=[],counts=[0,1,64,1000],configure}={}){
   await admin.query('analyze catalog.login_cards_v1');
   if((await admin.query("select to_regprocedure('catalog.refresh_login_details_v1()') is not null as ready")).rows[0].ready){
    while((await admin.query('select catalog.refresh_login_details_v1() as n')).rows[0].n>0){}
-   await admin.query('analyze catalog.login_printings_v1;analyze catalog.login_rarities_v1;analyze catalog.login_pending_v1');
+   await admin.query('analyze catalog.login_rarities_v1;analyze catalog.login_pending_v1');
   }
  }
  await admin.query("create role roundtrip_member_test login password 'local_test_only' in role synapse_membership_writer");

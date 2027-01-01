@@ -211,7 +211,7 @@ test('보유 수량별 압축 HTTP의 표시 결과가 같고 초기 뷰는 HTTP
 test('수록 팩은 즉시 원본을 반영하고 카드·레어도 갱신 중에만 전체 원본을 읽는다',async()=>{
  const data=await repo.bootstrap(users.get(64)),c=await admin.connect();
  const sample=data.items.find(i=>i.printingId);
- for(const table of ['login_printings_v1','login_rarities_v1','login_pending_v1']){
+ for(const table of ['login_rarities_v1','login_pending_v1']){
   await assert.rejects(db.pool.query('delete from catalog.'+table+' where false'),{code:'42501'});
  }
  await assert.rejects(db.pool.query('select catalog.refresh_login_details_v1()'),{code:'42501'});
@@ -234,6 +234,7 @@ test('수록 팩은 즉시 원본을 반영하고 카드·레어도 갱신 중�
    ["update catalog.card_printings set number='UPDATED',number_status='known' where id=$1",sample.printingId,'number']
   ]){
    assert.equal((await c.query(sql,[id])).rowCount,1);
+   assert.equal((await c.query("select count(*)::int n from catalog.login_pending_v1 where kind='pack'")).rows[0].n,0);
    await check(kind!=='pack');
    await c.query('select catalog.refresh_login_cards_v1()');
    await c.query('savepoint pending');
@@ -244,11 +245,10 @@ test('수록 팩은 즉시 원본을 반영하고 카드·레어도 갱신 중�
    await c.query('select catalog.refresh_login_details_v1()');
    await check(false);
   }
-  await c.query('delete from catalog.login_printings_v1 where id=$1',[sample.printingId]);
-  await check(false);
+  assert.equal((await c.query("select to_regclass('catalog.login_printings_v1') as cache")).rows[0].cache,null);
  }finally{await c.query('rollback');c.release();}
 });
-test('팩 변경 중에는 대기 키 잠금을 유지하고 커밋 뒤 크롤러가 새 팩 정보를 반영한다',async()=>{
+test('팩 변경은 대기 키 없이 커밋 직후 원본에서 보이고 미커밋 값은 노출되지 않는다',async()=>{
  const c=await admin.connect(),uid=users.get(64);
  await refreshAsCrawler();
  const {printingId}= (await repo.bootstrap(uid)).items.find(i=>i.printingId);
@@ -272,7 +272,7 @@ test('팩 변경 중에는 대기 키 잠금을 유지하고 커밋 뒤 크롤�
   await admin.query(change,[before,printingId]);await refreshAsCrawler();
  }
 });
-for(const table of ['login_printings_v1','login_rarities_v1','login_pending_v1'])
+for(const table of ['login_rarities_v1','login_pending_v1'])
 test('캐시 읽기 권한이 없어도 수록 정보는 원본으로 반환한다: '+table,async()=>{
  const uid=users.get(64),expected=await repo.loginView(uid),c=await admin.connect();
  try{
@@ -283,9 +283,67 @@ test('캐시 읽기 권한이 없어도 수록 정보는 원본으로 반환한�
   const legacy=createRepository({withUserRead:async(id,queries,action)=>{
    const results=[];
    for(const query of queries)results.push(await c.query(query,[id]));
-   assert.equal(results[0].rows[0].detailCache,table==='login_printings_v1');
+   assert.equal(results[0].rows[0].detailCache,false);
    return action(c,results);
   }});
   assert.equal(hash(await legacy.loginView(uid)),hash(expected));
  }finally{await c.query('rollback');c.release();}
+});
+test('수록 캐시 복구·재생성 및 재삭제는 레어도 대기 키와 로그인 응답을 보존한다',async()=>{
+ const {readFileSync}=require('node:fs');
+ const restore=readFileSync('/app/login-cache/restore.sql','utf8');
+ const remove=readFileSync('/app/login-cache/remove.sql','utf8');
+ const uid=users.get(64),sample=(await repo.bootstrap(uid)).items.find(i=>i.printingId);
+ const client=await admin.connect(),blocker=await admin.connect();
+ const migrate=async sql=>{
+  try{await client.query(sql);}catch(error){await client.query('rollback');throw error;}
+ };
+ const pending=async()=> (await client.query('select distinct kind from catalog.login_pending_v1 order by kind')).rows.map(r=>r.kind);
+ const restored=async()=> (await client.query("select to_regclass('catalog.login_printings_v1') is not null as present")).rows[0].present;
+ try{
+  await refreshAsCrawler();
+  const expected=hash(await repo.loginView(uid));
+  assert.equal(await restored(),false);
+  await migrate(restore);
+  assert.deepEqual(await pending(),['pack']);
+  await refreshAsCrawler();
+  assert.deepEqual(await pending(),[]);
+  const diff=await db.pool.query(`with live as (
+   select p.id,json_build_array(p.cid::text,p.id::text,p.pid,p.locale,p.number,p.number_status,pk.name,pk.reported_card_count) payload
+   from catalog.card_printings p join catalog.packs pk using(pid,locale))
+   select 1 from live full join catalog.login_printings_v1 c using(id)
+   where live.payload::text is distinct from c.payload::text limit 1`);
+  assert.equal(diff.rowCount,0);
+  await assert.rejects(db.pool.query('delete from catalog.login_printings_v1 where false'),{code:'42501'});
+  assert.equal(hash(await repo.loginView(uid)),expected);
+  await client.query('update catalog.card_printings set number_status=number_status where id=$1',[sample.printingId]);
+  await client.query('update catalog.rarities set sort_order=sort_order where id=$1',[sample.rarityId]);
+  assert.deepEqual(await pending(),['pack','rarity']);
+
+  // 원본 조회가 진행 중인 경우와 삭제 직전 의존성이 발견된 경우를 각각 재현한다.
+  await blocker.query('begin; select id from catalog.card_printings limit 1');
+  await assert.rejects(migrate(remove),{code:'55P03'});
+  await blocker.query('rollback');
+  await client.query('create temp view login_dependency as select id from catalog.login_printings_v1');
+  await assert.rejects(migrate(remove),{code:'2BP01'});
+  await client.query('drop view pg_temp.login_dependency');
+  assert.equal(await restored(),true);
+  assert.deepEqual(await pending(),['pack','rarity']);
+  await migrate(remove);
+  assert.equal(await restored(),false);
+  assert.deepEqual(await pending(),['rarity']);
+  assert.equal(hash(await repo.loginView(uid)),expected);
+  await blocker.query("begin; select key from catalog.login_pending_v1 where kind='rarity' for update");
+  await refreshAsCrawler();
+  assert.deepEqual(await pending(),['rarity']);
+  await blocker.query('commit');
+  await refreshAsCrawler();
+  assert.deepEqual(await pending(),[]);
+  const start=businessQueries;
+  assert.equal(hash(await repo.loginView(uid)),expected);
+  assert.equal(businessQueries-start,3);
+ }finally{
+  await blocker.query('rollback');blocker.release();
+  try{if(await restored())await migrate(remove);}finally{client.release();}
+ }
 });
