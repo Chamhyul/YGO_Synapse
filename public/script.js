@@ -1489,7 +1489,7 @@ async function initApp() {
                     const isTarget = li.dataset.isTarget === 'true';
                     document.getElementById('card-search').value = val;
                     checkClearBtn();
-                    startSearch(false, searchType, isTarget, { countConfirmedTerm: true, cid: li.dataset.cid });
+                    startSearch(false, searchType, isTarget, { countConfirmedTerm: true, cid: li.dataset.cid, suggestion: li._suggestion });
                 }
             });
         }
@@ -1522,7 +1522,7 @@ async function initApp() {
                     this.value = selectedItem.dataset.val;
                     checkClearBtn();
                     startSearch(false, selectedItem.dataset.type || 'auto', selectedItem.dataset.isTarget === 'true',
-                        { countConfirmedTerm: true, cid: selectedItem.dataset.cid });
+                        { countConfirmedTerm: true, cid: selectedItem.dataset.cid, suggestion: selectedItem._suggestion });
                 } else {
                     this.blur();
                     startSearch(false, 'auto', false, { countConfirmedTerm: true });
@@ -4802,7 +4802,7 @@ function initCardWidgets(container, preview) {
     }
 }
 
-function saveRecentSearch(keyword, searchType = 'auto', isTarget = false, cid = null) {
+function saveRecentSearch(keyword, searchType = 'auto', isTarget = false, cid = null, suggestion) {
     if (!keyword) return;
     let recent = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
     const previous = recent.find(record => record?.keyword === keyword && record.searchType === searchType
@@ -4812,6 +4812,17 @@ function saveRecentSearch(keyword, searchType = 'auto', isTarget = false, cid = 
         return !(r.keyword === keyword && r.searchType === searchType && r.isTarget === isTarget);
     });
     const record = { ...previous, keyword, searchType, isTarget, ...(cid ? { cid } : {}) };
+    // 저장을 위해 조회하지 않는다. 동명 카드와 같은 번호의 다른 판본은 CID로 구분한다.
+    if (isTarget && cid && (searchType === 'name' || searchType === 'number')) {
+        const id = String(cid);
+        const selected = suggestion?.type === searchType && suggestion.val === keyword
+            && String(suggestion.cid) === id ? suggestion : null;
+        const cached = globalThis.AppBackend?.getCachedMainSuggestions?.([{ type: 'name', value: keyword, cid: id }]);
+        const cardType = cached?.find(card => String(card.cid) === id)?.cardType
+            || selected?.cardType || globalThis.YgoCardSuggestionIndex?.cardType?.(id);
+        if (['Monster', 'Spell', 'Trap'].includes(cardType)) record.cardType = cardType;
+        if (searchType === 'number' && selected?.numberName) record.displayName = selected.numberName;
+    }
     recent.unshift(record);
     if (recent.length > 5) recent.pop();
     localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
@@ -5603,6 +5614,7 @@ function renderCatalogDropdown(list, val, isMobile, combinedMatches, {
         }
         if (m.cid && (m.type === 'name' || m.numberName)) li.dataset.cid = m.cid;
         else delete li.dataset.cid;
+        li._suggestion = m;
 
         const tagColorClass = m.isOwned ? 'color-tint-theme' : 'color-tint-neutral';
         const textColorClass = m.isOwned ? 'color-text-theme' : 'color-text-001';
@@ -5652,7 +5664,7 @@ function renderCatalogDropdown(list, val, isMobile, combinedMatches, {
         if (isMobile) {
             li.addEventListener('click', () => {
                 if (list._catalogIndexPending) return;
-                executeMobileSearch(m.val, m.type, true, { cid: li.dataset.cid });
+                executeMobileSearch(m.val, m.type, true, { cid: li.dataset.cid, suggestion: m });
             });
         }
         if (index < selectedIndex) list.insertBefore(li, selected);
@@ -6518,7 +6530,7 @@ async function startSearch(isInstant = false, searchType = 'auto', forcedIsTarge
     if (forcedIsTarget) {
         globalThis.AppBackend?.prepareCatalogSearch?.(null);
         const { cid } = navigationOptions;
-        saveRecentSearch(name, searchType, true, cid);
+        saveRecentSearch(name, searchType, true, cid, navigationOptions.suggestion);
         if (cid) {
             const number = searchType === 'number' ? name : null;
             if (typeof SearchNavigation === 'undefined') updateSearchHash('target', { cid, code: number }, true);

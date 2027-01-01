@@ -115,6 +115,9 @@
     const params = target && cid ? { cid, ...(type === 'number' && { number: keyword }) }
       : target ? { [type === 'number' ? 'number' : 'target']: keyword } : { q: keyword };
     const record = { keyword, searchType: type, isTarget: Boolean(target), cid, cardType: row?.cardType };
+    if (target && type === 'number' && (row.numberName || row.displayName)) {
+      record.displayName = row.numberName || row.displayName;
+    }
     saveRecent([record, ...recent().filter(r => r.keyword !== keyword)]);
     window.YgoCardSuggestionIndex?.recordSearch(keyword);
     window.open('/search?' + new URLSearchParams(params), '_blank', 'noopener,noreferrer');

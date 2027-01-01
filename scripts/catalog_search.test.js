@@ -9,6 +9,49 @@ const norm = value => String(value).replace(/\s+/g, '').toLowerCase();
 const appSource = fs.readFileSync(path.join(__dirname, '../public/script.js'), 'utf8');
 const backendSource = fs.readFileSync(path.join(__dirname, '../public/backend/supabase.js'), 'utf8');
 
+test('최근 기록은 같은 CID의 종류와 번호 표시명을 저장하고 구형 기록만 보완한다', async () => {
+    const old = { keyword: '기존', searchType: 'name', isTarget: true, cid: '9' };
+    let data = JSON.stringify(['이전 검색어', old]);
+    const reads = [];
+    const context = vm.createContext({
+        RECENT_KEY: 'recent_card_searches', UIStore: { currentRegion: 'ko' },
+        localStorage: { getItem: () => data, setItem: (_, value) => { data = value; } },
+        YgoCardSuggestionIndex: { cardType: id => id === '-1' ? 'Trap' : undefined },
+        AppBackend: {
+            getCachedMainSuggestions: ([item]) => item.cid === '1' ? [{ ...item, cardType: 'Monster' }] : undefined,
+            resolveRecentCardPresentation: async (value, type, cid) => {
+                reads.push(cid);
+                return { cid, cardType: 'Spell' };
+            },
+        },
+    });
+    vm.runInContext(appSource.slice(appSource.indexOf('function saveRecentSearch('),
+        appSource.indexOf('function guardManagementScreen(')) + '\n' +
+        appSource.slice(appSource.indexOf('const recentCardPresentationRequests'),
+            appSource.indexOf('function appendRecentCardLabel(')), context);
+    const save = context.saveRecentSearch;
+    save('목록', 'name', true, '1');
+    save('색인', 'name', true, '-1');
+    save('TEST-001', 'number', true, '2', { type: 'number', val: 'TEST-001', cid: '2',
+        cardType: 'Spell', numberName: '번호 표시명' });
+    const recent = JSON.parse(data);
+    assert.deepEqual(recent.map(row => row.cardType), ['Spell', 'Trap', 'Monster', undefined, undefined]);
+    assert.equal(recent[0].displayName, '번호 표시명');
+    assert.equal(recent[3], '이전 검색어');
+    assert.deepEqual(reads, []);
+    for (const row of recent) await context.loadRecentCardPresentation(row);
+    assert.deepEqual(reads, ['9']);
+    assert.equal(JSON.parse(data)[4].cardType, 'Spell');
+    save('TEST-001', 'number', true, '2');
+    assert.deepEqual(JSON.parse(data)[0], recent[0]);
+    save('TEST-001', 'number', true, '3', { type: 'number', val: 'TEST-001', cid: '2',
+        cardType: 'Spell', numberName: '다른 판본' });
+    assert.deepEqual(JSON.parse(data)[0], { keyword: 'TEST-001', searchType: 'number', isTarget: true, cid: '3' });
+    save('일반', 'auto', false);
+    assert.equal(JSON.parse(data).length, 5);
+    assert.deepEqual(JSON.parse(data)[0], { keyword: '일반', searchType: 'auto', isTarget: false });
+});
+
 test('검색 준비는 익명으로 한 번만 요청하고 실패해도 다음 검색을 막지 않는다', async () => {
     let now = 0;
     const calls = [];
