@@ -28,10 +28,22 @@ test('실제 Firebase CLI 함수 분석: 운영 프로젝트의 배포 대상과
   for (const name of membershipWorkers) {
     assert.ok(Object.hasOwn(build.endpoints, name), `${name}의 배포 정의가 필요합니다.`);
   }
+  const accounts = new Map();
+  for (const name of [
+    'checkMembershipCsv', 'checkMembershipDiscord', 'checkSheet', 'searchDeck', 'getDeckCards',
+    'updateUserSettings', 'updateNickname', 'clearUserData', 'migrateFromSheet', 'migrateFromData',
+    'moveCards', 'addCards', 'discardCards', 'getRegistrationStatus', 'completeRegistration',
+  ]) {
+    accounts.set(name, 'synapse-public-http@ygo-synapse.iam.gserviceaccount.com');
+  }
+  for (const name of ['getPublicCardData', 'resolveCardNames', 'getCardsMetaBatch', 'getRamMemoryStats']) {
+    accounts.set(name, 'synapse-catalog-read@ygo-synapse.iam.gserviceaccount.com');
+  }
+  for (const name of accounts.keys()) assert.ok(Object.hasOwn(build.endpoints, name), name);
   for (const [name, endpoint] of Object.entries(build.endpoints)) {
     const account = endpoint.serviceAccount || null;
     assert.notEqual(account, retiredCardWorkerAccount, `${name}에서 기존 카드 실행 계정을 사용하면 안 됩니다.`);
-    const expected = membershipWorkers.includes(name) ? membershipWriterAccount : null;
+    const expected = membershipWorkers.includes(name) ? membershipWriterAccount : accounts.get(name) ?? null;
     assert.equal(account, expected, `${name}의 실행 계정이 일치해야 합니다.`);
   }
 });

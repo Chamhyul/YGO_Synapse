@@ -144,6 +144,25 @@ exports.getCardInfo = require('./routes/cardInfo').getCardInfo;
 // Cloud IAM 전용: 승인된 운영 보조 색인 준비/읽기 대조. 사용자 API가 아니다.
 exports.membershipCsvPrepareLookup = require('./routes/membershipCsvLookup').membershipCsvPrepareLookup;
 
+// 운영 함수 탐색 시 명시한 HTTP 함수만 분리한다. 빌드 계정과 로컬 실행은 유지한다.
+if (process.env.GCLOUD_PROJECT === 'ygo-synapse'
+    && !Object.entries(process.env).some(([key, value]) => key.includes('EMULATOR') && value)) {
+  const groups = {
+    'synapse-public-http': [
+      'checkMembershipCsv', 'checkMembershipDiscord', 'checkSheet', 'searchDeck', 'getDeckCards',
+      // 운영에서 쓰기 차단된 구형 주소도 클라우드 접근 권한 없이 실행한다.
+      'updateUserSettings', 'updateNickname', 'clearUserData', 'migrateFromSheet', 'migrateFromData',
+      'moveCards', 'addCards', 'discardCards', 'getRegistrationStatus', 'completeRegistration',
+    ],
+    'synapse-catalog-read': ['getPublicCardData', 'resolveCardNames', 'getCardsMetaBatch', 'getRamMemoryStats'],
+  };
+  for (const [account, names] of Object.entries(groups)) {
+    for (const name of names) {
+      exports[name].__endpoint.serviceAccountEmail = `${account}@ygo-synapse.iam.gserviceaccount.com`;
+    }
+  }
+}
+
 }
 
 // 직접 Functions 주소와 관리형 이벤트에서도 전환 쓰기 경계를 적용한다.
