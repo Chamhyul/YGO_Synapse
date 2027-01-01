@@ -63,7 +63,7 @@ const bootstrapStateSql=`
         from app.user_subjects s left join app.user_profiles p on p.user_id=s.user_id
         left join app.inventory_heads h on h.user_id=s.user_id where s.user_id=$1`;
 // 마이그레이션 전 DB와 같은 읽기 묶음을 사용한다. 개인 정보 응답에는 포함하지 않는다.
-const detailAccessSql=['login_printings_v1','login_rarities_v1','login_pending_v1']
+const detailAccessSql=['login_rarities_v1','login_pending_v1']
   .map(table=>`coalesce(has_table_privilege(to_regclass('catalog.${table}'),'SELECT'),false)`).join(' and ');
 const loginStateSql=`select subject.*,
   coalesce(has_table_privilege(to_regclass('catalog.login_cards_v1'),'SELECT'),false) as "loginCache",

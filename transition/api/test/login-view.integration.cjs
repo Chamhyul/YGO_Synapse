@@ -208,7 +208,7 @@ test('보유 수량별 압축 HTTP의 표시 결과가 같고 초기 뷰는 HTTP
  }
  t.diagnostic(JSON.stringify(records.map(({hash,...response})=>response)));
 });
-test('수록 팩·레어도 변경 시 같은 스냅샷의 원본을 사용하고 재생성 후 캐시로 복귀한다',async()=>{
+test('수록 팩은 즉시 원본을 반영하고 카드·레어도 갱신 중에만 전체 원본을 읽는다',async()=>{
  const data=await repo.bootstrap(users.get(64)),c=await admin.connect();
  const sample=data.items.find(i=>i.printingId);
  for(const table of ['login_printings_v1','login_rarities_v1','login_pending_v1']){
@@ -226,26 +226,26 @@ test('수록 팩·레어도 변경 시 같은 스냅샷의 원본을 사용하�
   await refreshAsCrawler();
   await c.query('begin');
   await check(false);
-  for(const [sql,id] of [
-   ['update catalog.packs set name=name||1, reported_card_count=91 where (pid,locale) in (select pid,locale from catalog.card_printings where id=$1)',sample.printingId],
+  for(const [sql,id,kind='rarity'] of [
+   ['update catalog.packs set name=name||1, reported_card_count=91 where (pid,locale) in (select pid,locale from catalog.card_printings where id=$1)',sample.printingId,'pack'],
    ["update catalog.rarity_labels set label=label||' 변경',display_code=null where rarity_id=$1 and locale='ko'",sample.rarityId],
    ['update catalog.rarities set sort_order=sort_order+3 where id=$1',sample.rarityId],
    ["delete from catalog.rarity_labels where rarity_id=$1 and locale='ja'",sample.rarityId],
-   ["update catalog.card_printings set number='UPDATED',number_status='known' where id=$1",sample.printingId]
+   ["update catalog.card_printings set number='UPDATED',number_status='known' where id=$1",sample.printingId,'number']
   ]){
    assert.equal((await c.query(sql,[id])).rowCount,1);
-   await check(true);
+   await check(kind!=='pack');
    await c.query('select catalog.refresh_login_cards_v1()');
    await c.query('savepoint pending');
    await c.query('select catalog.refresh_login_details_v1()');
    await check(false);
    await c.query('rollback to pending');
-   await check(true);
+   await check(kind==='rarity');
    await c.query('select catalog.refresh_login_details_v1()');
    await check(false);
   }
   await c.query('delete from catalog.login_printings_v1 where id=$1',[sample.printingId]);
-  await check(true);
+  await check(false);
  }finally{await c.query('rollback');c.release();}
 });
 test('팩 변경 중에는 대기 키 잠금을 유지하고 커밋 뒤 크롤러가 새 팩 정보를 반영한다',async()=>{
@@ -272,17 +272,18 @@ test('팩 변경 중에는 대기 키 잠금을 유지하고 커밋 뒤 크롤�
   await admin.query(change,[before,printingId]);await refreshAsCrawler();
  }
 });
-test('새 팩·레어도 캐시를 읽지 못하면 기존 카드 캐시와 실시간 수록 조회를 유지한다',async()=>{
+for(const table of ['login_printings_v1','login_rarities_v1','login_pending_v1'])
+test('캐시 읽기 권한이 없어도 수록 정보는 원본으로 반환한다: '+table,async()=>{
  const uid=users.get(64),expected=await repo.loginView(uid),c=await admin.connect();
  try{
   await c.query('begin');
-  await c.query('revoke select on catalog.login_printings_v1 from synapse_transition_api');
+  await c.query('revoke select on catalog.'+table+' from synapse_transition_api');
   await c.query('set local role synapse_transition_api');
   await c.query("select set_config('synapse.uid',$1,true)",[uid]);
   const legacy=createRepository({withUserRead:async(id,queries,action)=>{
    const results=[];
    for(const query of queries)results.push(await c.query(query,[id]));
-   assert.equal(results[0].rows[0].detailCache,false);
+   assert.equal(results[0].rows[0].detailCache,table==='login_printings_v1');
    return action(c,results);
   }});
   assert.equal(hash(await legacy.loginView(uid)),hash(expected));

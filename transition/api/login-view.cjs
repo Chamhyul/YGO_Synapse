@@ -17,14 +17,14 @@ const packedCards=`from (select json_agg(payload order by cid::text) as entries 
    where cid=any($1::integer[]) and payload is not null
    having count(*)=cardinality($1::integer[])) packed`;
 
+// 수록 정보는 두 경로 모두 현재 스냅샷의 원본에서 같은 순서와 형식으로 읽는다.
+const livePrintings=column(['printings',queries.printings]);
 const cachedSql=`select packed.entries,
- ${column(['printings',queries.printings])},${column(['rarities',queries.rarities])}
+ ${livePrintings},${column(['rarities',queries.rarities])}
  ${packedCards}`;
-// 갱신 중인 팩과 레어도는 제외하고 아래에서 요청 건수까지 확인한다.
+// 갱신 중인 레어도만 제외하고 아래에서 요청 건수까지 확인한다.
 const detailSql=`select packed.entries,
- (select coalesce(json_agg(p.payload order by p.locale,p.id),'[]') from catalog.login_printings_v1 p
-  where p.id=any($2::bigint[]) and not exists(select from catalog.login_pending_v1 q
-    where q.kind='pack' and q.key=p.pid and q.locale=p.locale)) as printings,
+ ${livePrintings},
  (select coalesce(json_agg(r.payload order by r.sort_order,r.id),'[]') from catalog.login_rarities_v1 r
   where r.id=any($3::integer[]) and not exists(select from catalog.login_pending_v1 q
     where q.kind='rarity' and q.key=r.id::text and q.locale='')) as rarities
