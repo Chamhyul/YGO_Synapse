@@ -35,7 +35,7 @@ exports.processMembershipClaimsTask = onTaskDispatched({
   region: 'asia-northeast3',
   invoker: production ? [
     'synapse-transition-prod@ygo-synapse.iam.gserviceaccount.com',
-    '271248187848-compute@developer.gserviceaccount.com',
+    'synapse-member-runtime@ygo-synapse.iam.gserviceaccount.com',
   ] : 'private',
   ...(production ? { serviceAccount:'user-storage-writer@ygo-synapse.iam.gserviceaccount.com' } : {}),
   secrets: emulator ? [] : [

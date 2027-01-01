@@ -170,7 +170,7 @@ test('멤버십 갱신 작업은 운영 검증 계정만 호출할 수 있고 �
   assert.equal(endpoint.serviceAccountEmail,'user-storage-writer@ygo-synapse.iam.gserviceaccount.com');
   assert.deepEqual(endpoint.taskQueueTrigger.invoker,[
     'synapse-transition-prod@ygo-synapse.iam.gserviceaccount.com',
-    '271248187848-compute@developer.gserviceaccount.com',
+    'synapse-member-runtime@ygo-synapse.iam.gserviceaccount.com',
   ]);
   assert.equal(endpoint.taskQueueTrigger.retryConfig.maxAttempts,1);
   assert.deepEqual(endpoint.secretEnvironmentVariables.map(secret=>secret.key).sort(),[

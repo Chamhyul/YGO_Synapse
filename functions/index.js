@@ -155,10 +155,46 @@ if (process.env.GCLOUD_PROJECT === 'ygo-synapse'
       'moveCards', 'addCards', 'discardCards', 'getRegistrationStatus', 'completeRegistration',
     ],
     'synapse-catalog-read': ['getPublicCardData', 'resolveCardNames', 'getCardsMetaBatch', 'getRamMemoryStats'],
+    'synapse-admin-actions': [
+      'adminHandleOperationRequest', 'manageAdminRole', 'manageNotice',
+      'checkAdminAccess', 'uploadMembershipCsv', 'migrateCardIllustrations',
+      'migrateCardNumbersField', 'triggerAutoCrawl', 'rebuildCardNames',
+    ],
+    'synapse-member-runtime': [
+      'verifyDiscordMembership', 'verifyYoutubeMembership', 'startDiscordMembershipVerification',
+      'startYoutubeMembershipVerification',
+    ],
+    'synapse-card-runtime': [
+      'getPackCids', 'searchPack', 'searchPackNew',
+      'searchCardByName', 'getCardInfo', 'getCardMetadata',
+      'crawlPackCardsBatch', 'crawlPackBatchNew', 'searchCardByNo',
+      'searchCard', 'getCardFullMetaByCid', 'crawlCardMetaByName',
+    ],
+    'synapse-media-runtime': [
+      'getIllustration', 'searchCardByImage', 'getInitialData',
+      'suggestCardNames',
+    ],
+    'synapse-identity-runtime': [
+      'verifyUserIdentity', 'getUserData', 'membershipCsvPrepareLookup',
+    ],
   };
   for (const [account, names] of Object.entries(groups)) {
     for (const name of names) {
       exports[name].__endpoint.serviceAccountEmail = `${account}@ygo-synapse.iam.gserviceaccount.com`;
+    }
+  }
+  // GA4 방문 통계 조회가 필요한 두 경로만 기존 계정을 유지한다.
+  const analyticsHandlers = new Set(['adminPages', 'adminBackend']);
+  const analyticsAccount = '271248187848-compute@developer.gserviceaccount.com';
+  for (const name of analyticsHandlers) {
+    exports[name].__endpoint.serviceAccountEmail = analyticsAccount;
+  }
+  // 새 함수가 빌드 계정으로 자동 배포되는 것을 막는다.
+  for (const [name, handler] of Object.entries(exports)) {
+    const email = handler.__endpoint?.serviceAccountEmail;
+    if (analyticsHandlers.has(name) && email === analyticsAccount) continue;
+    if (typeof email !== 'string' || !email.endsWith('@ygo-synapse.iam.gserviceaccount.com')) {
+      throw new Error('RUNTIME_ACCOUNT_REQUIRED_' + name);
     }
   }
 }

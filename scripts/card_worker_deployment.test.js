@@ -39,11 +39,31 @@ test('실제 Firebase CLI 함수 분석: 운영 프로젝트의 배포 대상과
   for (const name of ['getPublicCardData', 'resolveCardNames', 'getCardsMetaBatch', 'getRamMemoryStats']) {
     accounts.set(name, 'synapse-catalog-read@ygo-synapse.iam.gserviceaccount.com');
   }
+  for (const name of ['adminPages', 'adminBackend']) {
+    accounts.set(name, '271248187848-compute@developer.gserviceaccount.com');
+  }
+  for (const name of 'adminHandleOperationRequest manageAdminRole manageNotice checkAdminAccess uploadMembershipCsv migrateCardIllustrations migrateCardNumbersField triggerAutoCrawl rebuildCardNames'.split(' ')) {
+    accounts.set(name, 'synapse-admin-actions@ygo-synapse.iam.gserviceaccount.com');
+  }
+  for (const name of 'verifyDiscordMembership verifyYoutubeMembership startDiscordMembershipVerification startYoutubeMembershipVerification'.split(' ')) {
+    accounts.set(name, 'synapse-member-runtime@ygo-synapse.iam.gserviceaccount.com');
+  }
+  for (const name of 'getPackCids searchPack searchPackNew searchCardByName getCardInfo getCardMetadata crawlPackCardsBatch crawlPackBatchNew searchCardByNo searchCard getCardFullMetaByCid crawlCardMetaByName'.split(' ')) {
+    accounts.set(name, 'synapse-card-runtime@ygo-synapse.iam.gserviceaccount.com');
+  }
+  for (const name of 'getIllustration searchCardByImage getInitialData suggestCardNames'.split(' ')) {
+    accounts.set(name, 'synapse-media-runtime@ygo-synapse.iam.gserviceaccount.com');
+  }
+  for (const name of 'verifyUserIdentity getUserData membershipCsvPrepareLookup'.split(' ')) {
+    accounts.set(name, 'synapse-identity-runtime@ygo-synapse.iam.gserviceaccount.com');
+  }
+  assert.equal(accounts.size, 53);
   for (const name of accounts.keys()) assert.ok(Object.hasOwn(build.endpoints, name), name);
   for (const [name, endpoint] of Object.entries(build.endpoints)) {
     const account = endpoint.serviceAccount || null;
     assert.notEqual(account, retiredCardWorkerAccount, `${name}에서 기존 카드 실행 계정을 사용하면 안 됩니다.`);
-    const expected = membershipWorkers.includes(name) ? membershipWriterAccount : accounts.get(name) ?? null;
+    const expected = membershipWorkers.includes(name) ? membershipWriterAccount : accounts.get(name);
+    assert.ok(expected, name);
     assert.equal(account, expected, `${name}의 실행 계정이 일치해야 합니다.`);
   }
 });
