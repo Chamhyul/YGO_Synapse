@@ -1415,6 +1415,61 @@ test('이름 추천은 사전 검색의 CID별 종류를 순서대로 사용하�
     assert.deepEqual(Array.from(f.backend.getCachedMainSuggestions(raw), card => card.cardType), ['Spell','Trap','Monster']);
 });
 
+function exactSuggestionFixture(query = '합성 카드') {
+    const f = fixture({ matchedNames:['합성 카드'], matchedNumbers:[] });
+    const input = { value:query };
+    f.context.document = { activeElement:input, getElementById:()=>input };
+    f.context.YgoCardNameAutocomplete = require('../public/card-name-autocomplete.js');
+    f.context.YgoCardSuggestionIndex = { get:()=>[{ type:'name', value:'합성 카드' }] };
+    f.backend.prepareCatalogSearch(input);
+    return { ...f, input, async submit() {
+        const state = { query };
+        await f.backend.loadCatalog(state, { isCurrent:()=>true, onProgress(){}, onComplete(){} });
+        assert.equal(state.error, '');
+        assert.equal(state.items.length, 1);
+    }};
+}
+
+test('CID 없는 추천은 완전히 같은 검색어만 목록 첫 페이지와 공유한다', async () => {
+    for (const query of ['합성 카드', '합성']) {
+        const f = exactSuggestionFixture(query);
+        const matches = await f.backend.prepareSuggestions(query, false);
+        assert.deepEqual(Array.from(matches, x=>x.cid), ['4007']);
+        await f.submit();
+        assert.equal(f.requests.length, query === '합성 카드' ? 1 : 2);
+    }
+});
+
+test('공유한 첫 페이지 뒤의 동명 카드도 계속 조회한다', async () => {
+    const f = exactSuggestionFixture();
+    const fetch = f.context.fetch;
+    f.context.fetch = async (...args) => {
+        const result = await fetch(...args);
+        const page = await result.json();
+        if (f.requests.length === 1) page.next = '4007';
+        else page.cards = [{ ...page.cards[0], cid:'4008' }];
+        return result;
+    };
+    const matches = await f.backend.prepareSuggestions(f.input.value, true);
+    assert.deepEqual(Array.from(matches, x=>x.cid), ['4007','4008']);
+    assert.equal(f.requests.length, 2);
+    assert.match(f.requests[1].url, /after=4007/);
+});
+
+test('초기 색인이 직전에 준비되면 빈 결과도 사용하고 입력 취소 시 서버 호출을 생략한다', async () => {
+    for (const cancel of [false,true]) {
+        const f = exactSuggestionFixture();
+        const index = f.context.YgoCardSuggestionIndex = { status:'loading', get:()=>undefined, canSearch:()=>false };
+        const pending = f.backend.prepareSuggestions(f.input.value, false);
+        if (cancel) f.input.value = '';
+        else index.get = ()=>[];
+        const result = await pending;
+        assert.equal(cancel ? result : result.length, cancel ? false : 0);
+        f.backend.prepareCatalogSearch(null);
+        assert.equal(f.requests.length, 0);
+    }
+});
+
 test('입력이 바뀌면 취소된 추천을 위해 상세를 요청하지 않는다', async () => {
     const f = fixture(), input = { value: '합성' };
     f.context.document = { activeElement: input, getElementById: () => input };

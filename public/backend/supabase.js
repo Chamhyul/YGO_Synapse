@@ -802,12 +802,16 @@ const client=(()=>{
   return groups.some(group => group === undefined) ? undefined : groups.flat();
  }
 
- async function findExactSuggestionCards(candidate, locale, signal) {
+ async function findExactSuggestionCards(candidate, locale, signal, firstPage) {
   const { type, value } = candidate;
   const cards = new Map();
   let after = '0';
   do {
-   const result = await search(value, { locale, after, limit: 100, signal, updateIndex: false });
+   // 첫 페이지의 소유자는 목록이다. 추천을 닫아도 Enter가 같은 응답을 이어 쓴다.
+   const shared = after === '0' && firstPage?.(value);
+   const page = shared ? await (signal ? awaitApiPreparation(shared, signal) : shared) : null;
+   signal?.throwIfAborted();
+   const result = page ?? await search(value, { locale, after, limit: CATALOG_SEARCH_PAGE_SIZE, signal, updateIndex: false });
    for (const card of result.cards) {
     const matches = type === 'name' ? card.matchedNames?.includes(value)
      : card.matchedNumbers?.some(code => sameCatalogNumber(code, value));
@@ -820,7 +824,7 @@ const client=(()=>{
   return [...cards.values()];
  }
 
- async function resolveMainSuggestions(candidates, locale, signal, summary, query) {
+ async function resolveMainSuggestions(candidates, locale, signal, summary, query, firstPage) {
   const pendingCards = new Map();
   function readCard(cid, requestSignal=signal) {
    const known = cardFor(cid);
@@ -842,7 +846,7 @@ const client=(()=>{
    const number = candidate.value;
    let cards = candidate.cid ? [await readCard(candidate.cid)] : [];
    if (!cards.some(card => registrationPrintings(card, number).length)) {
-    const matches = await findExactSuggestionCards(candidate, locale, signal);
+    const matches = await findExactSuggestionCards(candidate, locale, signal, firstPage);
     cards = await Promise.all(matches.map(card => readCard(String(card.cid))));
    }
    const suggestions = cards.flatMap(card => {
@@ -872,7 +876,7 @@ const client=(()=>{
     if (isSuggestionCardType(indexed)) {
      suggestions = [{ ...candidate, cardType: indexed }];
     } else {
-     const cards = match ? [match] : candidate.cid ? [await readCard(candidate.cid)] : await findExactSuggestionCards(candidate, locale, signal);
+     const cards = match ? [match] : candidate.cid ? [await readCard(candidate.cid)] : await findExactSuggestionCards(candidate, locale, signal, firstPage);
      suggestions = cards.map(card => ({ ...candidate, cid: String(card.cid), cardType: card.type }));
     }
    }
@@ -2092,10 +2096,20 @@ async function prepareSuggestions(value, mobile, signal) {
    && (!input || ((mobile ? input.value.trim() : input.value) === value && document.activeElement === input));
  };
  try {
-  const local=root.YgoCardSuggestionIndex;
+  let local=root.YgoCardSuggestionIndex;
   let candidates=local?.get?.(value,undefined,5);
+  // 초기 로딩 중 이미 도착한 워커 메시지와 우선 색인 처리를 한 번 양보한다.
+  // 색인 완료를 기다리거나 기존 워커 조회 제한 시간을 다시 시작하지 않는다.
+  if(candidates===undefined && (local?.status==='loading' || local?.status==='hot')
+     && client.getCachedCardSuggestions(value)===undefined){
+   await new Promise(resolve=>setTimeout(resolve,0));
+   if(!isCurrent())return false;
+   local=root.YgoCardSuggestionIndex;
+   candidates=local?.get?.(value,undefined,5);
+  }
   if(candidates===undefined && local?.canSearch(value)){
    candidates=client.getCachedLocalCardSuggestions(value,undefined,5) ?? await local.lookup(value,undefined,5,signal);
+   if(candidates===undefined && isCurrent())candidates=local.get?.(value,undefined,5);
   }
   if(!isCurrent())return false;
   candidates ??= await client.catalogSuggestions(value,signal);
@@ -2120,7 +2134,13 @@ async function prepareSuggestions(value, mobile, signal) {
     if(!isCurrent())return false;
    }
   }
-  candidates = await client.resolveMainSuggestions(candidates, locale, signal, summary, value.trim());
+  const firstPage=term=>{
+   if(!isCurrent() || entry!==preparedCatalogSearch || term!==value.trim()
+      || !matchesPreparedCatalogSearch(entry,term,locale))return;
+   startPreparedCatalogSearch(entry,document.getElementById(mobile?'mobile-card-search':'card-search'));
+   return entry.response;
+  };
+  candidates = await client.resolveMainSuggestions(candidates, locale, signal, summary, value.trim(), firstPage);
   if(!isCurrent())return false;
   rememberSuggestionCids(candidates);
   return candidates;

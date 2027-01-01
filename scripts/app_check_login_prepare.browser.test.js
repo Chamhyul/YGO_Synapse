@@ -485,6 +485,41 @@ async function watchList(f,respond){
  });
  return calls;
 }
+test('추천 취소 후 Enter는 진행 중인 App Check 목록 요청을 이어 쓴다',async()=>{
+ const token=proof(Math.floor(Date.now()/1000)+3600);
+ const f=await fixture({catalogPage:true,directRead:true,coldAppCheck:true,appCheckToken:token});
+ let release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ try{
+  await signIn(f);await ready(f);
+  const calls=await watchList(f,async(route,headers)=>{
+   await gate;
+   return route.fulfill({headers,json:{cards:[],next:null}});
+  });
+  const started=f.page.waitForRequest(req=>req.method()==='GET' && req.url().includes('/api/v2/search?'));
+  await f.page.evaluate(()=>{
+   window.YgoCardNameAutocomplete={normalize:s=>s};
+   const input=document.getElementById('card-search');
+   input.focus();input.value='합성';
+   window.YgoCardSuggestionIndex={get:()=>[{type:'name',value:input.value}]};
+   fixture.controller=new AbortController();
+   AppBackend.prepareCatalogSearch(input);
+   fixture.pending=AppBackend.prepareSuggestions(input.value,false,fixture.controller.signal);
+  });
+  await started;
+  await f.page.evaluate(()=>{
+   fixture.controller.abort();
+   const state={query:'합성'};
+   fixture.list=AppBackend.loadCatalog(state,{isCurrent:()=>true,onProgress(){},onComplete(){}}).then(()=>state.error);
+  });
+  release();
+  assert.deepEqual(await f.page.evaluate(()=>Promise.all([fixture.pending,fixture.list])),[false,'']);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].origin,searchHost);
+  assert.equal(calls[0].headers['x-firebase-appcheck'],token);
+  assert.equal(calls[0].headers.authorization,undefined);
+ }finally{release();await f.close();}
+});
 test('일반 목록은 준비한 첫 요청과 다음 페이지에만 직접 연결하고 로그인 토큰과 쿠키는 보내지 않는다',async()=>{
  const token=proof(Math.floor(Date.now()/1000)+3600);
  const f=await fixture({catalogPage:true,directRead:true,coldAppCheck:true,appCheckToken:token});
